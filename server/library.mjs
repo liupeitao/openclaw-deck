@@ -60,6 +60,8 @@ export function expand(path, home = homedir()) {
 export class Library {
   constructor(home = homedir(), extra = process.env.DECK_LIBRARY_ROOTS || '') {
     this.home = home
+    // Installation files never appear as browse, project, search or hint roots.
+    this.gitInstall = join(home, '.openclaw', 'git-install')
     this.bases = [
       ...new Set([
         ...[
@@ -94,11 +96,35 @@ export class Library {
     const path = expand(input, this.home)
     return isAbsolute(path) && this.bases.some((root) => within(root, resolve(path)))
   }
+  isInstallPath(path) {
+    return within(this.gitInstall, path)
+  }
+  async #bundle(path) {
+    // Only the active install alias may resolve through a symlink. Pin its
+    // canonical target before applying the normal file and descriptor checks.
+    const alias = join(this.gitInstall, 'openclaw')
+    const releases = join(this.gitInstall, 'releases')
+    const active = await realpath(alias).catch(() => null)
+    if (!active) throw Error('找不到当前 OpenClaw 安装目录，请检查是否已更新或移动。')
+    if (active !== alias && !/^[a-zA-Z0-9_-]+\/openclaw$/.test(relative(releases, active))) bad()
+    const base = join(active, 'dist')
+    const prefix = join(alias, 'dist')
+    const full = within(prefix, path) ? join(base, relative(prefix, path)) : path
+    if (!within(base, full) || !/\.[cm]?js$/i.test(full))
+      throw Error('仅可预览当前 OpenClaw 安装版本 dist 目录内的 JavaScript 文件。')
+    return { full, base }
+  }
   async entry(input, kind) {
     const path = expand(input, this.home)
     if (!isAbsolute(path)) bad()
-    const full = resolve(path),
-      base = this.bases.find((b) => within(b, full))
+    const requested = resolve(path)
+    const bundle = kind === 'file' && this.isInstallPath(requested)
+    const { full, base } = bundle
+      ? await this.#bundle(requested)
+      : {
+          full: requested,
+          base: this.bases.find((b) => within(b, requested)),
+        }
     if (
       !base ||
       relative(base, full)
@@ -107,11 +133,12 @@ export class Library {
     )
       bad()
     const norm = await realpath(full).catch(() => null)
+    if (!norm && bundle) throw Error('当前安装版本中找不到这份脚本。升级后文件名可能已改变，请使用新链接。')
     if (!norm) throw Error('找不到该文件或目录，请确认原路径仍存在。')
     if (norm !== full) bad()
     const stat = await lstat(full)
     if (kind === 'dir' ? !stat.isDirectory() : !stat.isFile() || stat.nlink !== 1) bad()
-    return { full, stat, base }
+    return { full, stat, base, requested, bundle }
   }
   async roots() {
     const out = []
@@ -220,10 +247,18 @@ export class Library {
     return { items, partial: queue.length > 0 }
   }
   async read(path) {
-    const { full, stat } = await this.entry(path, 'file')
+    const { full, stat, requested, bundle } = await this.entry(path, 'file')
     const name = basename(full),
       ext = extname(full).slice(1).toLowerCase()
-    const meta = { name, local: full, size: stat.size, base64: false, mime: 'text/plain', content: '' }
+    const meta = {
+      name,
+      local: requested,
+      bundle,
+      size: stat.size,
+      base64: false,
+      mime: 'text/plain',
+      content: '',
+    }
     if (stat.size > cap) return { ...meta, notice: '大于 12 MiB，请在文件管理器中查看。' }
     const handle = await open(full, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK)
     try {

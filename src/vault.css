@@ -532,6 +532,39 @@ dialog.vault::backdrop {
   color: #8dede6;
   margin-left: 10px;
 }
+.itemTip.withManual {
+  height: clamp(125px, 20vh, 185px);
+  scrollbar-gutter: stable;
+  background: linear-gradient(118deg, #12334d, #0b1c34 78%);
+  padding-top: 12px;
+}
+.itemTip .openManual {
+  float: right;
+  margin-left: 8px;
+  padding: 8px 11px;
+  gap: 7px;
+  background: #54deed15;
+  border: 1px solid #6be4ec50;
+  color: #a4fff8;
+  border-radius: 9px;
+  font-size: 13px;
+}
+.itemTip .openManual:hover {
+  background: #47acbd40;
+}
+.itemTip .skillExcerpt {
+  white-space: pre-line;
+  color: #d3e6f4;
+  clear: both;
+}
+.skillExcerpt em {
+  color: #7cf5dd;
+  font: 11px var(--mono);
+  padding: 2px 6px;
+  border: 1px solid #6bf3d944;
+  border-radius: 5px;
+  margin-right: 10px;
+}
 .itemTip code {
   display: block;
   font: 12px var(--mono);
@@ -884,4 +917,62 @@ main.hidden .radioNear {
   .vaultTabs button {
     font-size: 15px;
   }
+}
+.skillPopover {
+  position: fixed;
+  z-index: 12;
+  pointer-events: none;
+  width: 370px;
+  padding: 17px 19px 15px;
+  border-radius: 14px;
+  box-shadow:
+    0 12px 50px #010416c9,
+    inset 0 2px var(--tint);
+  border: 1px solid color-mix(in srgb, var(--tint) 48%, transparent);
+  background:
+    radial-gradient(ellipse at 98% 0%, color-mix(in srgb, var(--tint) 17%, transparent), transparent 65%),
+    #08182dfc;
+  color: #e7f4ff;
+  overflow-wrap: anywhere;
+}
+.skillPopover .popoverTitle,
+.skillPopover footer {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 12px var(--mono);
+  color: var(--tint);
+}
+.skillPopover .popoverTitle span {
+  margin-left: auto;
+}
+.skillPopover strong {
+  display: block;
+  line-height: 1.55;
+  font-size: 19px;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  margin: 8px 0;
+}
+.skillPopover p {
+  margin: 0;
+  white-space: pre-line;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 14px;
+  line-height: 1.72;
+  color: #cee1f3;
+}
+.skillPopover footer {
+  margin-top: 13px;
+  padding-top: 11px;
+  border-top: 1px solid #87c6df33;
+}
+.skillPopover footer span {
+  color: #89aac9;
+  margin-right: auto;
+  max-width: 55%;
 }

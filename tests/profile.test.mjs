@@ -123,3 +123,43 @@ test('task paths and bare sibling image links work when session storage cannot r
   assert.equal(multi.choices.length, 2)
   assert.equal(multi.content, undefined)
 })
+test('skill manual with agent-scoped references, hover excerpt, refresh and verified content', async () => {
+  const { b } = fixture({ readonly: true })
+  await b.overview()
+  const path = '/private/path/sample/SKILL.md'
+  const content = '---\nname: sample\n---\n# Sample\n' + '正文'.repeat(550)
+  let changed = false,
+    wrong = false
+  const requests = []
+  b.client.request = async (m, p) => {
+    if (m === 'skills.status')
+      return {
+        agentId: p.agentId,
+        skills: changed ? [] : [{ name: 'sample', filePath: path, eligible: true }],
+      }
+    assert.equal(m, 'skills.files.get')
+    requests.push(p)
+    return { name: 'sample', path: wrong ? '/other/SKILL.md' : path, content }
+  }
+  const agent = 'nova'
+  const list = await b.handle('skills', { agent })
+  const ref = list.skills[0].manual
+  assert.ok(ref)
+  assert.ok(!JSON.stringify(list).includes(path))
+  await assert.rejects(b.handle('skillfile', { agent: 'orbit', ref }))
+  await assert.rejects(b.handle('skillfile', { agent, ref: path }))
+  assert.equal(requests.length, 0)
+  const peek = await b.handle('skillfile', { agent, ref, excerpt: true, path: '/other/SKILL.md' })
+  assert.equal(peek.excerpt.length, 620)
+  assert.match(peek.excerpt, /^# Sample/)
+  assert.deepEqual(requests[0], { agentId: agent, path })
+  const full = await b.handle('skillfile', { agent, ref })
+  assert.equal(full.content, content)
+  assert.ok(!JSON.stringify(full).includes(path))
+  wrong = true
+  await assert.rejects(b.handle('skillfile', { agent, ref }), /归属/)
+  changed = true
+  b.handlers.onEvent({ event: 'skills.changed' })
+  await assert.rejects(b.handle('skillfile', { agent, ref }), /刷新/)
+  assert.equal(requests.length, 3)
+})

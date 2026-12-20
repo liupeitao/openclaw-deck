@@ -1,3 +1,6 @@
+import { createHash } from 'node:crypto'
+import { basename, isAbsolute } from 'node:path'
+
 const text = (v, n = 240) =>
   typeof v === 'string'
     ? v
@@ -79,40 +82,92 @@ export async function profile(board, action, b) {
   }
   if (action === 'dossier') return { files: await guides(board, agent) }
   if (action === 'arsenal') return arsenal(board, agent, b.id)
+  if (action === 'skillfile') {
+    // The browser only gets an agent-scoped reference. The gateway revalidates
+    // that the selected SKILL.md still belongs to this agent on every read.
+    if (typeof b.ref !== 'string' || !/^[a-f0-9]{32}$/.test(b.ref)) throw Error('请选择档案中的技能')
+    await profile(board, 'skills', { agent })
+    const skill = board.skillCache.get(agent)?.manuals.get(b.ref)
+    if (!skill) throw Error('该技能已变化，请刷新当前智能体的技能列表。')
+    const content = await board.once('skillfile:' + b.ref, async () => {
+      const r = await board.client
+        .request('skills.files.get', { agentId: agent, path: skill.path })
+        .catch(() => {
+          throw Error('网关无法读取这份技能说明。请检查技能是否仍安装，或刷新列表重试。')
+        })
+      if (
+        (r.agentId && r.agentId !== agent) ||
+        r.path !== skill.path ||
+        r.name !== skill.name ||
+        typeof r.content !== 'string'
+      )
+        throw Error('技能归属已变化，请刷新列表后重试。')
+      return r.content
+    })
+    if (b.excerpt === true) {
+      const body = content.replace(/^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '').trim()
+      return { excerpt: (body || content).slice(0, 620) }
+    }
+    return {
+      name: 'SKILL.md',
+      mime: 'text/plain',
+      base64: false,
+      size: Buffer.byteLength(content),
+      content: content.slice(0, 480000),
+      truncated: content.length > 480000,
+    }
+  }
   if (action === 'skills') {
     const cached = board.skillCache.get(agent)
     if (!b.fresh && cached && Date.now() - cached.time < 120000) return cached.data
     return board.once('skills:' + agent, async () => {
       const r = await board.client.request('skills.status', { agentId: agent })
       if (r.agentId && r.agentId !== agent) throw Error('技能归属不匹配')
+      const manuals = new Map()
       const data = {
-        skills: (r.skills || []).slice(0, 1600).map((s) => ({
-          id: text(s.skillKey || s.name, 140),
-          name: text(s.name, 110),
-          source: 'skill',
-          provider: text(s.source, 100),
-          description: text(s.description, 440),
-          enabled:
-            !!s.eligible &&
-            !s.disabled &&
-            !s.blockedByAllowlist &&
-            !s.blockedByAgentFilter &&
-            s.modelVisible !== false,
-          reason: s.disabled
-            ? '已禁用'
-            : s.blockedByAgentFilter || s.blockedByAllowlist
-              ? '策略限制'
-              : s.platformIncompatible
-                ? '平台不兼容'
-                : !s.eligible
-                  ? '依赖未满足'
-                  : s.modelVisible === false
-                    ? '模型不可见'
-                    : '可用',
-        })),
+        skills: (r.skills || []).slice(0, 1600).map((s) => {
+          let manual
+          if (
+            typeof s.filePath === 'string' &&
+            isAbsolute(s.filePath) &&
+            basename(s.filePath) === 'SKILL.md' &&
+            s.name
+          ) {
+            manual = createHash('sha256')
+              .update(JSON.stringify([agent, s.name, s.filePath]))
+              .digest('hex')
+              .slice(0, 32)
+            manuals.set(manual, { name: s.name, path: s.filePath })
+          }
+          return {
+            manual,
+            id: text(s.skillKey || s.name, 140),
+            name: text(s.name, 110),
+            source: 'skill',
+            provider: text(s.source, 100),
+            description: text(s.description, 440),
+            enabled:
+              !!s.eligible &&
+              !s.disabled &&
+              !s.blockedByAllowlist &&
+              !s.blockedByAgentFilter &&
+              s.modelVisible !== false,
+            reason: s.disabled
+              ? '已禁用'
+              : s.blockedByAgentFilter || s.blockedByAllowlist
+                ? '策略限制'
+                : s.platformIncompatible
+                  ? '平台不兼容'
+                  : !s.eligible
+                    ? '依赖未满足'
+                    : s.modelVisible === false
+                      ? '模型不可见'
+                      : '可用',
+          }
+        }),
       }
       if (board.skillCache.size >= 10) board.skillCache.delete(board.skillCache.keys().next().value)
-      board.skillCache.set(agent, { data, time: Date.now() })
+      board.skillCache.set(agent, { data, manuals, time: Date.now() })
       return data
     })
   }

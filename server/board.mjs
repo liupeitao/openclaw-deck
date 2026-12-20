@@ -77,6 +77,7 @@ export class Board {
       this.emit('change', {})
     },
     onEvent: ({ event, payload: p }) => {
+      if (event === 'skills.changed') this.skillCache.clear()
       if (event === 'agent' && p?.stream === 'tool') {
         const id = p.sessionKey ? idOf(p.sessionKey) : this.runs.get(p.runId)
         const tool = eventTool(p)
@@ -319,7 +320,7 @@ export class Board {
     }
     check(this.online, '网关离线')
     const rpc = (...args) => this.client.request(...args)
-    if (['agentpage', 'guide', 'dossier', 'arsenal', 'skills'].includes(action))
+    if (['agentpage', 'guide', 'dossier', 'arsenal', 'skills', 'skillfile'].includes(action))
       return profile(this, action, b)
     if (action === 'page') {
       check(Number.isSafeInteger(b.offset) && b.offset >= 0 && b.offset < 100000)

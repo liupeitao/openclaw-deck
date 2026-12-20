@@ -120,7 +120,7 @@ export function world(
     walkTo = hub
     yaw = hub < 0 && pilot.x > 52 ? Math.PI * 0.5 : -Math.PI * 0.5
     pitch = 0.083
-    zoom = 7.6
+    zoom = 6.85
     bounce = 0
     fall = 0
     roll = 0
@@ -493,7 +493,7 @@ export function world(
       if (e.code === 'Space' && flight && (waypoint || !(e.target as HTMLElement)?.closest('button'))) {
         e.preventDefault()
         if (walking && walkTo === -1) {
-          if (bounce <= 0) fall = 7.4
+          if (!e.repeat && bounce <= 0) fall = 7.4
         } else {
           stop()
           walkTo = -1
@@ -599,10 +599,12 @@ export function world(
         new T.Matrix4().lookAt(dest, new T.Vector3(pilot.x - 32, pilot.y + 7, pilot.z - 14), up),
       )
     }
+    const oldX = pilot.x,
+      oldZ = pilot.z
     if (flight && !opts.panel) {
       const strafe = down('KeyD') - down('KeyA'),
         forward = down('KeyW') - down('KeyS'),
-        lift = down('KeyE') - down('KeyQ')
+        lift = down('KeyE') - (walking ? 0 : down('KeyQ'))
       yaw += dt * 1.72 * (down('ArrowLeft') - down('ArrowRight'))
       pitch = T.MathUtils.clamp(pitch + dt * (down('ArrowDown') - down('ArrowUp')), -0.56, 1.14)
       if (
@@ -619,7 +621,7 @@ export function world(
       }
       if (strafe || forward || lift || down('ArrowLeft') || down('ArrowRight')) walkTo = -1
       if (walking && lift) walking = false
-      const top = walking ? (sprint ? 15 : 7.8) : sprint ? 62 : 20
+      const top = walking ? (sprint ? 8.4 : 2.85) : sprint ? 62 : 20
       heading.set(strafe, lift, -forward).applyAxisAngle(up, yaw).normalize().multiplyScalar(top)
       if (walking && walkTo >= 0) {
         const d = hubs[walkTo]
@@ -699,21 +701,30 @@ export function world(
           pilot.x = Math.min(pilot.x, Math.abs(z) < 11 ? 79 : 75)
         } else if (pilot.x > 12) pilot.z = T.MathUtils.clamp(z, -3.6, 3.6)
         else if (pilot.length() > 12.1) pilot.setLength(12.1)
+        // Use the distance remaining after rail and plaza collisions for
+        // animation and telemetry. A blocked foot must come to a stop.
+        if (dt > 0) {
+          velocity.x = (pilot.x - oldX) / dt
+          velocity.z = (pilot.z - oldZ) / dt
+        }
+        bounce = Math.max(0, bounce + (fall - 8 * dt) * dt)
         fall -= dt * 16
-        bounce = Math.max(0, bounce + fall * dt)
         if (bounce === 0) fall = 0
       } else city.collide(pilot)
       nearHub = hubs.findIndex((h) => Math.hypot(h.x - pilot.x, h.z - pilot.z, pilot.y) < 7.4)
       raceStep(dt)
       look.copy(pilot)
-      look.y += walking ? 2.97 + bounce * 0.38 : 3.14
+      look.y += walking ? 2.03 + bounce * 0.45 : 3.14
       dest
         .set(0, Math.sin(pitch) * zoom, Math.cos(pitch) * zoom)
         .applyAxisAngle(up, yaw)
         .add(look)
       dest.y = Math.max(-32, dest.y)
       city.cameraClearance(look, dest)
-      if (walking) dest.x = Math.min(dest.x, Math.abs(dest.z) < 11 ? 81 : 77)
+      if (walking) {
+        dest.x = Math.min(dest.x, Math.abs(dest.z) < 11 ? 81 : 77)
+        dest.y = Math.max(0.62, dest.y)
+      }
       target.setFromRotationMatrix(new T.Matrix4().lookAt(dest, look, up))
       look.set(0, 1.9, 0)
     }
@@ -786,12 +797,14 @@ export function world(
       )
       ships.walk(
         roster.selected,
-        opts.reduced ? 0 : dt,
+        dt,
         pilot,
         yaw,
-        velocity.length(),
+        pilot.x - oldX,
+        pilot.z - oldZ,
         walking && !opts.dialogue && !opts.site,
         bounce,
+        opts.reduced,
       )
       ships.project(roster.selected, camera, t, opts.reduced ? 0 : dt, !!opts.voice, !!opts.dialogue, mx, my)
       if (opts.partner && opts.dialogue) ships.link(roster, opts.partner, camera, t, spin)

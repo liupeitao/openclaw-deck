@@ -1,10 +1,13 @@
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mat, lit, mesh, group, box, disk, batch, canvasMap, type Flare, lobster, tau } from './model'
+import { GroundPose, surface, thigh, shin } from './gait'
 import { skins, locationOf } from './atlas'
 import type { Agent } from './api'
 type Vehicle = {
   actor: T.Group
+  arms: T.Group[]
+  jets: T.Sprite[]
   animate: (t: number, spin: number, mx: number, my: number, active: boolean) => void
 }
 function automaton(parent: T.Scene, glow: Flare, index: number): Vehicle {
@@ -43,7 +46,7 @@ function automaton(parent: T.Scene, glow: Flare, index: number): Vehicle {
   armor(body, trim, 0.942, 0.35, 0.735, 0, -0.42, 0.047, 0.147)
   disk(body, edge, 0.24, 0.14, 0, -0.72, 0, 18)
   disk(body, plasma, 0.192, 0.1, 0, -0.82, 0, 18)
-  glow(body, coat.getHex(), 0, -0.92, 0.1, 1.07, 0.75)
+  const jets = [glow(body, coat.getHex(), 0, -0.92, 0.1, 1.07, 0.75)]
   for (let j = 0; j < 3; j++)
     box(body, j % 2 ? edge : emitter, 0.37 - j * 0.07, 0.038, 0.045, 0, -0.36 - j * 0.068, 0.433)
   // Vent and tail lights remain visible in chase view.
@@ -151,7 +154,11 @@ function automaton(parent: T.Scene, glow: Flare, index: number): Vehicle {
   batch(face)
   return {
     actor,
+    arms: joints,
+    jets,
     animate(t, spin, mx, my, active) {
+      for (const jet of jets) jet.visible = true
+      actor.position.x = actor.position.z = 0
       const phase = t * 1.93 + index
       actor.position.y = 2.208 + Math.sin(phase) * 0.093
       actor.rotation.set(
@@ -339,10 +346,13 @@ export function fleet(scene: T.Scene, glow: Flare) {
         frame.position.copy(goal)
       else frame.position.lerp(goal, 1 - Math.exp(-dt * 5))
       frame.scale.setScalar(size)
-      frame.rotation.y =
+      frame.rotation.set(
+        0,
         main || assigned
           ? angle + (flight ? Math.PI : 0)
-          : Math.atan2(point.x - frame.position.x, point.z - frame.position.z)
+          : Math.atan2(point.x - frame.position.x, point.z - frame.position.z),
+        0,
+      )
       const active = busyIds.has(agent.id)
       ship.animate(t, main ? spin : 0, main ? mx : 0, main ? my : 0, active || lastPointed === agent.id)
       if (flight && (main || assigned)) {
@@ -406,8 +416,8 @@ export function fleet(scene: T.Scene, glow: Flare) {
   const soles = [-1, 1].map((side) => {
     const root = group(carriage, side * 0.305, 0, 0)
     const upper = group(root),
-      lower = group(upper, 0, -0.43, 0),
-      foot = group(lower, 0, -0.41, 0)
+      lower = group(upper, 0, -thigh, 0),
+      foot = group(lower, 0, -shin, 0)
     const iron = mat(0x243b52),
       rail = mat(0x8cb5c9),
       light = lit(0x80eaff)
@@ -416,37 +426,91 @@ export function fleet(scene: T.Scene, glow: Flare) {
     box(lower, rail, 0.17, 0.42, 0.18, 0, -0.2, 0)
     box(foot, iron, 0.39, 0.255, 0.61, 0, 0, 0.085, 0.07)
     box(foot, light, 0.32, 0.045, 0.58, 0, -0.098, 0.114)
+    box(foot, rail, 0.388, 0.065, 0.19, 0, 0.043, 0.348, 0.028)
+    box(foot, light, 0.252, 0.04, 0.045, 0, 0.01, -0.22)
+    disk(upper, rail, 0.12, 0.27, 0, 0, 0, 12).rotation.z = Math.PI / 2
+    disk(lower, light, 0.071, 0.025, side * 0.16, 0, 0, 12).rotation.z = Math.PI / 2
+    batch(foot)
     return { upper, lower, foot, side }
   })
-  let gait = 0
+  const hips = mat(0x263954)
+  box(carriage, hips, 0.83, 0.21, 0.48, 0, 0.055, 0, 0.087)
+  const contact = new T.MeshBasicMaterial({
+    transparent: true,
+    depthWrite: false,
+    map: canvasMap(96, 96, (ctx) => {
+      const shadow = ctx.createRadialGradient(48, 48, 1, 48, 48, 48)
+      shadow.addColorStop(0, '#000611ec')
+      shadow.addColorStop(0.5, '#01061387')
+      shadow.addColorStop(1, '#01061300')
+      ctx.fillStyle = shadow
+      ctx.fillRect(0, 0, 96, 96)
+    }),
+  })
+  const shade = mesh(scene, new T.PlaneGeometry(2.42, 1.68), contact)
+  shade.rotation.order = 'YXZ'
+  shade.rotation.x = -Math.PI / 2
+  const walkPose = new GroundPose()
+  let walker = ''
   function walk(
     id: string,
     dt: number,
     point: T.Vector3,
     angle: number,
-    speed: number,
+    dx: number,
+    dz: number,
     grounded: boolean,
     jump: number,
+    reduced: boolean,
   ) {
     const c = craft.get(id)
-    carriage.visible = grounded && !!c
-    if (!grounded || !c) return
-    if (dt) gait += Math.min(16, speed * 1.6) * dt
-    const strength = Math.min(1, speed * 0.2)
-    const bounce = Math.abs(Math.sin(gait)) * strength * 0.115
-    const height = jump + bounce + (Math.hypot(point.x, point.z) < 3 ? 0.43 : 0)
-    carriage.position.set(point.x, point.y + 0.72 + height, point.z)
-    carriage.rotation.y = angle + Math.PI
-    c.frame.position.y = point.y + height - 0.86
-    c.ship.actor.rotation.z += Math.cos(gait) * strength * 0.097
-    c.ship.actor.rotation.x += strength * 0.19
-    for (const { upper, lower, foot, side } of soles) {
-      const cycle = gait + (side === 1 ? 0 : Math.PI)
-      const stride = Math.sin(cycle) * strength
-      upper.rotation.x = -0.19 - 0.53 * stride
-      lower.rotation.x = 0.32 + 0.67 * Math.max(0, Math.cos(cycle)) * strength
-      foot.rotation.x = -lower.rotation.x - upper.rotation.x
+    shade.visible = carriage.visible = grounded && !!c
+    if (!grounded || !c) {
+      walker = ''
+      return
     }
+    if (walker !== id) walkPose.reset(angle + Math.PI)
+    walker = id
+    walkPose.update(point.x, point.z, dx, dz, dt, jump, reduced)
+    const { frame, ship } = c
+    const { body, drive, twist, sway, yaw, run, air, boost } = walkPose
+    for (const jet of ship.jets) jet.visible = boost > 0.1 && !reduced
+    const motion = reduced ? 0 : 1
+    carriage.position.set(point.x, point.y + body, point.z)
+    carriage.rotation.y = yaw
+    shade.position.set(point.x, point.y + surface(point.x, point.z) + 0.018, point.z)
+    shade.rotation.y = yaw
+    contact.opacity = 0.93 - air * 0.54 - boost * 0.22
+    frame.rotation.set(0, yaw, 0)
+    frame.scale.setScalar(0.89)
+    frame.position.set(point.x, point.y + body + 0.627 - 2.208 * 0.89, point.z)
+    ship.actor.position.set(sway * 0.042 * motion, 2.208, 0.038 * drive)
+    ship.actor.rotation.set(
+      (0.025 + drive * (0.075 + run * 0.115) + boost * 0.14) * motion,
+      twist * 0.115 * motion,
+      -sway * 0.065 * motion,
+    )
+    for (let i = 0; i < 2; i++) {
+      const leg = walkPose.legs[i],
+        joint = soles[i]
+      joint.upper.rotation.x = leg.upper
+      joint.lower.rotation.x = leg.lower
+      joint.foot.rotation.x = leg.ankle
+      const arm = ship.arms[i]
+      arm.rotation.x =
+        (arm.rotation.x * (1 - drive) * 0.45 - leg.side * twist * (0.31 + run * 0.21) + boost * 0.35) * motion
+      arm.rotation.z = leg.side * (0.05 + air * 0.64 + drive * 0.19) * motion
+    }
+    tails.forEach((g, i) => {
+      g.visible = boost > 0.1 && !reduced
+      if (g.visible) {
+        g.position
+          .set(i ? 0.31 : -0.31, body + 0.3, -0.8)
+          .applyAxisAngle(up, yaw)
+          .add(point)
+        g.scale.set(0.62, boost, 1)
+      }
+    })
   }
   // Convert the speech anchor to camera space. Reuse the active character rig.
   const emitter = new T.Group()

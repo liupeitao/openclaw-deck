@@ -100,6 +100,7 @@ const commands = [
 const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
 const shortcutRows = [
   ['I / J', '当前角色档案 / 独立会话库'],
+  ['I → 4', '技能格 · 方向键浏览，Enter 阅读手册，Esc 返回'],
   ['Y', '委托当前智能体向遇到的角色转达'],
   ['Alt W、T', '会话中开启随行，漫游时按 T 展开随行对话'],
   ['B', '步行街 · WASD 移动，空格跳跃，E 起飞'],
@@ -1371,7 +1372,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 4.1 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

@@ -98,3 +98,66 @@ test('hidden paths, secret names, symlinks, hardlinks, oversized files and trave
   assert.ok(r.notice)
   assert.equal(r.content, '')
 })
+test('chat opens only code from the active release, without listing the installation directory', async () => {
+  const { home, library } = await create()
+  const root = join(home, '.openclaw/git-install')
+  const alias = join(root, 'openclaw')
+  const active = join(root, 'releases', 'build-42', 'openclaw')
+  const dist = join(active, 'dist')
+  const name = 'module-test-BOR32hQj.mjs'
+  const path = join(alias, 'dist', name)
+  await mkdir(dist, { recursive: true })
+  await symlink(active, alias)
+  await writeFile(path, 'export const test = true')
+  const { b, calls } = fixture({ library, readonly: true })
+  const {
+    sessions: [{ id }],
+  } = await b.overview()
+  for (const p of [
+    'file://' + path,
+    'file://localhost' + path,
+    path,
+    '~/.openclaw/git-install/openclaw/dist/' + name,
+    join(dist, name),
+  ]) {
+    const file = await b.handle('preview', { id, path: p })
+    assert.equal(file.content, 'export const test = true')
+    assert.equal(file.bundle, true)
+    assert.equal(file.mime, 'text/plain')
+  }
+  assert.equal(library.accepts(path), false)
+  await assert.rejects(b.handle('browse', { path: dist }))
+  const outside = join(home, 'private.mjs')
+  await writeFile(outside, 'private')
+  await symlink(outside, join(dist, 'sym.mjs'))
+  await symlink(home, join(dist, 'jump'))
+  await link(outside, join(dist, 'hard.mjs'))
+  for (const n of ['.hidden.js', 'credentials.js', 'openclaw.json', 'secret.pem'])
+    await writeFile(join(dist, n), 'unsafe')
+  for (const n of [
+    'sym.mjs',
+    'jump/private.mjs',
+    'hard.mjs',
+    '.hidden.js',
+    'credentials.js',
+    'openclaw.json',
+    'secret.pem',
+    '../private.js',
+  ]) {
+    await assert.rejects(b.handle('preview', { id, path: join(alias, 'dist') + '/' + n }))
+  }
+  await assert.rejects(b.handle('preview', { id, path: path + 'gone.js' }), /升级/)
+  assert.ok(!calls.some(([m]) => m === 'sessions.files.get'))
+})
+test('installation shortcut cannot target a different tree or an inactive release', async () => {
+  const { home, project, library } = await create()
+  const root = join(home, '.openclaw/git-install')
+  const other = join(root, 'releases', 'other', 'openclaw')
+  for (const dir of [project, other]) {
+    await mkdir(join(dir, 'dist'), { recursive: true })
+    await writeFile(join(dir, 'dist/a.js'), 'not active')
+  }
+  await symlink(project, join(root, 'openclaw'))
+  await assert.rejects(library.read(join(root, 'openclaw/dist/a.js')))
+  await assert.rejects(library.read(join(other, 'dist/a.js')))
+})

@@ -84,6 +84,7 @@ function PDF({ content }: { content: string }) {
   )
 }
 type ViewFile = Preview & {
+  bundle?: boolean
   choices?: string[]
   partial?: boolean
   local?: string
@@ -91,13 +92,33 @@ type ViewFile = Preview & {
   size?: number
   truncated?: boolean
 }
-function FileText({ text, line }: { text: string; line: number }) {
+const FileText = memo(function FileText({
+  text,
+  line,
+  numbered,
+}: {
+  text: string
+  line: number
+  numbered?: boolean
+}) {
   const row = useRef<HTMLElement>(null)
   useEffect(() => {
     row.current?.scrollIntoView({ block: 'center' })
   }, [line, text])
-  if (!line) return <pre>{text}</pre>
+  if (!line && !numbered) return <pre>{text}</pre>
   const lines = text.split('\n')
+  if (numbered && lines.length <= 2400)
+    return (
+      <pre className="scriptSource">
+        {lines.map((part, i) => (
+          <span data-line={i + 1} className={line === i + 1 ? 'atLine' : ''} key={i}>
+            {line === i + 1 ? <mark ref={row}>{part}</mark> : part}
+            {i + 1 < lines.length ? '\n' : ''}
+          </span>
+        ))}
+      </pre>
+    )
+  if (!line) return <pre>{text}</pre>
   return (
     <pre>
       {lines.slice(0, line - 1).join('\n')}
@@ -106,7 +127,7 @@ function FileText({ text, line }: { text: string; line: number }) {
       {'\n' + lines.slice(line).join('\n')}
     </pre>
   )
-}
+})
 export function FilePreview({
   id,
   path,
@@ -116,7 +137,9 @@ export function FilePreview({
   ask,
   hints,
   guide,
+  skill,
 }: {
+  skill?: { agent: string; ref: string; name: string; provider: string }
   hints?: string[]
   guide?: string
   id?: string
@@ -153,14 +176,19 @@ export function FilePreview({
     fail('')
     say('')
     const version = ++rev.current
-    api<ViewFile>(guide ? 'guide' : local ? 'local' : 'preview', {
-      id,
-      path: name,
-      base,
-      agent: guide,
-      name,
-      hints,
-    })
+    api<ViewFile>(
+      skill ? 'skillfile' : guide ? 'guide' : local ? 'local' : 'preview',
+      skill
+        ? { agent: skill.agent, ref: skill.ref }
+        : {
+            id,
+            path: name,
+            base,
+            agent: guide,
+            name,
+            hints,
+          },
+    )
       .then((f) => {
         if (version === rev.current) set(f)
       })
@@ -170,7 +198,7 @@ export function FilePreview({
     return () => {
       rev.current++
     }
-  }, [id, name, local, base, guide, retry])
+  }, [id, name, local, base, guide, retry, skill?.ref, skill?.agent])
   const literal = file?.local || name
   const next = useCallback(
     (path: string) => {
@@ -262,35 +290,45 @@ export function FilePreview({
   const url = file?.base64 ? 'data:' + file.mime + ';base64,' + file.content : ''
   const ready = file && !file.choices && !file.notice && !err
   const kind = (file?.name || name).split('/').pop()?.split('.').pop()?.slice(0, 9).toUpperCase()
-  const origin = guide
-    ? '引导文件'
-    : file?.local
-      ? '本机文件'
-      : note?.startsWith('手动')
-        ? '本页文件'
-        : '会话文件'
+  const origin = skill
+    ? '技能手册'
+    : file?.bundle
+      ? '安装脚本 · 只读'
+      : guide
+        ? '引导文件'
+        : file?.local
+          ? '本机文件'
+          : note?.startsWith('手动')
+            ? '本页文件'
+            : '会话文件'
   return (
-    <Modal title={'文件预览  /  ' + (file?.name || name.split('/').pop())} variant="preview" onClose={close}>
+    <Modal
+      title={skill ? '技能手册  /  ' + skill.name : '文件预览  /  ' + (file?.name || name.split('/').pop())}
+      variant="preview"
+      onClose={close}
+    >
       <div className="readerBar">
         <span className="sourceTag">
           <ScanLine size={16} /> {ready ? origin : '文件定位'}
         </span>
         {stack.length > 1 && <button onClick={() => visit(stack.slice(0, -1))}>← 返回</button>}
-        <code className="fill crop" title={literal}>
-          {literal}
+        <code className="fill crop" title={skill?.name || literal}>
+          {skill ? '@' + skill.agent + '　/　' + skill.provider + '　/　SKILL.md' : literal}
           {line ? ' · L' + line : ''}
         </code>
-        <button
-          title="复制路径"
-          onClick={() =>
-            navigator.clipboard.writeText(literal).then(
-              () => say('已复制路径'),
-              () => say('复制失败'),
-            )
-          }
-        >
-          <Copy size={15} />
-        </button>
+        {(!skill || ready) && (
+          <button
+            title={skill ? '复制技能说明' : '复制路径'}
+            onClick={() =>
+              navigator.clipboard.writeText(skill ? file!.content : literal).then(
+                () => say(skill ? '已复制技能说明' : '已复制路径'),
+                () => say('复制失败'),
+              )
+            }
+          >
+            <Copy size={15} />
+          </button>
+        )}
         {file?.local && (
           <button
             onClick={() =>
@@ -383,16 +421,20 @@ export function FilePreview({
                     <button className="btn" onClick={() => again(retry + 1)}>
                       重新定位
                     </button>
-                    <button className="btn" onClick={() => picker.current?.click()}>
-                      选择本机文件
-                    </button>
-                    <input
-                      hidden
-                      ref={picker}
-                      type="file"
-                      onChange={(e) => void chosen(e.target.files?.[0])}
-                    />
-                    <small>手动选择的文件仅在此页读取，不会上传。</small>
+                    {!skill && (
+                      <>
+                        <button className="btn" onClick={() => picker.current?.click()}>
+                          选择本机文件
+                        </button>
+                        <input
+                          hidden
+                          ref={picker}
+                          type="file"
+                          onChange={(e) => void chosen(e.target.files?.[0])}
+                        />
+                        <small>手动选择的文件仅在此页读取，不会上传。</small>
+                      </>
+                    )}
                   </div>
                 ) : !file ? (
                   <Empty loading>正在读取文件</Empty>
@@ -421,10 +463,19 @@ export function FilePreview({
                   )
                 ) : reading ? (
                   <div className="msg">
-                    <Rich text={file.content} preview={guide ? undefined : next} />
+                    <Rich
+                      text={
+                        skill
+                          ? file.content
+                              .replace(/^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/, '')
+                              .trim() || file.content
+                          : file.content
+                      }
+                      preview={guide || skill ? undefined : next}
+                    />
                   </div>
                 ) : (
-                  <FileText text={file.content} line={line} />
+                  <FileText text={file.content} line={line} numbered={/\.[cm]?js$/i.test(file.name)} />
                 )}
               </div>
             </>

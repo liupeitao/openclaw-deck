@@ -2,7 +2,7 @@ import { chromium } from 'playwright'
 import { serve } from '../server/http.mjs'
 import { Library } from '../server/library.mjs'
 import { fixture } from './fixture.mjs'
-import { mkdtemp, mkdir, writeFile, copyFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, writeFile, copyFile, symlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import assert from 'node:assert/strict'
@@ -13,6 +13,25 @@ const report =
   '# 星港潮汐 · 观测报告\n\n> 观测窗口 12 月 14 日至 20 日。七座站点已回传数据，六座站点通过自动校验。\n\n## 数据概览\n\n东侧监测站比预测时间提前 18 分钟到达峰值。请对照相邻观测点的时间记录，核实仪器校准状态。\n\n| 站点 | 峰值 | 时间偏差 | 状态 |\n|:---|---:|---:|:---|\n| 东港 | 3.12 m | +18 min | 待复核 |\n| 北岬 | 2.76 m | +1 min | 正常 |\n| 西屿 | 2.52 m | 0 min | 正常 |\n\n## 复核清单\n\n- [x] 核对采样仪与授时台记录。\n- [x] 汇总相邻站点潮峰。\n- [ ] 校准后重新计算本周数据。\n\n## 观测图像\n\n[查看全景](records/images/bg.webp)\n\n## 附录\n\n所有时间均采用本地时区。'
 await writeFile(join(dir, 'REPORT.md'), report)
 await copyFile(import.meta.dirname + '/../public/horizon.webp', join(dir, 'records/images/bg.webp'))
+const gitInstall = join(home, '.openclaw/git-install')
+const active = join(gitInstall, 'releases', 'current-test', 'openclaw')
+const scriptPath = join(gitInstall, 'openclaw/dist/measure-tides-H7jq.mjs')
+await mkdir(join(active, 'dist'), { recursive: true })
+await symlink(active, join(gitInstall, 'openclaw'))
+const sampleCode = [
+  '// 星港潮汐观测 · 东区站点',
+  'const tolerance = 0.15',
+  '',
+  'export function compare(readings) {',
+  '  const peak = Math.max(...readings)',
+  '  const low = Math.min(...readings)',
+  '  const delta = peak - low',
+  '  return { peak, low, delta, review: delta > tolerance }',
+  '}',
+  '',
+  'globalThis.deckSampleWasExecuted = true',
+].join('\n')
+await writeFile(scriptPath, sampleCode)
 const { b, calls, sessions } = fixture({ library: new Library(home, '') })
 const rpc = b.client.request
 sessions.forEach((s, i) => {
@@ -48,6 +67,22 @@ b.client.request = async (m, p) => {
     return { agentId: p.agentId, files: names.map((name, i) => ({ name, size: 4100 + i * 1180 })) }
   if (m === 'agents.files.get')
     return { agentId: p.agentId, file: { name: p.name, content: '# 测试引导文件\n\n仅用于回归测试。' } }
+  if (m === 'skills.files.get') {
+    const n = Number(p.path.split('/')[2])
+    if (n === 1)
+      return {
+        path: p.path,
+        name: '卫星图像',
+        content:
+          '# 多时相影像对照\n\n选择同一区域的两次过境影像，按拍摄时间对齐海岸线。\n\n## 观测要点\n\n- 标记云层覆盖的区域。\n- 比较岸线和潮位变化。\n- 保存有明显差异的图像。',
+      }
+    return {
+      path: p.path,
+      name: n === 0 ? '潮汐观测' : '卫星图像',
+      content:
+        '---\nname: ocean\n---\n# 站点观测手册\n\n按时间和站点核对潮汐读数。\n\n## 使用方式\n\n1. 选择沿岸观测站。\n2. 比较最近两个观测周期的水位差。\n\n## 输出\n\n列出站点、峰值和需要复核的时间段。',
+    }
+  }
   if (m === 'skills.status')
     return {
       agentId: p.agentId,
@@ -80,6 +115,7 @@ b.client.request = async (m, p) => {
       ].map((name, i) => ({
         name,
         skillKey: 'station-' + i,
+        filePath: '/manuals/' + i + '/SKILL.md',
         description: '整理观测窗口内的数据，比较相邻站点的偏差并生成核对清单。',
         eligible: i % 8 !== 7,
         source: '星港工作区',
@@ -118,7 +154,9 @@ b.client.request = async (m, p) => {
         {
           role: 'assistant',
           content:
-            '本周 7 个站点已回传数据，复核结果附在 `bg.webp` 中。\n\n报告见 `mytasks/tide-1220/REPORT.md` § 2。',
+            '本周 7 个站点已回传数据，复核结果附在 `bg.webp` 中。\n\n报告见 `mytasks/tide-1220/REPORT.md` § 2。\n\n[查看测量脚本](file://' +
+            scriptPath +
+            ':7:3)',
           timestamp: Date.now(),
         },
       ],
@@ -162,8 +200,29 @@ try {
   await page.locator('.skillCell').first().waitFor()
   await wait(500)
   await shot('skills')
+  await page.getByRole('button', { name: '卫星图像', exact: true }).hover()
+  await page
+    .locator('.skillPopover')
+    .filter({ hasText: /选择同一区域/ })
+    .waitFor()
+  await shot('popover')
+  await page.getByRole('button', { name: '卫星图像', exact: true }).click()
+  await page.locator('dialog.preview h1').waitFor()
+  await esc()
+  await page.locator('.skillCell:focus').waitFor()
   await page.fill('.vaultSearch input', '潮汐')
   assert.equal(await page.locator('.skillCell').count(), 1)
+  await press('ArrowDown')
+  await page.locator('.skillExcerpt').waitFor()
+  await shot('hover')
+  await press('Enter')
+  await page.locator('dialog.preview h1').waitFor()
+  await wait(350)
+  await shot('manual')
+  await page.getByText('查看源码').click()
+  assert.match(await page.locator('.fileview pre').innerText(), /name: ocean/)
+  await esc()
+  assert.equal(await page.inputValue('.vaultSearch input'), '潮汐')
   await tab(4)
   await page.locator('.skillCell.mcp').first().click()
   assert.match(await page.locator('.itemTip').innerText(), /observatory.list/)
@@ -190,6 +249,15 @@ try {
   await page.waitForFunction(() => document.querySelector('.fileview img')?.naturalWidth > 0)
   await press('Alt+ArrowLeft')
   await page.locator('.fileview h1').waitFor()
+  await esc()
+  await page.getByText('查看测量脚本', { exact: true }).click()
+  const script = page.locator('.preview .scriptSource')
+  await script.waitFor()
+  assert.equal(await script.textContent(), sampleCode)
+  assert.equal(await script.locator('mark').textContent(), sampleCode.split('\n')[6])
+  assert.equal(await page.evaluate(() => globalThis.deckSampleWasExecuted), undefined)
+  await wait(340)
+  await shot('script')
   await esc()
   await page.getByText('bg.webp', { exact: true }).click()
   await page.waitForFunction(() => document.querySelector('.fileview img')?.naturalWidth > 0)

@@ -72,6 +72,16 @@ export function campus(scene: T.Scene, glow: Flare) {
   }
   box(ground, blue, 1, 0.12, 80.8, 53.2, -1.03, 0)
   box(ground, ink, 41, 0.93, 9.4, 33.4, -0.92, 0)
+  // The round deck is scaled to 86%. Cover the chord between its rim and
+  // the first bridge panel, including both outer edges of the walkway.
+  box(ground, ink, 2.38, 0.45, 9.4, 11.88, -0.572, 0)
+  for (let j = 0; j < 4; j++) box(ground, alloy, 0.51, 0.052, 9.34, 11.02 + j * 0.55, -0.36, 0)
+  for (const d of [-1, 1]) {
+    box(ground, blue, 2.24, 0.035, 0.1, 11.88, -0.31, d * 3.96)
+    box(ground, blue, 0.063, 0.045, 1.12, 11.92, -0.29, d * 0.46).rotation.y = -d * 0.63
+    box(ground, alloy, 2.33, 0.21, 0.19, 11.94, 0.32, d * 4.54)
+    box(ground, blue, 2.33, 0.06, 0.044, 11.94, 0.76, d * 4.52)
+  }
   for (let i = 0; i < 55; i++) {
     const x = 13.1 + i * 0.747
     box(ground, i % 6 === 0 ? alloy : ink, 0.73, 0.11, 9.4, x, -0.38, 0)

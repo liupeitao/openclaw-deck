@@ -303,8 +303,10 @@ export function lobster(scene: T.Scene, glow: Flare) {
   ] as const)
     disk(body, m, r, 0.052, 0, -0.46, z, 6).rotation.x = Math.PI / 2
   glow(body, 0x13beff, 0, -0.456, 0.559, 0.43)
-  glow(body, 0x17caff, 0, -0.881, 0.02, 0.87, 0.61)
-  glow(body, 0x07bcff, 0, -1.093, 0.02, 0.54, 1.03, 0.58)
+  const jets = [
+    glow(body, 0x17caff, 0, -0.881, 0.02, 0.87, 0.61),
+    glow(body, 0x07bcff, 0, -1.093, 0.02, 0.54, 1.03, 0.58),
+  ]
   for (const side of [-1, 1]) {
     const a = group(body)
     a.scale.x = side
@@ -382,7 +384,11 @@ export function lobster(scene: T.Scene, glow: Flare) {
   }
   return {
     actor,
+    arms: claws,
+    jets,
     animate(t: number, focus: number, mx: number, my: number, active: boolean) {
+      for (const jet of jets) jet.visible = true
+      actor.position.x = actor.position.z = 0
       actor.position.y = 2.208 + Math.sin(t * 1.95) * 0.061 + 0.11 * Math.sin(focus * Math.PI)
       actor.rotation.set(
         0.115 + 0.035 * Math.sin(t * 1.1) + my * 0.105 - 0.12 * Math.sin(focus * Math.PI),

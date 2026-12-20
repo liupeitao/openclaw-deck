@@ -94,6 +94,7 @@ const guideInfo: Record<string, [string, typeof Dna, string]> = {
 }
 type SourceFile = { name: string; size?: number; missing?: boolean }
 type Capability = {
+  manual?: string
   id: string
   name: string
   source: string
@@ -375,6 +376,26 @@ export function Vault(p: Props) {
     [provider, restrict] = useState('')
   const [selected, focus] = useState(''),
     [sourceId, useSession] = useState('')
+  const [manual, openManual] = useState<Capability>()
+  const [peek, place] = useState<{ ref: string; left: number; top: number }>()
+  function hoverSkill(t: Capability, cell: HTMLButtonElement) {
+    focus(entryKey(t))
+    if (!t.manual || innerWidth < 910 || innerHeight < 550 || !matchMedia('(hover: hover)').matches) {
+      place(undefined)
+      return
+    }
+    const r = cell.getBoundingClientRect()
+    const left = r.left > 400 ? r.left - 388 : r.right + 18
+    place({ ref: t.manual, left, top: Math.max(16, Math.min(innerHeight - 330, r.top - 58)) })
+  }
+  const returnCell = useRef<HTMLButtonElement | null>(null)
+  useEffect(() => {
+    if (manual || !returnCell.current) return
+    const cell = returnCell.current
+    returnCell.current = null
+    if (cell.isConnected) cell.focus({ preventScroll: true })
+    else input.current?.focus()
+  }, [manual])
   const input = useRef<HTMLInputElement>(null)
   const lookup = tab === 'sessions'
   const gearPage = tab === 'skills' || tab === 'mcp'
@@ -446,7 +467,19 @@ export function Vault(p: Props) {
         (!filter || (filter === 'ready' ? t.enabled : filter === 'off' ? !t.enabled : t.source === filter)),
     )
     .sort((a, b) => Number(b.enabled) - Number(a.enabled))
-  const entry = inventory.find((t) => t.id === selected) || inventory[0]
+  const entryKey = (t: Capability) => t.manual || t.source + ':' + t.id
+  const entry = inventory.find((t) => entryKey(t) === selected) || inventory[0]
+  const snippet = useData<{ excerpt: string }>(
+    'skillfile',
+    tab === 'skills' && !manual && entry?.manual && selected === entry.manual
+      ? { agent: id, ref: entry.manual, excerpt: true }
+      : null,
+    rev,
+    0,
+    300,
+  )
+  const excerpt = snippet.data?.excerpt?.replace(/^#{1,6}\s+/gm, '').replace(/\n\s*\n/g, '\n')
+  const floating = !!(peek && entry?.manual === peek.ref && excerpt && !manual && tab === 'skills')
   const switchTab = (page: Page) => {
     if (page === tab) return
     const state = page === 'sessions' ? recent.get(id) : undefined
@@ -465,7 +498,7 @@ export function Vault(p: Props) {
   }, [tab])
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (file || e.isComposing) return
+      if (file || manual || e.isComposing) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && input.current) {
         e.preventDefault()
         input.current.focus()
@@ -880,7 +913,7 @@ export function Vault(p: Props) {
                 {inventory.length} 项<span className="fill" />
                 {inventory.filter((s) => s.enabled).length} 可用
               </div>
-              <div className="scroll vaultBody" key={filter + query + tab}>
+              <div className="scroll vaultBody" key={filter + query + tab} onScroll={() => place(undefined)}>
                 {skills.error && tab === 'skills' && <p className="warn">{skills.error}</p>}
                 {gear.error && <p className="warn">{gear.error}</p>}
                 {list.error && <p className="warn">{list.error}</p>}
@@ -891,8 +924,19 @@ export function Vault(p: Props) {
                     return (
                       <button
                         key={t.source + t.id + n}
-                        onFocus={() => focus(t.id)}
-                        onClick={() => focus(t.id)}
+                        onFocus={() => focus(entryKey(t))}
+                        onMouseEnter={(e) => hoverSkill(t, e.currentTarget)}
+                        onMouseLeave={() => place(undefined)}
+                        onClick={(event) => {
+                          focus(entryKey(t))
+                          if (t.manual) {
+                            place(undefined)
+                            returnCell.current = event.currentTarget
+                            openManual(t)
+                          }
+                        }}
+                        aria-haspopup={t.manual ? 'dialog' : undefined}
+                        aria-describedby={entry === t ? 'gearDetail' : undefined}
                         style={color && t.enabled ? ({ '--rarity': color } as CSSProperties) : undefined}
                         className={
                           'skillCell ' +
@@ -900,7 +944,7 @@ export function Vault(p: Props) {
                           (entry === t ? ' equipped' : '') +
                           (!t.enabled ? ' inactive' : '')
                         }
-                        title={t.name}
+                        aria-label={t.name}
                       >
                         <Icon />
                         <span>{t.name}</span>
@@ -920,13 +964,36 @@ export function Vault(p: Props) {
                 )}
               </div>
               {entry && (
-                <div className="itemTip">
+                <div
+                  id="gearDetail"
+                  className={'itemTip' + (tab === 'skills' ? ' withManual' : '')}
+                  key={entryKey(entry)}
+                >
+                  {entry.manual && (
+                    <button
+                      className="openManual"
+                      onClick={(event) => {
+                        returnCell.current = event.currentTarget
+                        openManual(entry)
+                      }}
+                    >
+                      <BookOpen size={15} /> 阅读全文 <ArrowUpRight size={14} />
+                    </button>
+                  )}
                   <b>{entry.name}</b>
                   <small>
                     {entry.provider}　·　{entry.reason || (entry.enabled ? '可用' : '受限')}
                   </small>
                   <code>{entry.id}</code>
-                  <p>{entry.description || '网关未提供描述'}</p>
+                  {excerpt && !floating ? (
+                    <p className="skillExcerpt">
+                      <em>SKILL.md</em>
+                      {excerpt}
+                    </p>
+                  ) : (
+                    <p>{entry.description || '网关未提供描述'}</p>
+                  )}
+                  {snippet.error && <small>{snippet.error}</small>}
                 </div>
               )}
             </>
@@ -939,7 +1006,33 @@ export function Vault(p: Props) {
             ))}
         </section>
       </div>
+      {floating && peek && (
+        <aside
+          aria-hidden="true"
+          className="skillPopover"
+          style={
+            { left: peek.left, top: peek.top, '--tint': motif(entry).color || '#7deaff' } as CSSProperties
+          }
+        >
+          <div className="popoverTitle">
+            <BookOpen size={16} />
+            SKILL.md<span>{entry.reason}</span>
+          </div>
+          <strong>{entry.name}</strong>
+          <p>{excerpt}</p>
+          <footer>
+            <span className="crop">{entry.provider}</span>点击阅读全文 <ArrowUpRight size={14} />
+          </footer>
+        </aside>
+      )}
       {file && <FilePreview path={file} guide={id} close={() => read('')} />}
+      {manual?.manual && (
+        <FilePreview
+          path="SKILL.md"
+          skill={{ agent: id, ref: manual.manual, name: manual.name, provider: manual.provider }}
+          close={() => openManual(undefined)}
+        />
+      )}
     </Modal>
   )
 }

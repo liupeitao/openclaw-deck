@@ -37,7 +37,11 @@ export async function resolvePreview(lib, client, s, workspace, b) {
   const raw = expand(b.path, lib.home)
   if (!raw || /^[a-z][a-z\d+.-]*:/i.test(raw)) throw Error('不支持该路径')
   const path = normalize(raw)
-  if (isAbsolute(path) && lib.accepts(path) && !(workspace && path.startsWith(workspace + '/')))
+  if (
+    isAbsolute(path) &&
+    (lib.accepts(path) || lib.isInstallPath(path)) &&
+    !(workspace && path.startsWith(workspace + '/'))
+  )
     return lib.read(path)
   const localRoots = (!isAbsolute(path) && locations(lib, path)) || []
   if (!isAbsolute(path) && b.base && lib.accepts(b.base)) {
