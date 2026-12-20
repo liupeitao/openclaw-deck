@@ -1,0 +1,241 @@
+import { chromium } from 'playwright'
+import { serve } from '../server/http.mjs'
+import { Library } from '../server/library.mjs'
+import { fixture } from './fixture.mjs'
+import { mkdtemp, mkdir, writeFile, copyFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import assert from 'node:assert/strict'
+const home = await mkdtemp(join(tmpdir(), 'deck-vault-'))
+const dir = join(home, 'mytasks', 'tide-1220')
+await mkdir(join(dir, 'records', 'images'), { recursive: true })
+const report =
+  '# 星港潮汐 · 观测报告\n\n> 观测窗口 12 月 14 日至 20 日。七座站点已回传数据，六座站点通过自动校验。\n\n## 数据概览\n\n东侧监测站比预测时间提前 18 分钟到达峰值。请对照相邻观测点的时间记录，核实仪器校准状态。\n\n| 站点 | 峰值 | 时间偏差 | 状态 |\n|:---|---:|---:|:---|\n| 东港 | 3.12 m | +18 min | 待复核 |\n| 北岬 | 2.76 m | +1 min | 正常 |\n| 西屿 | 2.52 m | 0 min | 正常 |\n\n## 复核清单\n\n- [x] 核对采样仪与授时台记录。\n- [x] 汇总相邻站点潮峰。\n- [ ] 校准后重新计算本周数据。\n\n## 观测图像\n\n[查看全景](records/images/bg.webp)\n\n## 附录\n\n所有时间均采用本地时区。'
+await writeFile(join(dir, 'REPORT.md'), report)
+await copyFile(import.meta.dirname + '/../public/horizon.webp', join(dir, 'records/images/bg.webp'))
+const { b, calls, sessions } = fixture({ library: new Library(home, '') })
+const rpc = b.client.request
+sessions.forEach((s, i) => {
+  s.isMain = i === 5
+  s.displayName = [
+    '星港传感器 · 数据校验',
+    '归档今日观测报告',
+    '设计周报模板',
+    '重新生成趋势图',
+    '汇总航道观测',
+    '星港主会话',
+    '核对授时误差',
+  ][i % 7]
+})
+const names = [
+  'AGENTS.md',
+  'SOUL.md',
+  'USER.md',
+  'MEMORY.md',
+  'IDENTITY.md',
+  'TOOLS.md',
+  'HEARTBEAT.md',
+  'BOOTSTRAP.md',
+]
+b.client.request = async (m, p) => {
+  if (m === 'agents.list') {
+    const d = await rpc(m, p)
+    d.agents[0].identity = { theme: '负责星港的观测计划、数据核验和多站点协作。' }
+    d.agents[0].thinkingDefault = 'medium'
+    return d
+  }
+  if (m === 'agents.files.list')
+    return { agentId: p.agentId, files: names.map((name, i) => ({ name, size: 4100 + i * 1180 })) }
+  if (m === 'agents.files.get')
+    return { agentId: p.agentId, file: { name: p.name, content: '# 测试引导文件\n\n仅用于回归测试。' } }
+  if (m === 'skills.status')
+    return {
+      agentId: p.agentId,
+      skills: [
+        '潮汐观测',
+        '卫星图像',
+        '浏览器控制',
+        '报告排版',
+        '日志分析',
+        '数据建模',
+        '任务规划',
+        '语音转写',
+        '图像生成',
+        '代码审阅',
+        '自动测试',
+        '版本管理',
+        '本地搜索',
+        '文档对比',
+        '飞行遥测',
+        '通知与提醒',
+        '事件查询',
+        '多语言翻译',
+        '设备监控',
+        '日程整理',
+        '会议笔记',
+        '资源预算',
+        '云层监测',
+        '文件整理',
+        '轨道计算',
+      ].map((name, i) => ({
+        name,
+        skillKey: 'station-' + i,
+        description: '整理观测窗口内的数据，比较相邻站点的偏差并生成核对清单。',
+        eligible: i % 8 !== 7,
+        source: '星港工作区',
+      })),
+    }
+  if (m === 'tools.effective')
+    return {
+      agentId: 'nova',
+      groups: [
+        { id: 'core', tools: [{ id: 'sessions_send', label: '会话转达' }] },
+        {
+          id: 'mcp',
+          tools: [
+            {
+              id: 'observatory.list',
+              label: '站点列表',
+              description: '列出已连接的观测站。',
+              pluginId: 'observatory',
+            },
+          ],
+        },
+      ],
+    }
+  if (m === 'sessions.list' && p.agentId) {
+    const rows = sessions.filter(
+      (s) =>
+        s.agentId === p.agentId &&
+        (!p.activeOnly || s.status === 'running') &&
+        (!p.search || s.displayName.includes(p.search)),
+    )
+    return { sessions: rows.slice(p.offset, p.offset + 100), totalCount: rows.length }
+  }
+  if (m === 'chat.history')
+    return {
+      messages: [
+        {
+          role: 'assistant',
+          content:
+            '本周 7 个站点已回传数据，复核结果附在 `bg.webp` 中。\n\n报告见 `mytasks/tide-1220/REPORT.md` § 2。',
+          timestamp: Date.now(),
+        },
+      ],
+    }
+  return rpc(m, p)
+}
+const app = await serve({ board: b, port: 0, root: import.meta.dirname + '/../dist' })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || undefined,
+  args: ['--enable-unsafe-swiftshader', '--use-angle=swiftshader'],
+})
+const page = await browser.newPage({ viewport: { width: 1500, height: 960 } })
+page.setDefaultTimeout(22000)
+const errors = []
+page.on('pageerror', (e) => {
+  errors.push(e.message)
+  console.log(e.message)
+})
+const press = (k) => page.keyboard.press(k)
+const wait = (t) => page.waitForTimeout(t)
+const shot = async (n) => {
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/v4-' + n + '.png' })
+}
+const tab = (n) => page.locator('.vaultTabs button').nth(n).click()
+const esc = async () => {
+  await press('Escape')
+  await wait(200)
+}
+try {
+  await page.goto(app.url)
+  await page.waitForSelector('.port .agent')
+  await wait(1600)
+  await press('i')
+  await page.waitForSelector('.guides button')
+  await wait(2650)
+  await shot('bio')
+  await page.locator('.guides button').first().click()
+  await page.getByRole('heading', { name: '测试引导文件' }).waitFor()
+  await esc()
+  await tab(3)
+  await page.locator('.skillCell').first().waitFor()
+  await wait(500)
+  await shot('skills')
+  await page.fill('.vaultSearch input', '潮汐')
+  assert.equal(await page.locator('.skillCell').count(), 1)
+  await tab(4)
+  await page.locator('.skillCell.mcp').first().click()
+  assert.match(await page.locator('.itemTip').innerText(), /observatory.list/)
+  await tab(2)
+  await page.waitForSelector('.entryRow .working')
+  await tab(1)
+  await page.waitForSelector('.vaultSearch input:focus')
+  await page.waitForSelector('.entryRow')
+  await shot('sessions')
+  await page.fill('.vaultSearch input', '星港主会话')
+  await wait(600)
+  assert.ok((await page.locator('.entryRow').count()) > 0)
+  await press('Enter')
+  await page.waitForSelector('.chat .fileLink')
+  await page.getByText('mytasks/tide-1220/REPORT.md', { exact: true }).click()
+  await page.locator('.fileview h1').waitFor()
+  await wait(450)
+  await shot('document')
+  await page.locator('.outline button').last().click()
+  await page.getByText('查看源码').click()
+  await page.locator('.fileview pre').waitFor()
+  await page.getByText('阅读视图').click()
+  await page.getByText('查看全景').click()
+  await page.waitForFunction(() => document.querySelector('.fileview img')?.naturalWidth > 0)
+  await press('Alt+ArrowLeft')
+  await page.locator('.fileview h1').waitFor()
+  await esc()
+  await page.getByText('bg.webp', { exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('.fileview img')?.naturalWidth > 0)
+  await page.locator('button[title="放大"]').click()
+  await page.getByText('110%').waitFor()
+  await shot('image')
+  await esc()
+  await esc()
+  await page.waitForSelector('.vaultTabs')
+  await page.waitForSelector('[data-record]:focus')
+  assert.equal(await page.inputValue('.vaultSearch input'), '星港主会话')
+  await tab(5)
+  await page.waitForSelector('.relayReady')
+  await page.fill('.relayForm textarea', '请复核东港站本周潮位记录，并返回校验结果。')
+  await page.getByText('核对指令', { exact: true }).click()
+  assert.equal(calls.filter(([m]) => m === 'chat.send').length, 0)
+  await wait(600)
+  await shot('relay')
+  await page.locator('.relayForm .hot').click()
+  await page.waitForSelector('.chat')
+  const sent = calls.filter(([m]) => m === 'chat.send')
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0][1].sessionKey, sessions[5].key)
+  assert.equal(sent[0][1].deliver, false)
+  assert.match(sent[0][1].message, /orbit/)
+  await esc()
+  await tab(0)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await wait(650)
+  await shot('mobile')
+  assert.equal(
+    await page.evaluate(
+      () =>
+        document.querySelector('.vaultPane').scrollWidth <= document.querySelector('.vaultPane').clientWidth,
+    ),
+    true,
+  )
+  await page.setViewportSize({ width: 1262, height: 1320 })
+  await wait(720)
+  await shot('tall')
+  assert.deepEqual(errors, [])
+  console.log(
+    'Profile, guides, per-agent sessions, MCP, skills, roles, nested links, inferred image, zoom and confirmed relay passed',
+  )
+} finally {
+  await shot('last')
+  await browser.close()
+  app.close()
+}

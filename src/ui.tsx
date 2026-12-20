@@ -270,7 +270,7 @@ export function Modal({
             input.select()
             return
           }
-          if (e.target !== input) return
+          if (e.target !== input || e.altKey) return
           const index = [...list.querySelectorAll(selector)].indexOf(active!)
           switch (e.key) {
             case 'ArrowDown':
@@ -323,7 +323,7 @@ export function Modal({
       }}
     >
       <div className="inner">
-        {variant !== 'chat' && (
+        {variant !== 'chat' && variant !== 'vault' && (
           <div className="bar">
             <span className="accent" />
             <h2>{title}</h2>

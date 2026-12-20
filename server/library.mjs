@@ -64,6 +64,7 @@ export class Library {
       ...new Set([
         ...[
           'Projects',
+          'mytasks',
           'projects',
           'workspace',
           'Code',

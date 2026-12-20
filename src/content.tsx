@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import Markdown from 'react-markdown'
 import { fileLinks, inlineFile, parseRef, outputPaths } from './links'
 import gfm from 'remark-gfm'
@@ -13,6 +13,14 @@ import {
   FolderOpen,
   Download,
   AlertCircle,
+  ZoomIn,
+  ZoomOut,
+  RotateCw,
+  FileCode2,
+  BookOpen,
+  ScanLine,
+  Layers,
+  Image as ImageIcon,
 } from 'lucide-react'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { api, type ToolCall } from './api'
@@ -75,7 +83,14 @@ function PDF({ content }: { content: string }) {
     </>
   )
 }
-type ViewFile = Preview & { local?: string; notice?: string; size?: number; truncated?: boolean }
+type ViewFile = Preview & {
+  choices?: string[]
+  partial?: boolean
+  local?: string
+  notice?: string
+  size?: number
+  truncated?: boolean
+}
 function FileText({ text, line }: { text: string; line: number }) {
   const row = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -99,7 +114,11 @@ export function FilePreview({
   local = false,
   base,
   ask,
+  hints,
+  guide,
 }: {
+  hints?: string[]
+  guide?: string
   id?: string
   path: string
   close: () => void
@@ -112,14 +131,36 @@ export function FilePreview({
     [note, say] = useState(''),
     [stack, visit] = useState([local ? encodeURI(path).replace(/#/g, '%23').replace(/\?/g, '%3F') : path])
   const { path: name, line } = parseRef(stack.at(-1)!)
+  const pane = useRef<HTMLDivElement>(null)
+  const [zoom, magnify] = useState(100),
+    [rotation, rotate] = useState(0),
+    [source, toggle] = useState(false)
+  const [outline, index] = useState<string[]>([]),
+    [progress, advance] = useState(0),
+    [active, section] = useState(0)
+  const [retry, again] = useState(0)
   const picker = useRef<HTMLInputElement>(null)
   const rev = useRef(0)
   useEffect(() => {
     set(undefined)
+    toggle(false)
+    magnify(100)
+    rotate(0)
+    index([])
+    advance(0)
+    section(0)
+    if (pane.current) pane.current.scrollTop = 0
     fail('')
     say('')
     const version = ++rev.current
-    api<ViewFile>(local ? 'local' : 'preview', { id, path: name, base })
+    api<ViewFile>(guide ? 'guide' : local ? 'local' : 'preview', {
+      id,
+      path: name,
+      base,
+      agent: guide,
+      name,
+      hints,
+    })
       .then((f) => {
         if (version === rev.current) set(f)
       })
@@ -129,15 +170,60 @@ export function FilePreview({
     return () => {
       rev.current++
     }
-  }, [id, name, local, base])
-  function next(path: string) {
-    if (!/^(?:\/|[a-z]+:|~\/)/i.test(path))
-      path =
-        encodeURI(name.slice(0, name.lastIndexOf('/') + 1))
-          .replace(/#/g, '%23')
-          .replace(/\?/g, '%3F') + path
-    visit([...stack, path])
-  }
+  }, [id, name, local, base, guide, retry])
+  const literal = file?.local || name
+  const next = useCallback(
+    (path: string) => {
+      const escaped = (s: string) => encodeURI(s).replace(/#/g, '%23').replace(/\?/g, '%3F')
+      if (!/^(?:\/|[a-z]+:|~\/)/i.test(path)) {
+        const dir = literal.split('/').slice(0, -1)
+        while (path.startsWith('../') && dir.length && dir.at(-1)) {
+          dir.pop()
+          path = path.slice(3)
+        }
+        if (dir.length) path = escaped(dir.join('/') + '/') + path
+      }
+      visit((old) => [...old, path])
+    },
+    [literal],
+  )
+  const isImage = file?.mime?.startsWith('image/')
+  const markdown = file && !file.base64 && !line && /\.(mdx?|markdown)$/i.test(file.name)
+  const reading = !!(markdown && !source)
+  const headings = 'h1,h2,h3,h4'
+  useEffect(() => {
+    const el = pane.current
+    if (!el) return
+    const entries = [...el.querySelectorAll<HTMLElement>(headings)].slice(0, 120)
+    index(entries.map((h) => h.innerText))
+    function track() {
+      if (!el) return
+      const max = el.scrollHeight - el.clientHeight
+      advance(max > 0 ? Math.round((el.scrollTop * 100) / max) : 100)
+      if (!entries.length) return
+      const top = el.getBoundingClientRect().top + 92
+      let i = 0
+      while (i + 1 < entries.length && entries[i + 1].getBoundingClientRect().top <= top) i++
+      section(i)
+    }
+    track()
+    el.addEventListener('scroll', track, { passive: true })
+    return () => el.removeEventListener('scroll', track)
+  }, [file, reading, zoom])
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.altKey && e.key === 'ArrowLeft' && stack.length > 1) {
+        e.preventDefault()
+        visit(stack.slice(0, -1))
+      }
+      if (!e.altKey && !e.ctrlKey && !e.metaKey && ['+', '=', '-', '0'].includes(e.key)) {
+        e.preventDefault()
+        magnify((z) => (e.key === '0' ? 100 : Math.max(60, Math.min(300, z + (e.key === '-' ? -10 : 10)))))
+      }
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [stack])
   async function chosen(f?: File) {
     if (!f) return
     if (f.size > 12582912) {
@@ -174,10 +260,21 @@ export function FilePreview({
     }
   }
   const url = file?.base64 ? 'data:' + file.mime + ';base64,' + file.content : ''
-  const literal = file?.local || name
+  const ready = file && !file.choices && !file.notice && !err
+  const kind = (file?.name || name).split('/').pop()?.split('.').pop()?.slice(0, 9).toUpperCase()
+  const origin = guide
+    ? '引导文件'
+    : file?.local
+      ? '本机文件'
+      : note?.startsWith('手动')
+        ? '本页文件'
+        : '会话文件'
   return (
-    <Modal title={'文件预览  /  ' + (file?.name || name)} variant="preview" onClose={close}>
+    <Modal title={'文件预览  /  ' + (file?.name || name.split('/').pop())} variant="preview" onClose={close}>
       <div className="readerBar">
+        <span className="sourceTag">
+          <ScanLine size={16} /> {ready ? origin : '文件定位'}
+        </span>
         {stack.length > 1 && <button onClick={() => visit(stack.slice(0, -1))}>← 返回</button>}
         <code className="fill crop" title={literal}>
           {literal}
@@ -208,7 +305,7 @@ export function FilePreview({
           </button>
         )}
         {ask && file?.local && <button onClick={() => ask(file.local!)}>询问智能体</button>}
-        {file && !file.notice && !file.truncated && (
+        {ready && !file.truncated && (
           <a
             href={url || 'data:text/plain;charset=utf-8,' + encodeURIComponent(file.content)}
             download={file.name}
@@ -219,44 +316,164 @@ export function FilePreview({
         )}
       </div>
       {(note || file?.truncated) && <small className="readerNote">{note || '仅预览前 480 KB'}</small>}
-      <div className="scroll fileview" tabIndex={0}>
-        {err || file?.notice ? (
-          <div className="readerError">
-            <FileSearch size={34} />
-            <strong>{err || file?.notice}</strong>
-            <button className="btn" onClick={() => picker.current?.click()}>
-              选择本机文件
-            </button>
-            <input hidden ref={picker} type="file" onChange={(e) => void chosen(e.target.files?.[0])} />
-            <small>手动选择的文件仅在此页读取，不会上传。</small>
-          </div>
-        ) : !file ? (
-          <Empty loading>正在读取文件</Empty>
-        ) : file.base64 ? (
-          file.mime === 'application/pdf' ? (
-            <PDF content={file.content} />
-          ) : file.mime.startsWith('image/') ? (
-            <img src={url} alt={file.name} />
-          ) : file.mime.startsWith('video/') ? (
-            <video src={url} controls />
-          ) : file.mime.startsWith('audio/') ? (
-            <audio src={url} controls />
-          ) : (
-            <div className="readerError">
-              此格式请在办公软件中查看
-              <a download={file.name} href={url} className="btn">
-                保存 {file.name}
-              </a>
+      <div className="documentBay">
+        <aside className="fileRail">
+          <div className="artifactSeal">
+            <div>
+              {isImage ? <ImageIcon /> : <Layers />}
+              <b>{kind}</b>
             </div>
-          )
-        ) : !line && /\.(mdx?|markdown)$/i.test(file.name) ? (
-          <div className="msg">
-            <Rich text={file.content} preview={next} />
           </div>
-        ) : (
-          <FileText text={file.content} line={line} />
-        )}
+          {ready && (
+            <>
+              <strong>{file.name}</strong>
+              <small>
+                {file.size != null ? Math.ceil(file.size / 1024) + ' KB' : kind}{' '}
+                {file.base64 ? '' : ' · ' + file.content.split('\n').length + ' 行'}
+              </small>
+            </>
+          )}
+          {outline.length > 0 && (
+            <div className="outline scroll">
+              <h4>文档导航</h4>
+              {outline.map((t, i) => (
+                <button
+                  key={i}
+                  className={i === active ? 'active' : ''}
+                  onClick={() =>
+                    pane.current?.querySelectorAll(headings)[i]?.scrollIntoView({ block: 'start' })
+                  }
+                >
+                  <small>{String(i + 1).padStart(2, '0')}</small>
+                  <span className="crop">{t}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </aside>
+        <div
+          className={'scroll fileview' + (isImage ? ' lightTable' : '')}
+          tabIndex={0}
+          ref={pane}
+          key={name}
+        >
+          {file?.choices ? (
+            <div className="readerError">
+              <strong>发现多个可能的位置，请选择文件</strong>
+              {file.choices.map((p) => (
+                <button
+                  key={p}
+                  className="readerChoice"
+                  onClick={() => next(encodeURI(p).replace(/#/g, '%23').replace(/\?/g, '%3F'))}
+                >
+                  <FileSearch size={16} />
+                  {p}
+                </button>
+              ))}
+              {file.partial && <small>已达到目录查找上限，只列出部分结果。</small>}
+            </div>
+          ) : (
+            <>
+              <div className="pageContent" style={{ zoom: zoom / 100 }}>
+                {err || file?.notice ? (
+                  <div className="readerError">
+                    <FileSearch size={34} />
+                    <strong>{err || file?.notice}</strong>
+                    <code>{literal}</code>
+                    <button className="btn" onClick={() => again(retry + 1)}>
+                      重新定位
+                    </button>
+                    <button className="btn" onClick={() => picker.current?.click()}>
+                      选择本机文件
+                    </button>
+                    <input
+                      hidden
+                      ref={picker}
+                      type="file"
+                      onChange={(e) => void chosen(e.target.files?.[0])}
+                    />
+                    <small>手动选择的文件仅在此页读取，不会上传。</small>
+                  </div>
+                ) : !file ? (
+                  <Empty loading>正在读取文件</Empty>
+                ) : file.base64 ? (
+                  file.mime === 'application/pdf' ? (
+                    <PDF content={file.content} />
+                  ) : isImage ? (
+                    <img
+                      src={url}
+                      alt={file.name}
+                      style={{ transform: 'rotate(' + rotation + 'deg)' }}
+                      onClick={() => magnify(zoom === 100 ? 175 : 100)}
+                      onError={() => fail('图片解码失败，请使用本机查看器')}
+                    />
+                  ) : file.mime.startsWith('video/') ? (
+                    <video src={url} controls />
+                  ) : file.mime.startsWith('audio/') ? (
+                    <audio src={url} controls />
+                  ) : (
+                    <div className="readerError">
+                      此格式请在办公软件中查看
+                      <a download={file.name} href={url} className="btn">
+                        保存 {file.name}
+                      </a>
+                    </div>
+                  )
+                ) : reading ? (
+                  <div className="msg">
+                    <Rich text={file.content} preview={guide ? undefined : next} />
+                  </div>
+                ) : (
+                  <FileText text={file.content} line={line} />
+                )}
+              </div>
+            </>
+          )}
+        </div>
       </div>
+      <footer className="docTools">
+        <div className="docProgress">
+          <i style={{ width: progress + '%' }} />
+        </div>
+        {ready && (
+          <>
+            <small>{progress}%</small>
+            {markdown && (
+              <button
+                onClick={() => {
+                  toggle(!source)
+                  if (pane.current) pane.current.scrollTop = 0
+                }}
+              >
+                {source ? <BookOpen size={16} /> : <FileCode2 size={16} />}
+                {source ? '阅读视图' : '查看源码'}
+              </button>
+            )}
+            {isImage && (
+              <button onClick={() => rotate(rotation + 90)}>
+                <RotateCw size={15} />
+                旋转
+              </button>
+            )}
+            <span className="fill" />
+            <button title="缩小" onClick={() => magnify(Math.max(60, zoom - 10))}>
+              <ZoomOut size={18} />
+            </button>
+            <button
+              title="恢复原始大小"
+              onClick={() => {
+                magnify(100)
+                rotate(0)
+              }}
+            >
+              {zoom}%
+            </button>
+            <button title="放大" onClick={() => magnify(Math.min(300, zoom + 10))}>
+              <ZoomIn size={18} />
+            </button>
+          </>
+        )}
+      </footer>
     </Modal>
   )
 }
@@ -290,7 +507,7 @@ export const Rich = memo(function Rich({
   preview,
 }: {
   text: string
-  preview?: (path: string) => void
+  preview?: (path: string, hints?: string[]) => void
 }) {
   function link(href: string, children: ReactNode) {
     if (/^https?:\/\//i.test(href))
@@ -307,7 +524,12 @@ export const Rich = memo(function Rich({
         title={'预览 ' + href}
         onClick={(e) => {
           e.stopPropagation()
-          preview(href)
+          preview(
+            href,
+            outputPaths(text.replaceAll('`', ' '))
+              .filter((p) => p.includes('/'))
+              .map((p) => parseRef(p).path),
+          )
         }}
       >
         <FileSearch size={14} />
@@ -335,7 +557,13 @@ export const Rich = memo(function Rich({
     </Markdown>
   )
 })
-export function ToolGroup({ calls, preview }: { calls: ToolCall[]; preview?: (path: string) => void }) {
+export function ToolGroup({
+  calls,
+  preview,
+}: {
+  calls: ToolCall[]
+  preview?: (path: string, hints?: string[]) => void
+}) {
   const [pos, select] = useState<number | null>(null)
   const running = calls.filter((t) => t.phase === 'running').length
   const errors = calls.filter((t) => t.phase === 'error').length
@@ -414,7 +642,7 @@ export function ToolGroup({ calls, preview }: { calls: ToolCall[]; preview?: (pa
         {preview && resources.length > 0 && (
           <div className="toolFiles">
             {resources.slice(0, 10).map((p) => (
-              <button key={p} title={p} className="fileLink" onClick={() => preview(p)}>
+              <button key={p} title={p} className="fileLink" onClick={() => preview(p, resources)}>
                 <FileSearch size={14} />
                 {p.split('/').pop()}
               </button>

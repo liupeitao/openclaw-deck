@@ -35,7 +35,7 @@ try {
   await page.getByText('工具已读取文件').first().waitFor()
   await shot('chat')
   await page.getByText('查看报告').click()
-  await page.getByText('本地预览成功').waitFor()
+  await page.getByRole('heading', { name: '本地预览成功' }).waitFor()
   await esc()
   await page.waitForSelector('dialog.preview', { state: 'detached' })
   assert.equal(await page.locator('.chat a').first().getAttribute('target'), '_blank')

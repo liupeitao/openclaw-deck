@@ -29,6 +29,7 @@ export type Options = {
   site?: WorkSite
   arrive?: (n: number) => void
   dialogue?: boolean
+  partner?: string
   voice?: boolean
   companion?: () => HTMLDivElement | null
   panel: boolean
@@ -55,9 +56,40 @@ export function world(
   const animateDeck = deck(scene, glow),
     animateTraffic = traffic(scene, glow)
   scene.fog = new T.FogExp2(0x102955, 0.0039)
-  const city = metropolis(scene, glow, (bg.material as T.ShaderMaterial).uniforms.tex.value),
-    ships = fleet(scene, glow)
+  const city = metropolis(scene, glow, (bg.material as T.ShaderMaterial).uniforms.tex.value)
   const district = campus(scene, glow)
+  const scenery = new T.Group()
+  scenery.add(...scene.children.filter((n) => !(n instanceof T.Light)))
+  scene.add(scenery)
+  const ships = fleet(scene, glow)
+  // After the close-up settles, reuse the city view behind the live character.
+  const plate = new T.WebGLRenderTarget(1, 1, { colorSpace: T.SRGBColorSpace })
+  let cached = false,
+    portraitAge = 0,
+    scale = 1,
+    frames = 0,
+    spent = 0
+  function invalidate() {
+    if (cached) {
+      scene.background = null
+      scenery.visible = true
+      plate.setSize(1, 1)
+    }
+    cached = false
+    portraitAge = 0
+  }
+  function freezeCity() {
+    const hidden = scene.children.filter((n) => n.visible && n !== scenery && !(n instanceof T.Light))
+    for (const n of hidden) n.visible = false
+    plate.setSize(canvas.width, canvas.height)
+    renderer.setRenderTarget(plate)
+    renderer.render(scene, camera)
+    renderer.setRenderTarget(null)
+    for (const n of hidden) n.visible = true
+    scene.background = plate.texture
+    scenery.visible = false
+    cached = true
+  }
   const pilot = new T.Vector3(),
     velocity = new T.Vector3(),
     up = new T.Vector3(0, 1, 0),
@@ -266,7 +298,12 @@ export function world(
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     lastQ = opts.quality
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, lastQ))
+    invalidate()
+    if (lastQ !== 1.2) scale = 1
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, lastQ, Math.sqrt((lastQ === 1.2 ? 1850000 : 6200000) / (w * h))) *
+        scale,
+    )
     renderer.setSize(w, h, false)
     ratio = w / h
     camera.aspect = ratio
@@ -348,7 +385,7 @@ export function world(
       px = e.clientX
       py = e.clientY
     } else if (e.target === canvas) {
-      hover = !!pick() || district.pick(camera, mx, my) >= 0
+      hover = ships.hover(camera, mx, my) || district.pick(camera, mx, my) >= 0
       canvas.style.cursor = hover ? 'pointer' : 'grab'
     }
   }
@@ -501,12 +538,41 @@ export function world(
   function frame(now: number) {
     id = requestAnimationFrame(frame)
     if (lastQ !== opts.quality) resize()
+    if (opts.panel) keys.clear()
+    if (!opts.dialogue && cached) invalidate()
+    if (opts.panel && document.querySelector('dialog.preview[open]')) return
     if (
       document.hidden ||
       now - lastPaint <
-        (opts.panel ? (opts.dialogue ? 28 : 60) : opts.reduced && !free ? 50 : opts.quality < 1 ? 32 : 15)
+        (opts.panel
+          ? opts.dialogue
+            ? 31
+            : opts.site
+              ? 48
+              : 128
+          : opts.reduced && !free
+            ? 50
+            : opts.quality < 1
+              ? 32
+              : 15)
     )
       return
+    if (!opts.panel && lastQ === 1.2 && now - last < 1000 && last > 0) {
+      spent += now - last
+      frames++
+      if (frames >= 34) {
+        const avg = spent / frames
+        const next = avg > 29 ? Math.max(0.67, scale - 0.11) : avg < 19 ? Math.min(1, scale + 0.04) : scale
+        frames = 0
+        spent = 0
+        if (Math.abs(next - scale) > 0.01) {
+          scale = next
+          renderer.setPixelRatio(
+            Math.min(window.devicePixelRatio, 1.2, Math.sqrt(1850000 / (innerWidth * innerHeight))) * scale,
+          )
+        }
+      }
+    }
     const dt = Math.min(walking ? 0.108 : 0.066, (now - last) / 1000)
     last = now
     lastPaint = now
@@ -693,9 +759,11 @@ export function world(
         ')'
     })
     bg.position.copy(camera.position)
-    animateDeck(t)
-    animateTraffic(t)
-    city.animate(t, camera, trial?.count)
+    if (!cached) {
+      animateDeck(t)
+      animateTraffic(t)
+      city.animate(t, camera, trial?.count)
+    }
     turn += dt
     const spin = T.MathUtils.smoothstep(turn, 0, 1.15)
     if (opts.roster) {
@@ -726,6 +794,7 @@ export function world(
         bounce,
       )
       ships.project(roster.selected, camera, t, opts.reduced ? 0 : dt, !!opts.voice, !!opts.dialogue, mx, my)
+      if (opts.partner && opts.dialogue) ships.link(roster, opts.partner, camera, t, spin)
       if (opts.site && !opts.dialogue) ships.escort(roster.selected, camera, t)
       const tag = opts.companion?.()
       if (tag && flight && !opts.panel) {
@@ -781,7 +850,15 @@ export function world(
       })
       pos.needsUpdate = true
     }
-    compositor.draw(scene, camera, opts.quality)
+    portraitAge = opts.dialogue ? portraitAge + dt : 0
+    if (
+      !cached &&
+      portraitAge > 0.58 &&
+      bg.material instanceof T.ShaderMaterial &&
+      bg.material.uniforms.tex.value.image
+    )
+      freezeCity()
+    compositor.draw(scene, camera, cached ? 1 : opts.quality)
   }
   id = requestAnimationFrame(frame)
   return {
@@ -803,6 +880,7 @@ export function world(
         }
       })
       env.dispose()
+      plate.dispose()
       compositor.dispose()
       renderer.dispose()
     },

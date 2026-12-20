@@ -14,8 +14,19 @@ export type ToolCall = {
   output: string
   append?: boolean
 }
-export type Agent = ModelInfo & { id: string; name: string; model: string }
+export type Agent = ModelInfo & {
+  id: string
+  name: string
+  model: string
+  theme?: string
+  emoji?: string
+  runtime?: string
+}
 export type Session = ModelInfo & {
+  category?: string
+  main?: boolean
+  background?: boolean
+  runtime?: number
   id: string
   agent: string
   title: string

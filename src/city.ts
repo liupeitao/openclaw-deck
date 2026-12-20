@@ -195,6 +195,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
   )
   scene.add(pins)
   // Lit transit lines and moving convoys following concentric rails.
+  const trainWindows = lit(0xff9f6b)
   for (const [i, r] of [74, 179, 340].entries()) {
     const y = [-14, -8, 3][i]
     for (const [m, rad, dy] of [
@@ -223,7 +224,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
         car.rotation.y = (q * 4.3) / r
         box(car, steel, 4.12, 1.48, 1.42, 0, y + 2.94, r)
         for (const side of [-1, 1])
-          box(car, i === 1 ? lit(0xff9f6b) : light, 3.54, 0.48, 0.056, 0, y + 3, r + 0.74 * side)
+          box(car, i === 1 ? trainWindows : light, 3.54, 0.48, 0.056, 0, y + 3, r + 0.74 * side)
         if (!q || q === 4) glow(car, q ? 0x00dfff : 0xff511e, q ? 2.16 : -2.16, y + 3, r, 5, 2)
       }
       batch(train)
@@ -231,7 +232,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
     }
   }
   function hoop(p: T.Group, m: T.Material, r: number, thick: number, y: number, flat = false) {
-    const ring = mesh(p, new T.TorusGeometry(r, thick, 8, 96), m, 0, y)
+    const ring = mesh(p, new T.TorusGeometry(r, thick, 6, 64), m, 0, y)
     if (flat) ring.rotation.x = Math.PI / 2
     return ring
   }

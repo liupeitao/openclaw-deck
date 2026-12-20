@@ -1,5 +1,7 @@
-import { Library, expand } from './library.mjs'
-import { messagesOf, eventTool, levelInfo, modelList, preview } from './conversation.mjs'
+import { profile, prepareRelay } from './profile.mjs'
+import { Library } from './library.mjs'
+import { messagesOf, eventTool, levelInfo, modelList } from './conversation.mjs'
+import { resolvePreview } from './resolve.mjs'
 import { createHash } from 'node:crypto'
 const idOf = (key) => createHash('sha256').update(key).digest('hex').slice(0, 32)
 const clean = (v, n = 240) =>
@@ -42,6 +44,7 @@ export class Board {
     this.jobs = new Map()
     this.agents = new Set()
     this.profiles = new Map()
+    this.skillCache = new Map()
     this.catalogs = new Map()
     this.watches = new Map()
     this.runs = new Map()
@@ -55,6 +58,7 @@ export class Board {
     onHelloOk: (h) => {
       this.watches.clear()
       this.catalogs.clear()
+      this.skillCache.clear()
       this.online = true
       this.error = ''
       this.version = h.server?.version || ''
@@ -158,35 +162,63 @@ export class Board {
       .request('sessions.messages.subscribe', { key: s.key, includeLiveToolOutput: true })
       .catch(() => this.watches.delete(s.key))
   }
-  async sessionPage(offset) {
+  async sessionPage(offset, filters = {}) {
     const data = await this.client.request('sessions.list', {
       limit: 100,
       offset,
       sortBy: 'updatedAt',
       includeDerivedTitles: true,
+      ...filters,
     })
-    const sessions = data.sessions.map((s) => {
-      const id = idOf(s.key)
-      const row = {
-        id,
-        agent: s.agentId || s.key.split(':')[1],
-        title:
-          clean(s.displayName || s.label || s.derivedTitle || s.title, 140) ||
-          (s.isMain ? '主会话' : s.model || '未命名会话'),
-        updated: s.updatedAt,
-        status: s.hasActiveRun ? 'running' : s.status,
-        unread: !!s.unread,
-        model: s.model || data.defaults?.model,
-        modelId: s.modelProvider && s.model ? s.modelProvider + '/' + s.model : '',
-        locked: !!s.runtimeSelectionLocked,
-        ...levelInfo(s),
-        tokens: s.totalTokens,
-        budget: s.contextTokens,
-        readOnly: !!s.sendDisabledReason || s.archived,
-      }
-      this.sessions.set(id, { key: s.key, sid: s.sessionId, row, run: s.activeRunIds?.[0] })
-      return row
-    })
+    const sessions = data.sessions
+      .filter((s) => !filters.agentId || (s.agentId || s.key.split(':')[1]) === filters.agentId)
+      .map((s) => {
+        const id = idOf(s.key)
+        const category = s.archived
+          ? '归档'
+          : s.isMain
+            ? '主会话'
+            : s.isBackground
+              ? '后台'
+              : s.key.includes(':cron:')
+                ? '定时'
+                : s.key.includes(':subagent:')
+                  ? '子任务'
+                  : s.kind === 'group'
+                    ? '群组'
+                    : '对话'
+        const row = {
+          category,
+          main: !!s.isMain,
+          background: !!s.isBackground,
+          runtime: s.runtimeMs,
+          id,
+          agent: s.agentId || s.key.split(':')[1],
+          title:
+            clean(s.title || s.label || s.derivedTitle || s.displayName, 140) ||
+            (s.isMain ? '主会话' : category + ' · ' + id.slice(0, 6)),
+          updated: s.updatedAt,
+          status: s.hasActiveRun ? 'running' : s.status,
+          unread: !!s.unread,
+          model: s.model || data.defaults?.model,
+          modelId: s.modelProvider && s.model ? s.modelProvider + '/' + s.model : '',
+          locked: !!s.runtimeSelectionLocked,
+          ...levelInfo(s),
+          tokens: s.totalTokens,
+          budget: s.contextTokens,
+          readOnly: !!s.sendDisabledReason || !!s.archived,
+        }
+        this.sessions.set(id, {
+          key: s.key,
+          sid: s.sessionId,
+          row,
+          blocked: !!s.workspaceReadDisabledReason,
+          background: s.isBackground,
+          comm: s.effectiveCommunication?.send,
+          run: s.activeRunIds?.[0],
+        })
+        return row
+      })
     return {
       sessions,
       total: data.totalCount ?? data.count,
@@ -216,6 +248,9 @@ export class Board {
           modelId: clean(a.model?.primary || a.model, 180),
           ...levelInfo(a),
           name: clean(a.name || a.identity?.name, 64) || a.id,
+          theme: clean(a.identity?.theme, 180),
+          emoji: clean(a.identity?.emoji, 10),
+          runtime: clean(a.agentRuntime, 40),
           model: clean(a.model?.primary || a.model, 100)
             .split('/')
             .pop(),
@@ -284,6 +319,8 @@ export class Board {
     }
     check(this.online, '网关离线')
     const rpc = (...args) => this.client.request(...args)
+    if (['agentpage', 'guide', 'dossier', 'arsenal', 'skills'].includes(action))
+      return profile(this, action, b)
     if (action === 'page') {
       check(Number.isSafeInteger(b.offset) && b.offset >= 0 && b.offset < 100000)
       return this.once('page' + b.offset, () => this.sessionPage(b.offset))
@@ -296,14 +333,7 @@ export class Board {
     }
     if (action === 'preview') {
       check(s, '请选择已有会话')
-      const path = expand(b.path, this.library.home)
-      const workspace = this.profiles.get(s.row.agent)?.workspace
-      if (this.library.accepts(path) && !(workspace && path.startsWith(workspace + '/')))
-        return this.library.read(path)
-      if (!path.startsWith('/') && b.base && this.library.accepts(b.base)) {
-        return this.library.read(b.base + '/' + path)
-      }
-      return preview(this.client, s, path, workspace)
+      return resolvePreview(this.library, this.client, s, this.profiles.get(s.row.agent)?.workspace, b)
     }
     if (action === 'history') {
       check(s, '找不到会话，请刷新列表')
@@ -331,7 +361,7 @@ export class Board {
       }
     }
     check(!this.readonly && this.scopes?.includes('operator.write'), '当前为只读模式')
-    check(['create', 'send', 'abort', 'toggle', 'run'].includes(action), '不支持的操作')
+    check(['create', 'send', 'relay', 'abort', 'toggle', 'run'].includes(action), '不支持的操作')
     check(typeof b.requestId === 'string' && /^[a-f0-9-]{36}$/.test(b.requestId))
     const k = action + b.requestId
     for (const [id, v] of this.recent) if (Date.now() - v.time > 300000) this.recent.delete(id)
@@ -344,7 +374,11 @@ export class Board {
     return result
   }
   async mutate(action, b, s, job, rpc) {
-    const meta = { action, target: clean(b.id || b.agent, 70), requestId: b.requestId }
+    const meta = {
+      action,
+      target: clean(action === 'relay' ? b.agent + ' → ' + b.target : b.id || b.agent, 70),
+      requestId: b.requestId,
+    }
     this.audit({ ...meta, result: 'requested' })
     try {
       let result = { ok: true }
@@ -360,7 +394,8 @@ export class Board {
           row: { agent: b.agent, ...(r.entry ? levelInfo(r.entry) : this.profiles.get(b.agent)) },
         })
         result.id = id
-      } else if (action === 'send') {
+      } else if (action === 'send' || action === 'relay') {
+        if (action === 'relay') b = { ...b, model: '', thinking: '', text: await prepareRelay(this, b, s) }
         check(s && !s.row.readOnly, '该会话不可写')
         check(
           typeof b.text === 'string' && b.text.trim() && b.text.length <= 32000,

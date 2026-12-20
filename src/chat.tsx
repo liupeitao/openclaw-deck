@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Rich, ToolGroup, FilePreview } from './content'
 import { Chooser, depth, type Pick, type Choice } from './chooser'
 import { ChevronDown, Cpu, BrainCircuit, UserRound } from 'lucide-react'
@@ -20,6 +20,9 @@ export const bases = new Map<string, string>()
 export type Thread = { agent: Agent; session?: Session; submit?: boolean }
 export const drafts = new Map<string, string>()
 export function Chat({
+  dossier,
+  relay,
+  sender,
   thread,
   greet,
   travel,
@@ -36,6 +39,9 @@ export function Chat({
   watch,
   confirmAction,
 }: {
+  dossier: (page: 'bio' | 'sessions') => void
+  relay?: () => void
+  sender?: string
   greet: () => void
   travel?: (s: Session, last: string) => void
   agents: Agent[]
@@ -84,7 +90,12 @@ export function Chat({
     creating = useRef('')
   const busy = live ? live.state === 'delta' || live.state === 'sending' : s?.status === 'running'
   const [picker, showPicker] = useState<Pick>(),
-    [file, preview] = useState('')
+    [file, setFile] = useState('')
+  const hints = useRef<string[]>([])
+  const preview = useCallback((path: string, refs: string[] = []) => {
+    hints.current = refs
+    setFile(path)
+  }, [])
   const [models, setModels] = useState<Model[]>([]),
     [model, chooseModel] = useState(''),
     [thinking, think] = useState('')
@@ -388,7 +399,20 @@ export function Chat({
             <Radio size={16} /> OPENCLAW　/　
             {String(agents.findIndex((a) => a.id === agent.id) + 1).padStart(2, '0')}
           </span>
-          <strong>{agent.name}</strong>
+          <button
+            className="nameBio"
+            disabled={posting}
+            title="查看该角色档案"
+            onClick={() => dossier('bio')}
+          >
+            <strong>{agent.name}</strong>
+            <ChevronRight size={16} />
+          </button>
+          {relay && (
+            <button className="travel askRelay" disabled={posting} onClick={relay}>
+              请 {sender} 转达
+            </button>
+          )}
           <span className="signalState">
             <i />
             {speaking}
@@ -401,6 +425,14 @@ export function Chat({
             <h2 className="crop fill" title={stateLabel}>
               {agent.name} <span> / {stateLabel}</span>
             </h2>
+            <button
+              disabled={posting}
+              title="该智能体的会话"
+              className="travel"
+              onClick={() => dossier('sessions')}
+            >
+              会话
+            </button>
             {s && travel && (
               <button className="travel" title="带着回复漫游 · Alt W" disabled={posting} onClick={accompany}>
                 随行
@@ -648,7 +680,9 @@ export function Chat({
           error={picker === 'model' ? catalogError : undefined}
         />
       )}
-      {file && s && <FilePreview path={file} base={baseDir} id={s.id} close={() => preview('')} />}
+      {file && s && (
+        <FilePreview hints={hints.current} path={file} base={baseDir} id={s.id} close={() => preview('')} />
+      )}
     </Modal>
   )
 }

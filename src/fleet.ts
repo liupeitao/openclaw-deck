@@ -230,6 +230,21 @@ export function fleet(scene: T.Scene, glow: Flare) {
     craft.set(a.id, c)
     return c
   }
+  const pointerCenter = new T.Vector3(),
+    bubbleHit = new T.Sphere(pointerCenter, 1)
+  function hover(camera: T.Camera, x: number, y: number) {
+    ray.setFromCamera(uv.set(x, -y), camera)
+    lastPointed = ''
+    for (const frame of shown) {
+      pointerCenter.set(0, 2.24, 0).applyMatrix4(frame.matrixWorld)
+      bubbleHit.radius = frame.scale.x * 1.35
+      if (ray.ray.intersectsSphere(bubbleHit)) {
+        lastPointed = frame.userData.agent
+        break
+      }
+    }
+    return !!lastPointed
+  }
   function pick(camera: T.Camera, x: number, y: number) {
     ray.setFromCamera(uv.set(x, -y), camera)
     let node: T.Object3D | null =
@@ -270,7 +285,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
       const assigned = slot >= 0
       const loc = locationOf(i)
       goal.set(loc.x, loc.y - 2, loc.z)
-      if (!main && !assigned && goal.distanceTo(eye.position) > 104) return
+      if (!main && !assigned && goal.distanceTo(eye.position) > 59) return
       if (main) goal.copy(point)
       if (assigned) {
         const side = [-1, 1, 0][slot]
@@ -355,6 +370,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
       }
       if (assigned && beams[slot]) {
         const { line, signal } = beams[slot]
+        signal.scale.set(1, 1, 1)
         const pos = line.geometry.getAttribute('position')
         line.visible = signal.visible = true
         line.material.color.set(skins[i % skins.length])
@@ -470,6 +486,10 @@ export function fleet(scene: T.Scene, glow: Flare) {
       mark.rotation.z = -a
     }
   }
+  // Two draw calls for the segmented holographic rings.
+  ink.transparent = false
+  for (const g of orbits) batch(g)
+  ink.transparent = true
   const beam = glow(emitter, 0x1269ff, 0, 0, -0.8, 6.3, 6.3, 0.57)
   const facing = new T.Quaternion(),
     offset = new T.Vector3(),
@@ -530,6 +550,69 @@ export function fleet(scene: T.Scene, glow: Flare) {
     tails.forEach((g) => (g.visible = false))
     beams.forEach((b) => (b.line.visible = b.signal.visible = false))
   }
+  // The relay is composed in camera space. The second rig shares the same world lighting.
+  const linkPos = [new T.Vector3(), new T.Vector3()]
+  const linkQuat = new T.Quaternion(),
+    tilt = new T.Euler()
+  function link(roster: Roster, peer: string, eye: T.PerspectiveCamera, t: number, spin: number) {
+    const from = craft.get(roster.selected),
+      index = roster.agents.findIndex((a) => a.id === peer)
+    if (!from || index < 0 || peer === roster.selected) return
+    const to = ensure(roster.agents[index], index)
+    if (innerWidth <= 820 || innerWidth / innerHeight < 0.81) return
+    const depth = 3.24,
+      h = 2 * depth * Math.tan((eye.fov * Math.PI) / 360)
+    const scale = Math.min(h * 0.074, h * eye.aspect * 0.046)
+    emitter.position
+      .copy(eye.position)
+      .add(
+        offset.set(-0.315 * h * eye.aspect, 0.061 * h, -depth - 1.6 * scale).applyQuaternion(eye.quaternion),
+      )
+    emitter.scale.setScalar(Math.min(h * 0.141, h * eye.aspect * 0.084))
+    for (const [i, c] of [from, to].entries()) {
+      const x = i ? 0.265 : 0.097
+      const center = linkPos[i]
+        .set((x - 0.5) * h * eye.aspect, (0.06 + 0.012 * Math.sin(1.7 * t + i * 2)) * h, -depth)
+        .applyQuaternion(eye.quaternion)
+        .add(eye.position)
+      c.frame.visible = true
+      c.label.visible = false
+      c.frame.scale.setScalar(scale)
+      c.frame.quaternion
+        .copy(eye.quaternion)
+        .multiply(
+          linkQuat.setFromEuler(
+            tilt.set(0.07, Math.atan(((0.5 - x) * h * eye.aspect) / depth) + (i ? -0.59 : 0.59), 0),
+          ),
+        )
+      c.frame.position.copy(center).sub(offset.set(0, 2.2 * scale, 0).applyQuaternion(c.frame.quaternion))
+      c.ship.animate(t, i ? 0 : spin, 0, 0, roster.busyIds.has(i ? peer : roster.selected))
+    }
+    for (let i = 0; i < 2; i++) {
+      const { line, signal } = beams[i]
+      line.visible = signal.visible = true
+      line.frustumCulled = false
+      line.material.color.set(i ? 0x97afff : 0x61e8ff)
+      signal.material.color.copy(line.material.color)
+      const curve = (u: number) =>
+        tmp
+          .copy(linkPos[i])
+          .lerp(linkPos[1 - i], u)
+          .add(
+            offset
+              .set(0, (i ? -1 : 1) * Math.sin(Math.PI * u) * scale * 1.83, -0.2 * scale)
+              .applyQuaternion(eye.quaternion),
+          )
+      const pos = line.geometry.getAttribute('position')
+      for (let j = 0; j < 26; j++) {
+        curve(j / 25)
+        pos.setXYZ(j, tmp.x, tmp.y, tmp.z)
+      }
+      pos.needsUpdate = true
+      signal.position.copy(curve((t * 0.5 + i * 0.4) % 1))
+      signal.scale.setScalar(scale * 1.8)
+    }
+  }
   function hide() {
     craft.forEach((c) => (c.frame.visible = false))
     tails.forEach((g) => (g.visible = false))
@@ -562,6 +645,6 @@ export function fleet(scene: T.Scene, glow: Flare) {
     c.frame.updateWorldMatrix(true, false)
     return offset.set(0, 3.97, 0).applyMatrix4(c.frame.matrixWorld).project(eye)
   }
-  return { pick, animate, project, walk, escort, head }
+  return { pick, hover, link, animate, project, walk, escort, head }
 }
 const up = new T.Vector3(0, 1, 0)

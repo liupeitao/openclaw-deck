@@ -1,3 +1,4 @@
+import { Vault, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
 import { hubs, type WorkSite } from './atlas'
 import { Atlas, Crew, Instruments } from './navigation'
@@ -11,7 +12,6 @@ import {
   ArrowUpRight,
   Box,
   CalendarClock,
-  ChevronDown,
   ChevronRight,
   Compass,
   Crosshair,
@@ -66,8 +66,10 @@ import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
 import './speech.css'
 import './district.css'
+import './reader.css'
 
 type Panel =
+  | 'vault'
   | 'atlas'
   | 'crew'
   | 'agents'
@@ -97,6 +99,8 @@ const commands = [
 ] as const
 const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
 const shortcutRows = [
+  ['I / J', '当前角色档案 / 独立会话库'],
+  ['Y', '委托当前智能体向遇到的角色转达'],
   ['Alt W、T', '会话中开启随行，漫游时按 T 展开随行对话'],
   ['B', '步行街 · WASD 移动，空格跳跃，E 起飞'],
   ['P / O / N', '前往项目大厦 / 文件馆 / 节点站'],
@@ -128,7 +132,7 @@ const settingsKey = 'oc.deck:preferences'
 type Prefs = { quality: number; reduced: boolean; audio: boolean; privateMode: boolean }
 function preferences() {
   const init: Prefs = {
-    quality: 1.5,
+    quality: 1.2,
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     audio: false,
     privateMode: false,
@@ -156,6 +160,8 @@ function App() {
   const [panel, setPanel] = useState<Panel>(null),
     [thread, setThread] = useState<Thread>(),
     [job, chooseJob] = useState<Job>()
+  const [book, bookAt] = useState<{ id: string; page: Page; target?: string }>()
+  const backToVault = useRef(false)
   const [picked, setPicked] = useState(''),
     [prefs, setPrefs] = useState(preferences)
   const [live, setLive] = useState<Record<string, Live>>({}),
@@ -176,7 +182,7 @@ function App() {
   const cv = useRef<HTMLCanvasElement>(null),
     world = useRef<WorldControls | null>(null),
     quick = useRef<HTMLInputElement>(null)
-  const options = useRef<Options>({ busy: false, reduced: false, quality: 1.5, panel: false, paused: false })
+  const options = useRef<Options>({ busy: false, reduced: false, quality: 1.2, panel: false, paused: false })
   const timer = useRef(0),
     reloading = useRef(false),
     again = useRef(false),
@@ -190,6 +196,7 @@ function App() {
   const { agents, jobs, online } = data
   const selected =
     agents.find((a) => a.id === picked) || agents.find((a) => a.id === data.defaultId) || agents[0]
+  const subject = agents.find((a) => a.id === book?.id) || selected
   const sessions = [...data.sessions, ...more.filter((s) => !data.sessions.some((d) => d.id === s.id))]
   const ordered = selected ? [selected, ...agents.filter((a) => a !== selected)] : []
   const busy = new Set(sessions.filter((s) => s.status === 'running').map((s) => s.agent))
@@ -233,11 +240,18 @@ function App() {
     if (!flight || fromSite || flight.trial) world.current?.street()
   }
   Object.assign(options.current, {
+    partner:
+      panel === 'vault' && book?.page === 'relay'
+        ? (
+            agents.find((a) => a.id === book.target && a.id !== book.id) ||
+            agents.find((a) => a.id !== book.id)
+          )?.id
+        : undefined,
     companion: () => bubble.current,
     site: panel === 'facility' ? site : undefined,
     arrive,
     fromSite,
-    dialogue: panel === 'chat',
+    dialogue: panel === 'chat' || panel === 'vault',
     voice:
       panel === 'chat' &&
       !!selectedSession &&
@@ -247,9 +261,11 @@ function App() {
     roster: {
       agents,
       selected:
-        (panel === 'chat' && agents.some((a) => a.id === thread?.agent.id)
-          ? thread?.agent.id
-          : selected?.id) || '',
+        panel === 'vault' && subject
+          ? subject.id
+          : (panel === 'chat' && agents.some((a) => a.id === thread?.agent.id)
+              ? thread?.agent.id
+              : selected?.id) || '',
       squad,
       busyIds: busy,
     },
@@ -380,7 +396,16 @@ function App() {
       world.current?.dispose()
     }
   }, [])
+  function dossier(agent = selected, page: Page = 'bio', target?: string) {
+    if (!agent) {
+      notify('请先连接网关')
+      return
+    }
+    bookAt({ id: agent.id, page, target })
+    open('vault')
+  }
   function open(p: Panel) {
+    if (p === 'chat' && panel !== 'chat') backToVault.current = panel === 'vault'
     if (p !== 'chat' && p !== 'facility') restore(false)
     if (p === 'feed') freeze(undefined)
     if (prefs.audio) sound(p ? 460 : 260)
@@ -466,7 +491,7 @@ function App() {
   function interact(id: string) {
     const a = agents.find((a) => a.id === id)
     if (!a) return
-    if (a !== selected) pick(a.id)
+    // A direct encounter opens a conversation without changing the pilot.
     world.current?.jump()
     start(a)
   }
@@ -507,6 +532,10 @@ function App() {
     start(selected)
   }
   function leaveChat() {
+    if (backToVault.current && book) {
+      open('vault')
+      return
+    }
     if (fromSite && site) {
       open('facility')
       return
@@ -677,6 +706,15 @@ function App() {
         visit(['KeyP', 'KeyO', 'KeyN'].indexOf(e.code))
         return
       }
+      if (['KeyI', 'KeyJ', 'KeyY'].includes(e.code)) {
+        e.preventDefault()
+        dossier(
+          selected,
+          e.code === 'KeyI' ? 'bio' : e.code === 'KeyJ' ? 'sessions' : 'relay',
+          e.code === 'KeyY' ? flight?.near : undefined,
+        )
+        return
+      }
       if (e.code === 'KeyV') {
         e.preventDefault()
         launch(-2)
@@ -754,7 +792,7 @@ function App() {
   return (
     <main
       className={[
-        panel === 'chat' ? 'conversing' : '',
+        panel === 'chat' || panel === 'vault' ? 'conversing' : '',
         panel === 'facility' ? 'inside' : '',
         flight?.walking ? 'walking' : '',
         hidden ? 'hidden' : '',
@@ -970,11 +1008,13 @@ function App() {
           </button>
         </div>
       )}
-      <button className="target" onClick={() => open('agents')} title="切换指令目标">
+      <button className="target" onClick={() => dossier()} title="智能体档案 · I">
         <span className="bracket" />
         <i className={online ? 'mint' : 'gold'} />
         <b>{titleFor(selected)}</b>
-        <ChevronDown size={16} />
+        <span className="targetLabel">
+          档案 <kbd>I</kbd>
+        </span>
         <span className="bracket right" />
       </button>
       {(!online || !!data.errors?.length || flat) && (
@@ -996,6 +1036,45 @@ function App() {
             <kbd>G</kbd>
           </button>
         </div>
+      )}
+      {flight?.near && !hidden && !flight.trial && selected && flight.near !== selected.id && (
+        <button className="radioNear" onClick={() => dossier(selected, 'relay', flight.near)}>
+          <kbd>Y</kbd>请 {selected.name} 转达 <ArrowRight size={14} />
+          {flight.near}
+        </button>
+      )}
+      {panel === 'vault' && book && subject && (
+        <Vault
+          key={subject.id}
+          pair={(target) => bookAt({ ...book, target })}
+          agent={subject}
+          tab={book.page}
+          agents={agents}
+          target={book.target}
+          leader={selected}
+          jobs={jobs}
+          live={live}
+          pins={pins}
+          pin={pin}
+          inspect={inspect}
+          greet={() => world.current?.jump()}
+          privateMode={prefs.privateMode}
+          write={online && data.write}
+          open={(a, page) => dossier(a, page, a === subject ? book.target : undefined)}
+          close={close}
+          select={selectAgent}
+          start={(a) => {
+            pick(a.id)
+            start(a)
+          }}
+          resume={resume}
+          sent={(s, run) => {
+            watch({ id: s.id, state: 'sending', run, text: '' })
+            refresh()
+            resume(s)
+            notify('已提交给 ' + subject.name + '，请核对转达结果')
+          }}
+        />
       )}
       <StreetNav walk={visit} walking={!!flight?.walking} near={flight?.hub} />
       {panel === 'facility' && site && (
@@ -1151,6 +1230,13 @@ function App() {
               </button>
             )}
           </div>
+          {panel === 'sessions' && selected && (
+            <button className="scoped" onClick={() => dossier(selected, 'sessions')}>
+              <MessageSquare size={16} />
+              只看 {selected.name} 的会话 <kbd>J</kbd>
+              <ChevronRight size={15} />
+            </button>
+          )}
           {(panel === 'sessions' || panel === 'feed') && (
             <div className="tabs">
               {(panel === 'sessions'
@@ -1188,7 +1274,15 @@ function App() {
                   ),
               )}
             {(panel === 'agents' || panel === 'quick') &&
-              ordered.filter((a) => matches(query, a.id, a.name, a.model)).map(viewAgent)}
+              ordered
+                .filter((a) => matches(query, a.id, a.name, a.model))
+                .map((a) => (
+                  <div key={a.id} className="agentOption">
+                    {viewAgent(a)}
+                    <button onClick={() => dossier(a)}>档案</button>
+                    <button onClick={() => dossier(a, 'sessions')}>会话</button>
+                  </div>
+                ))}
             {panel === 'feed' &&
               events
                 .filter(
@@ -1209,6 +1303,13 @@ function App() {
       )}
       {panel === 'chat' && thread && (
         <Chat
+          dossier={(page) => dossier(thread.agent, page)}
+          relay={
+            selected && selected.id !== thread.agent.id
+              ? () => dossier(selected, 'relay', thread.agent.id)
+              : undefined
+          }
+          sender={selected?.name}
           greet={() => world.current?.jump()}
           travel={flat || !agents.some((a) => a.id === thread.agent.id) ? undefined : travel}
           key={chatKey}
@@ -1296,6 +1397,7 @@ function App() {
             <label className="option">
               渲染质量
               <select value={prefs.quality} onChange={(e) => preference({ quality: +e.target.value })}>
+                <option value={1.2}>自适应 · 优先流畅</option>
                 <option value={0.75}>节能 · 30 FPS</option>
                 <option value={1}>均衡</option>
                 <option value={1.5}>高</option>

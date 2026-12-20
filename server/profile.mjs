@@ -1,0 +1,144 @@
+const text = (v, n = 240) =>
+  typeof v === 'string'
+    ? v
+        .replace(/[\u0000-\u001f]/g, ' ')
+        .trim()
+        .slice(0, n)
+    : ''
+const requireAgent = (board, id) => {
+  if (typeof id !== 'string' || !board.agents.has(id)) throw Error('网关没有提供该智能体')
+}
+const guidable = (n) => typeof n === 'string' && /^[\p{L}\p{N} _-]{1,90}\.md$/iu.test(n)
+async function guides(board, agent) {
+  const res = await board.once('guides:' + agent, () =>
+    board.client.request('agents.files.list', { agentId: agent }),
+  )
+  if (res.agentId && res.agentId !== agent) throw Error('档案归属不匹配')
+  return (res.files || [])
+    .filter((f) => guidable(f.name))
+    .map((f) => ({ name: f.name, size: f.size, updated: f.updatedAtMs, missing: !!f.missing }))
+}
+export async function arsenal(board, agent, id, live = false) {
+  const s = board.sessions.get(id)
+  if (!s || s.row.agent !== agent) throw Error('请选择该智能体的会话')
+  const load = () => board.client.request('tools.effective', { sessionKey: s.key })
+  const r = live ? await load() : await board.once('inventory:' + id, load)
+  if (r.agentId && r.agentId !== agent) throw Error('能力归属不匹配')
+  const access = new Map((r.toolAccess?.tools || []).map((t) => [t.id, t.status]))
+  const tools = (r.groups || []).flatMap((g) =>
+    (g.tools || []).map((t) => ({
+      id: text(t.id, 180),
+      name: text(t.label || t.id, 150),
+      description: text(t.description, 440),
+      source: g.id === 'mcp' ? 'mcp' : g.id === 'plugin' ? 'plugin' : 'core',
+      provider: text(t.pluginId || g.label, 100),
+      enabled: !['excluded', 'unavailable'].includes(access.get(t.id)),
+    })),
+  )
+  const relay = !!(
+    s.sid &&
+    !s.row.readOnly &&
+    !s.background &&
+    s.comm !== 'never' &&
+    tools.some((t) => t.enabled && t.id === 'sessions_send' && t.source === 'core')
+  )
+  return { tools: tools.slice(0, 1500), relay }
+}
+export async function profile(board, action, b) {
+  const agent = b.agent
+  requireAgent(board, agent)
+  if (action === 'agentpage') {
+    const offset = b.offset ?? 0
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= 100000) throw Error('页码无效')
+    const search = text(b.search, 120)
+    return board.once(JSON.stringify([agent, offset, search, b.filter]), () =>
+      board.sessionPage(offset, {
+        agentId: agent,
+        ...(search ? { search } : {}),
+        ...(b.filter === 'active' ? { activeOnly: true } : {}),
+        ...(b.filter === 'archived' ? { archived: true } : {}),
+        ...(b.filter === 'direct' ? { excludeCron: true, excludeSubagents: true, excludeSystem: true } : {}),
+      }),
+    )
+  }
+  if (action === 'guide') {
+    const names = await guides(board, agent)
+    if (!names.some((n) => n.name === b.name && !n.missing)) throw Error('网关没有提供这份引导文件')
+    const r = await board.client.request('agents.files.get', { agentId: agent, name: b.name })
+    if ((r.agentId && r.agentId !== agent) || r.file?.name !== b.name || typeof r.file?.content !== 'string')
+      throw Error('引导文件不可用')
+    const content = r.file.content
+    return {
+      name: b.name,
+      mime: 'text/plain',
+      base64: false,
+      size: Buffer.byteLength(content),
+      content: content.slice(0, 180000),
+      truncated: content.length > 180000,
+    }
+  }
+  if (action === 'dossier') return { files: await guides(board, agent) }
+  if (action === 'arsenal') return arsenal(board, agent, b.id)
+  if (action === 'skills') {
+    const cached = board.skillCache.get(agent)
+    if (!b.fresh && cached && Date.now() - cached.time < 120000) return cached.data
+    return board.once('skills:' + agent, async () => {
+      const r = await board.client.request('skills.status', { agentId: agent })
+      if (r.agentId && r.agentId !== agent) throw Error('技能归属不匹配')
+      const data = {
+        skills: (r.skills || []).slice(0, 1600).map((s) => ({
+          id: text(s.skillKey || s.name, 140),
+          name: text(s.name, 110),
+          source: 'skill',
+          provider: text(s.source, 100),
+          description: text(s.description, 440),
+          enabled:
+            !!s.eligible &&
+            !s.disabled &&
+            !s.blockedByAllowlist &&
+            !s.blockedByAgentFilter &&
+            s.modelVisible !== false,
+          reason: s.disabled
+            ? '已禁用'
+            : s.blockedByAgentFilter || s.blockedByAllowlist
+              ? '策略限制'
+              : s.platformIncompatible
+                ? '平台不兼容'
+                : !s.eligible
+                  ? '依赖未满足'
+                  : s.modelVisible === false
+                    ? '模型不可见'
+                    : '可用',
+        })),
+      }
+      if (board.skillCache.size >= 10) board.skillCache.delete(board.skillCache.keys().next().value)
+      board.skillCache.set(agent, { data, time: Date.now() })
+      return data
+    })
+  }
+  throw Error('不支持的操作')
+}
+export async function prepareRelay(board, b, s) {
+  requireAgent(board, b.agent)
+  requireAgent(board, b.target)
+  if (
+    !s ||
+    s.row.agent !== b.agent ||
+    b.agent === b.target ||
+    b.confirm !== true ||
+    typeof b.text !== 'string' ||
+    !b.text.trim() ||
+    b.text.length > 4000
+  )
+    throw Error('请确认来源、收件智能体和指令')
+  if (s.run || s.row.status === 'running') throw Error('来源会话正在执行，请等待或选择其他会话')
+  const { relay } = await arsenal(board, b.agent, b.id, true)
+  if (!relay) throw Error('此来源会话没有可用的 sessions_send 权限')
+  if (board.sessions.get(b.id)?.sid !== s.sid) throw Error('来源会话已切换，请重新确认')
+  return [
+    '请在当前智能体权限内向以下指定智能体转达一条内部指令，并等待回复。',
+    '目标智能体 ID ' + JSON.stringify(b.target),
+    '只使用 sessions_send 向目标的主会话发送下方原文。先核对收件人，无法确认目标、被拒绝或超时请直接报告。禁止外部投递、转发历史或改用其他途径。请分别说明投递状态和实际收到的回复。',
+    '转达原文 ' + JSON.stringify(b.text.trim()),
+  ].join('\n')
+}

@@ -1,0 +1,125 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
+import { fixture } from './fixture.mjs'
+import { tmpdir } from 'node:os'
+import { mkdtemp, mkdir, writeFile, symlink } from 'node:fs/promises'
+import { join } from 'node:path'
+import { Library } from '../server/library.mjs'
+
+test('agent scoped listing never returns other agents and passes filter and offset to the gateway', async () => {
+  const { b, calls } = fixture()
+  await b.overview()
+  const page = await b.handle('agentpage', { agent: 'nova', filter: 'active', search: '文档', offset: 0 })
+  assert.ok(page.sessions.length && page.sessions.every((s) => s.agent === 'nova'))
+  const [m, q] = calls.at(-1)
+  assert.equal(m, 'sessions.list')
+  assert.equal(q.agentId, 'nova')
+  assert.equal(q.search, '文档')
+  assert.equal(q.activeOnly, true)
+  await assert.rejects(b.handle('agentpage', { agent: 'some-other-id' }))
+  await assert.rejects(b.handle('agentpage', { agent: 'nova', offset: -1 }))
+})
+test('guidance files are restricted to the agent list, secrets and paths stay server side', async () => {
+  const { b } = fixture()
+  await b.overview()
+  b.client.request = async (m) => {
+    if (m === 'agents.files.list')
+      return {
+        files: [{ name: 'SOUL.md', path: '/private/path' }, { name: '../escape.md' }, { name: '.env' }],
+      }
+    if (m === 'agents.files.get') return { file: { name: 'SOUL.md', content: 'trial' } }
+    if (m === 'skills.status')
+      return {
+        skills: [
+          {
+            name: 'sample',
+            eligible: true,
+            disabled: true,
+            filePath: '/private/path',
+            configChecks: { token: 'not-for-ui' },
+          },
+        ],
+      }
+    throw Error('unexpected RPC')
+  }
+  const f = await b.handle('dossier', { agent: 'nova' })
+  assert.equal(f.files.length, 1)
+  assert.equal(f.files[0].path, undefined)
+  await assert.rejects(b.handle('guide', { agent: 'nova', name: 'other.md' }))
+  assert.equal((await b.handle('guide', { agent: 'nova', name: 'SOUL.md' })).content, 'trial')
+  const skills = await b.handle('skills', { agent: 'nova' })
+  assert.equal(skills.skills[0].enabled, false)
+  assert.doesNotMatch(JSON.stringify(skills), /private|not-for-ui/)
+})
+test('relay rechecks permissions, never spoofs the receiving agent and requires confirmation', async () => {
+  const { b, calls, log, sessions } = fixture()
+  const d = await b.overview()
+  const s = d.sessions[5]
+  const send = {
+    id: s.id,
+    agent: 'nova',
+    target: 'orbit',
+    text: 'Internal sample only',
+    confirm: true,
+    requestId: randomUUID(),
+  }
+  let allowed = false
+  const rpc = b.client.request
+  b.client.request = async (m, p) =>
+    m === 'tools.effective'
+      ? {
+          agentId: 'nova',
+          groups: [{ id: 'core', tools: [{ id: 'sessions_send' }] }],
+          toolAccess: { tools: [{ id: 'sessions_send', status: allowed ? 'allowed' : 'excluded' }] },
+        }
+      : rpc(m, p)
+  assert.equal((await b.handle('arsenal', send)).relay, false)
+  await assert.rejects(b.handle('relay', { ...send, requestId: randomUUID() }))
+  allowed = true
+  for (const x of [
+    { confirm: false },
+    { agent: 'orbit' },
+    { target: 'nova' },
+    { target: 'nobody' },
+    { id: d.sessions[0].id },
+    { text: ' ' },
+  ])
+    await assert.rejects(b.handle('relay', { ...send, ...x, requestId: randomUUID() }))
+  b.readonly = true
+  await assert.rejects(b.handle('relay', send))
+  b.readonly = false
+  assert.ok(!calls.some(([m]) => m === 'chat.send'))
+  await Promise.all([b.handle('relay', send), b.handle('relay', send)])
+  const sent = calls.filter(([m]) => m === 'chat.send')
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0][1].sessionKey, sessions[5].key)
+  assert.equal(sent[0][1].deliver, false)
+  assert.equal(JSON.stringify(log).includes(send.text), false)
+})
+test('task paths and bare sibling image links work when session storage cannot resolve them', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'deck-session-test-'))
+  const dir = join(home, 'mytasks', 'case')
+  await mkdir(join(dir, 'nested'), { recursive: true })
+  await writeFile(join(dir, 'REPORT.md'), '# Sample')
+  await writeFile(join(dir, 'nested', 'bg.jpg'), 'image')
+  await symlink(join(dir, 'nested', 'bg.jpg'), join(dir, 'redirect.jpg'))
+  const { b } = fixture({ library: new Library(home, '') })
+  const {
+    sessions: [{ id }],
+  } = await b.overview()
+  b.client.request = async () => {
+    throw Error('session file not found')
+  }
+  const hints = ['mytasks/case/REPORT.md']
+  assert.equal((await b.handle('preview', { id, path: hints[0] })).content, '# Sample')
+  const image = await b.handle('preview', { id, hints, path: 'bg.jpg' })
+  assert.equal(image.local, join(dir, 'nested', 'bg.jpg'))
+  await assert.rejects(b.handle('preview', { id, path: 'bg.jpg' }))
+  await assert.rejects(b.handle('preview', { id, path: 'redirect.jpg', hints }))
+  await assert.rejects(b.handle('preview', { id, path: 'mytasks/case/../../file' }))
+  await writeFile(join(dir, 'bg.jpg'), 'image2')
+  const multi = await b.handle('preview', { id, hints, path: 'bg.jpg' })
+  assert.equal(multi.choices.length, 2)
+  assert.equal(multi.content, undefined)
+})

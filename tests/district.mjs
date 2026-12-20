@@ -128,6 +128,7 @@ try {
   await page.mouse.click(353, 470)
   await page.locator('.level').waitFor()
   await key('Alt+ArrowUp')
+  await page.locator('.libraryList .floorNumber').first().waitFor()
   await page.getByText('潮汐观测站', { exact: true }).waitFor()
   await pick('潮汐观测站')
   await page.getByText('README.md', { exact: true }).waitFor()
@@ -136,7 +137,7 @@ try {
   await page.fill('.facility input', '运行')
   await key('Control+Enter')
   await page.getByText('运行 报告.md', { exact: true }).click()
-  await page.getByText('工作区内预览').waitFor()
+  await page.getByRole('heading', { name: '工作区内预览' }).waitFor()
   await key('Escape')
   await page.waitForSelector('dialog.preview', { state: 'detached' })
   await page.getByText('与智能体讨论').click()
@@ -164,7 +165,7 @@ try {
     else await page.locator('.fileview').getByText(selector).waitFor()
     if (text === 'README.md') {
       await page.locator('.fileview button.fileLink').click()
-      await page.getByText('工作区内预览').waitFor()
+      await page.getByRole('heading', { name: '工作区内预览' }).waitFor()
     }
     await key('Escape')
     await page.waitForSelector('dialog.preview', { state: 'detached' })

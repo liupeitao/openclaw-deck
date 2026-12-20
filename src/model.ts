@@ -40,10 +40,17 @@ export function box(
   z: number,
   r = 0,
 ) {
-  return mesh(p, r ? new RoundedBoxGeometry(w, h, d, 4, r) : new T.BoxGeometry(w, h, d), m, x, y, z)
+  return mesh(
+    p,
+    r ? new RoundedBoxGeometry(w, h, d, r < 0.06 ? 1 : 2, r) : new T.BoxGeometry(w, h, d),
+    m,
+    x,
+    y,
+    z,
+  )
 }
 export function orb(p: Parent, m: T.Material, x: number, y: number, z: number, w: number, h = w, d = w) {
-  const o = mesh(p, new T.SphereGeometry(1, 32, 24), m, x, y, z)
+  const o = mesh(p, new T.SphereGeometry(1, 24, 16), m, x, y, z)
   o.scale.set(w, h, d)
   return o
 }
@@ -55,7 +62,7 @@ export function disk(
   x: number,
   y: number,
   z: number,
-  n = 64,
+  n = 40,
 ) {
   return mesh(p, new T.CylinderGeometry(r, r, h, n), m, x, y, z)
 }
