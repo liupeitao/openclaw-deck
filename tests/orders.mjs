@@ -30,6 +30,18 @@ b.client.request = async (method, p) => {
   }, 230)
   return { runId }
 }
+// Hold the first completion snapshot until the already-read short reply is dismissed.
+const released = Promise.withResolvers()
+const snapshot = b.overview.bind(b)
+let deferred = false
+b.overview = async () => {
+  const data = await snapshot()
+  if (data.orders?.[0]?.endedAt && !deferred) {
+    deferred = true
+    await released.promise
+  }
+  return data
+}
 const app = await serve({ board: b, port: 0, root: import.meta.dirname + '/../dist' })
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || undefined,
@@ -76,6 +88,7 @@ try {
   await waitText('.floatCopy strong', '三个关键里程碑')
   await shot('home')
   await key('Escape')
+  released.resolve()
   await page.waitForSelector('.lastOrder')
   await shot('after')
   await key('m')
@@ -87,6 +100,9 @@ try {
   await waitText('.telemetry', 'Shift')
   await page.waitForTimeout(900)
   await shot('near')
+  assert.ok(deferred)
+  assert.equal(await page.locator('.fieldBalloon').getAttribute('data-agent'), 'orbit')
+  assert.equal(await page.locator('.returnSignal').count(), 0)
   await key('x')
   await focus()
   await waitText('.recipient', 'Orbit')
@@ -166,6 +182,7 @@ try {
     localStorage.setItem('oc.deck:preferences', JSON.stringify({ quality: 0.75, privateMode: true })),
   )
   await page.reload()
+  released.resolve()
   await page.waitForSelector('.lastOrder')
   assert(!(await page.textContent('.lastOrder')).includes('移动端确认'))
   await page.click('.outNav')
@@ -179,6 +196,7 @@ try {
     'Passed: drafts, recipient, overhead replies, follow-up, direct jump and return, mobile taps, session search',
   )
 } finally {
+  released.resolve()
   if (errors.length) console.error(errors)
   await shot('end')
   await browser.close()

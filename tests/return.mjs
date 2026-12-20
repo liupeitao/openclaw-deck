@@ -55,6 +55,14 @@ function finish(n, content, error = false) {
     },
   })
 }
+// The final event and history can arrive before the first idle snapshot.
+const resumeSnapshots = Promise.withResolvers()
+let holdRefresh = false
+const overview = b.overview.bind(b)
+b.overview = async () => {
+  if (holdRefresh) await resumeSnapshots.promise
+  return overview()
+}
 const app = await serve({ board: b, port: 0, root: import.meta.dirname + '/../dist' })
 const browser = await chromium.launch({
   executablePath: process.env.CHROME || undefined,
@@ -164,7 +172,8 @@ try {
   await page.waitForSelector(bar + ':focus')
   await submit('新的现场任务')
   await waitText('.floatCopy', '新的现场任务')
-  await waitText('.questDock', '执行中')
+  await waitText('.questDock .missionRow.inflight', '新的现场任务')
+  holdRefresh = true
   finish(3, '第一段记录')
   await waitText('.floatCopy strong', '第一段记录')
   await key('x')
@@ -182,12 +191,13 @@ try {
   await page.click('.confirm .primary')
   await page.waitForSelector('.confirm', { state: 'detached' })
   assert.deepEqual(compacted, [received[3].sessionKey])
+  resumeSnapshots.resolve()
   await submit('/reset')
   await waitText('.recipient', '现场')
   assert.equal(received.length, 4)
   await submit('独立问题')
   await waitText('.floatCopy', '独立问题')
-  await waitText('.questDock', '执行中')
+  await waitText('.questDock .missionRow.inflight', '独立问题')
   assert.notEqual(received[3].sessionKey, received[4].sessionKey)
   finish(4, '第二段记录')
   await waitText('.floatCopy strong', '第二段记录')
@@ -200,6 +210,7 @@ try {
   assert.deepEqual(errors, [])
   console.log('Passed: X, Shift X, slash menu, compaction confirmation, reset and fresh draft')
 } finally {
+  resumeSnapshots.resolve()
   if (errors.length) console.error(errors.slice(0, 5))
   await shot('return-end')
   await browser.close()

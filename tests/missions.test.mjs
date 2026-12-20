@@ -111,3 +111,24 @@ test('pending chat sends also exclude compaction before the gateway returns a ru
   await send
   assert.equal(b.sending.size, 0)
 })
+
+test('only a matching final permits fresh compaction checks before a delayed session refresh', async () => {
+  const { compact, b, session, invoked } = await context()
+  const runId = randomUUID()
+  session.status = 'running'
+  session.activeRunIds = [runId]
+  await b.overview()
+  const end = (run) =>
+    b.handlers.onEvent({ event: 'chat', payload: { sessionKey: session.key, runId: run, state: 'final' } })
+  end('different-run')
+  await assert.rejects(compact(), /忙碌/)
+  end(runId)
+  await assert.rejects(compact(), /忙碌/)
+  session.status = 'done'
+  session.activeRunIds = [randomUUID()]
+  await assert.rejects(compact(), /忙碌/)
+  assert.equal(invoked.length, 0)
+  session.activeRunIds = []
+  assert.ok((await compact()).compacted)
+  assert.deepEqual(invoked, [[session.key]])
+})

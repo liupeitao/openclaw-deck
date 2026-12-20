@@ -29,15 +29,27 @@ export async function arsenal(board, agent, id, live = false) {
   if (r.agentId && r.agentId !== agent) throw Error('能力归属不匹配')
   const access = new Map((r.toolAccess?.tools || []).map((t) => [t.id, t.status]))
   const tools = (r.groups || []).flatMap((g) =>
-    (g.tools || []).map((t) => ({
-      id: text(t.id, 180),
-      name: text(t.label || t.id, 150),
-      description: text(t.description, g.id === 'mcp' ? 4000 : 440),
-      source: g.id === 'mcp' ? 'mcp' : g.id === 'plugin' ? 'plugin' : 'core',
-      provider: text(t.pluginId || g.label, 100),
-      enabled: !['excluded', 'unavailable'].includes(access.get(t.id)),
-    })),
+    (g.tools || []).map((t) => {
+      const mcp = t.source === 'mcp' || g.source === 'mcp' || g.id === 'mcp' || !!t.mcpServer
+      const source = mcp ? 'mcp' : t.source === 'plugin' || g.id === 'plugin' ? 'plugin' : 'core'
+      return {
+        id: text(t.id, 180),
+        name: text(t.label || t.mcpToolName || t.id, 150),
+        description: text(t.description, mcp ? 4000 : 440),
+        source,
+        provider: text((mcp && t.mcpServer) || t.pluginId || g.label, 100),
+        enabled: !t.deniedBySession && !['excluded', 'unavailable'].includes(access.get(t.id)),
+      }
+    }),
   )
+  // Only surface known discovery states, never raw server diagnostics or connection parameters.
+  const signals = new Set()
+  for (const n of r.notices || []) {
+    if (n.id === 'mcp-not-yet-listed') signals.add('listing')
+    if (n.id === 'mcp-not-yet-connected') signals.add('offline')
+    if (n.id === 'mcp-stale-catalog') signals.add('stale')
+    if (n.id?.startsWith('mcp-server-diagnostic:')) signals.add('partial')
+  }
   const relay = !!(
     s.sid &&
     !s.row.readOnly &&
@@ -45,7 +57,15 @@ export async function arsenal(board, agent, id, live = false) {
     s.comm !== 'never' &&
     tools.some((t) => t.enabled && t.id === 'sessions_send' && t.source === 'core')
   )
-  return { tools: tools.slice(0, 1500), relay }
+  // Some gateways supply separate base and session MCP groups after the local tool list.
+  const local = tools.filter((t) => t.source !== 'mcp')
+  const mcp = tools.filter((t) => t.source === 'mcp')
+  return {
+    tools: [...local.slice(0, 1500), ...mcp.slice(0, 1500)],
+    relay,
+    signals: [...signals],
+    truncated: mcp.length > 1500,
+  }
 }
 export async function profile(board, action, b) {
   const agent = b.agent
@@ -81,7 +101,11 @@ export async function profile(board, action, b) {
     }
   }
   if (action === 'dossier') return { files: await guides(board, agent) }
-  if (action === 'arsenal') return arsenal(board, agent, b.id)
+  if (action === 'arsenal') {
+    const result = await arsenal(board, agent, b.id)
+    if (b.countOnly === true) return { count: result.tools.filter((t) => t.source === 'mcp').length }
+    return result
+  }
   if (action === 'skillfile') {
     // The browser only gets an agent-scoped reference. The gateway revalidates
     // that the selected SKILL.md still belongs to this agent on every read.

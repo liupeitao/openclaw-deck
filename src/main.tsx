@@ -118,13 +118,19 @@ const shortcutRows = [
   ['X / T', '现场搭话 / 展开头顶对话'],
   ['Ctrl Enter', '从甲板直接发送并打开完整对话'],
   ['I / J', '当前角色档案 / 独立会话库'],
-  ['I → 4', '技能格 · 方向键浏览，Enter 阅读手册，Esc 返回'],
+  ['Alt 4 / 5', '档案内技能 / MCP · 方向键预览，Enter 详情，Esc 返回'],
+  ['Alt S / R', '在技能与 MCP 中选会话 / 刷新清单'],
+  ['Ctrl Enter', '转达页核对草稿，确认后发送'],
   ['Y', '委托当前智能体向遇到的角色转达'],
   ['Alt W、T', '会话中开启随行，漫游时按 T 展开随行对话'],
   ['B', '步行街 · WASD 移动，空格跳跃，E 起飞'],
   ['P / O / N', '前往项目大厦 / 文件馆 / 节点站'],
   ['F', '进门或与智能体对话'],
-  ['Alt ↑ / ↓', '对话逐轮阅读 · 在文件馆用 Alt ↑ 返回上一级'],
+  ['Alt ↑ / ↓', '对话逐轮阅读'],
+  ['Alt 1–3', '在街区内切换项目大厦、文件馆和节点站'],
+  ['Alt ↑ / 退格', '目录上一级 · 退格仅在搜索为空时返回'],
+  ['Alt ← / Alt Home', '回到上次搜索位置 / 目录入口'],
+  ['Alt D', '选中完整路径，Esc 回到搜索'],
   ['Ctrl Enter', '在打开的目录中递归搜索文件名'],
   ['V', '穿环计时 / 重新挑战'],
   ['C', '开始或结束环城巡航'],
@@ -405,16 +411,27 @@ function App() {
   const nearField =
     field.route &&
     (!!field.route.visitor || field.route.agent.id === neighbor?.id || field.route.agent.id === selected?.id)
-  // Keep short face-to-face exchanges in the chat balloon. A longer job deserves its own receipt.
+  // The bubble can show the final text before the next snapshot includes endedAt.
+  // Remember visible replies by order so a late receipt cannot reclaim the X key.
+  const [shownReplies, rememberReply] = useState<string[]>([])
+  const briefRef =
+    nearField && !prefs.privateMode && !field.hasFile && field.answer.length <= 115
+      ? field.route?.ref
+      : undefined
+  const visibleReply =
+    missions.visible &&
+    !hidden &&
+    !panel &&
+    !flat &&
+    !flight?.trial &&
+    field.state === 'replied' &&
+    !!field.answer &&
+    briefRef
   const shortExchange = (r: Order) =>
-    !prefs.privateMode &&
-    nearField &&
-    field.route?.ref === r.ref &&
+    (briefRef === r.ref || shownReplies.includes(r.ref)) &&
     r.state !== 'error' &&
     !r.toolCount &&
-    r.endedAt! - r.at < 12000 &&
-    !field.hasFile &&
-    field.answer.length <= 115
+    r.endedAt! - r.at < 12000
   const currentReport = missions.pending.find(
     (r) => agents.some((a) => a.id === r.agent) && !shortExchange(r),
   )
@@ -430,12 +447,16 @@ function App() {
     !typing &&
     !field.posting
   const returning = readingReport || (canReport ? currentReport : undefined)
+  useEffect(() => {
+    if (visibleReply && !returning)
+      rememberReply((old) => (old.includes(visibleReply) ? old : [...old.slice(-99), visibleReply]))
+  }, [visibleReply, returning])
   const trackOn = !!(missions.pending.length || missions.running.length || missions.external.length > 1)
   useEffect(() => {
     if (!missions.visible || hidden || prefs.privateMode || readingReport) return
     for (const r of missions.pending) {
       if (
-        (!panel && !returning && shortExchange(r) && !!field.answer) ||
+        (shownReplies.includes(r.ref) && shortExchange(r)) ||
         (panel === 'chat' &&
           thread?.session?.id === r.id &&
           !thread.turn &&
@@ -449,13 +470,10 @@ function App() {
     hidden,
     panel,
     thread,
-    nearField,
-    field.route?.ref,
+    briefRef,
+    shownReplies,
     prefs.privateMode,
     readingReport,
-    field.hasFile,
-    field.answer,
-    returning,
   ])
   function replyToReport(session?: Session, fresh = false) {
     if (!returning) return
@@ -624,7 +642,11 @@ function App() {
       notify('请选择可写的普通会话')
       return
     }
-    if (current.status === 'running' || ['delta', 'sending'].includes(live[s.id]?.state)) {
+    const event = live[s.id]
+    // A final event for this field conversation may precede the refreshed session list.
+    const justFinished =
+      field.session?.id === s.id && event?.state === 'final' && !!event.run && event.run === field.route?.run
+    if ((current.status === 'running' && !justFinished) || ['delta', 'sending'].includes(event?.state)) {
       notify('请等当前任务结束后再压缩')
       return
     }

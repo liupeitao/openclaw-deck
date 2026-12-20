@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Activity,
   Building2,
@@ -18,8 +18,8 @@ import {
   Star,
   MessageCircle,
   Server,
-  Search,
   Footprints,
+  X,
 } from 'lucide-react'
 import { hubs, type WorkSite } from './atlas'
 import { api, matches, time } from './api'
@@ -239,7 +239,9 @@ function NodeBoard({
     </div>
   )
 }
-type Context = { chain: Entry[]; floor: number }
+type View = { query: string; deep: string; selected: string; top: number; count: number }
+type Level = Entry & { parent?: View; via?: number }
+type Context = { chain: Level[]; floor: number; view?: View }
 const memory = new Map<number, Context>()
 export function Facility({
   hub,
@@ -268,8 +270,9 @@ export function Facility({
   const h = hubs[hub]
   const [items, set] = useState<Listing>({ items: [] }),
     [revision, refresh] = useState(0)
-  const [query, search] = useState(''),
-    [deep, scope] = useState(''),
+  const pending = useRef<View | undefined>(ctx.view)
+  const [query, search] = useState(ctx.view?.query || ''),
+    [deep, scope] = useState(ctx.view?.deep || ''),
     [err, warn] = useState(''),
     [loading, busy] = useState(true)
   const [file, preview] = useState(''),
@@ -281,6 +284,24 @@ export function Facility({
     : items.items
   const showing = all.filter((i) => matches(query, i.name, i.sub, atTower ? i.path : undefined))
   const anchor = useRef<HTMLDivElement>(null)
+  const trail = useRef<HTMLDivElement>(null)
+  const fullPath = useRef<HTMLInputElement>(null)
+  const [address, showAddress] = useState(false)
+  useLayoutEffect(() => {
+    if (address) {
+      fullPath.current?.select()
+      return
+    }
+    const strip = trail.current
+    if (!strip) return
+    const reveal = () => {
+      strip.scrollLeft = strip.scrollWidth
+    }
+    reveal()
+    const observer = new ResizeObserver(reveal)
+    observer.observe(strip)
+    return () => observer.disconnect()
+  }, [address, path])
   const [key, mark] = useState(''),
     [view, setView] = useState(0)
   const target = showing.find((e) => e.path === key) || showing[0]
@@ -303,7 +324,11 @@ export function Facility({
     return true
   }
   useEffect(() => {
-    memory.set(hub, ctx)
+    memory.set(hub, {
+      chain,
+      floor,
+      view: { query, deep, selected: key, top: anchor.current?.scrollTop || 0, count: items.items.length },
+    })
     if (hub === 2) return
     report({
       hub,
@@ -320,7 +345,7 @@ export function Facility({
           }
         : {}),
     })
-  }, [hub, ctx, showing.length, loading, key, target?.path, featured])
+  }, [hub, ctx, showing.length, loading, key, target?.path, featured, query, deep, items.items.length])
   useEffect(() => {
     if (hub === 2) return
     const gen = ++order.current
@@ -330,7 +355,18 @@ export function Facility({
     queue(false)
     if (anchor.current) anchor.current.scrollTop = 0
     api<Listing>(atTower ? 'projects' : 'browse', { path, search: deep })
-      .then((data) => {
+      .then(async (data) => {
+        // Recreate only pages the user had already opened before descending.
+        while (
+          gen === order.current &&
+          pending.current &&
+          data.next != null &&
+          data.items.length < pending.current.count
+        ) {
+          const extra = await api<Listing>('browse', { path, search: deep, offset: data.next })
+          if (extra.next != null && extra.next <= data.next) break
+          data = { ...extra, items: [...data.items, ...extra.items] }
+        }
         if (gen === order.current) set(data)
       })
       .catch((e) => {
@@ -356,31 +392,76 @@ export function Facility({
       if (gen === order.current) queue(false)
     }
   }
+  function focusSearch() {
+    anchor.current
+      ?.closest('dialog')
+      ?.querySelector<HTMLInputElement>('.search input')
+      ?.focus({ preventScroll: true })
+  }
+  useEffect(() => {
+    const state = pending.current
+    const list = anchor.current
+    if (loading || !state || !list) return
+    pending.current = undefined
+    const row = [...list.querySelectorAll<HTMLButtonElement>('button[data-path]')].find(
+      (el) => el.dataset.path === state.selected,
+    )
+    if (!row) return
+    list.scrollTop = state.top
+    row.scrollIntoView({ block: 'nearest' })
+  }, [loading, items])
+  function move(chain: Level[], floor: number, view?: View) {
+    showAddress(false)
+    pending.current = view
+    set({ items: [] })
+    busy(true)
+    search(view?.query || '')
+    scope(view?.deep || '')
+    update({ chain, floor })
+    focusSearch()
+  }
   function enter(e: Entry) {
     if (!e.dir) {
       preview(e.path)
       return
     }
-    set({ items: [] })
-    search('')
-    scope('')
-    update({ chain: [...chain, e], floor: atTower ? all.indexOf(e) + 1 : floor })
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLInputElement>('dialog.facility .search input')?.focus(),
+    const parent = {
+      query,
+      deep,
+      selected: e.path,
+      top: anchor.current?.scrollTop || 0,
+      count: items.items.length,
+    }
+    const next = chain.slice()
+    // A recursive search can skip intermediate folders. Keep real parent levels for Alt+Up.
+    if (path && deep && e.path.startsWith(path + '/')) {
+      let base = path
+      for (const name of e.path
+        .slice(path.length + 1)
+        .split('/')
+        .slice(0, -1)) {
+        base += '/' + name
+        next.push({ path: base, name, dir: true })
+      }
+    }
+    next.push({ ...e, parent, via: chain.length })
+    move(next, atTower ? all.indexOf(e) + 1 : floor)
+  }
+  function back(depth = chain.length - 1) {
+    if (depth < 0 || depth >= chain.length) return
+    const child = chain[depth]
+    const state = here?.via === depth ? here.parent : child.via === depth ? child.parent : undefined
+    move(
+      chain.slice(0, depth),
+      depth ? floor : 0,
+      state || { query: '', deep: '', top: 0, selected: child.path, count: 0 },
     )
   }
-  function back() {
-    if (deep || query) {
-      search('')
-      scope('')
-      return
-    }
-    if (!path) return close()
-    set({ items: [] })
-    update({ chain: chain.slice(0, -1), floor: chain.length === 1 ? 0 : floor })
-    requestAnimationFrame(() =>
-      document.querySelector<HTMLInputElement>('dialog.facility .search input')?.focus(),
-    )
+  function clearSearch() {
+    pending.current = undefined
+    search('')
+    scope('')
+    focusSearch()
   }
   function flip(e: Entry) {
     if (departments.has(e.path)) {
@@ -394,101 +475,197 @@ export function Facility({
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (file || e.isComposing) return
-      if (e.altKey && e.key === 'ArrowUp') {
+      if (file || e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.metaKey || e.shiftKey) return
+      if (e.altKey && !e.ctrlKey && /^[1-3]$/.test(e.key)) {
         e.preventDefault()
-        back()
+        if (!e.repeat && hub !== Number(e.key) - 1) go(Number(e.key) - 1)
+        return
       }
-      if (e.ctrlKey && e.key === 'Enter' && query.trim() && path) {
+      if (hub === 2) return
+      if (e.altKey && !e.ctrlKey && ['ArrowUp', 'ArrowLeft', 'Home'].includes(e.key)) {
+        e.preventDefault()
+        if (!e.repeat) back(e.key === 'Home' ? 0 : e.key === 'ArrowLeft' ? here?.via : undefined)
+        return
+      }
+      if (e.altKey && !e.ctrlKey && e.code === 'KeyD' && path) {
+        e.preventDefault()
+        if (!e.repeat) {
+          if (address) focusSearch()
+          else showAddress(true)
+        }
+        return
+      }
+      if (e.altKey) return
+      if (address) {
+        if (e.key === 'Escape' || e.key === 'Enter') {
+          e.preventDefault()
+          focusSearch()
+        }
+        return
+      }
+      if (!e.ctrlKey && e.key === 'Backspace' && !query && path) {
+        e.preventDefault()
+        if (!e.repeat) back()
+      } else if (e.ctrlKey && e.key === 'Enter' && query.trim() && path) {
         e.preventDefault()
         scope(query.trim())
+      } else if (!e.ctrlKey && e.key === 'Escape' && (deep || query)) {
+        e.preventDefault()
+        clearSearch()
       }
     }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
   })
   const Glyph = icon[hub]
   return (
     <Modal onBackdrop={wall} onHighlight={mark} title={h.name} onClose={close} variant="facility">
-      <nav className="portals">
-        {hubs.map((d, i) => (
-          <button
-            key={d.key}
-            className={hub === i ? 'here' : ''}
-            style={{ color: d.color }}
-            onClick={() => go(i)}
-          >
-            {d.name}
-          </button>
-        ))}
-      </nav>
+      <div className="facilityHead">
+        <nav className="portals" aria-label="街区地点">
+          {hubs.map((d, i) => {
+            const Symbol = icon[i]
+            return (
+              <button
+                key={d.key}
+                title={d.name + ' · Alt+' + (i + 1)}
+                aria-keyshortcuts={'Alt+' + (i + 1)}
+                className={hub === i ? 'here' : ''}
+                aria-current={hub === i ? 'page' : undefined}
+                style={hub === i ? { color: d.color } : undefined}
+                onClick={() => {
+                  if (hub !== i) go(i)
+                  else focusSearch()
+                }}
+              >
+                <Symbol size={16} />
+                {d.name}
+              </button>
+            )
+          })}
+        </nav>
+        <button className="ico close" aria-label="关闭" title="关闭 · Esc" onClick={close}>
+          <X size={17} />
+        </button>
+      </div>
       {hub === 2 ? (
         <NodeBoard report={report} view={view} pick={setView} />
       ) : (
         <>
           <div className="crumbs">
-            {path ? (
-              <button onClick={back} title="上一级 · Alt ↑">
-                <ArrowUp size={17} />
-              </button>
-            ) : (
-              <Glyph size={18} />
-            )}
-            <strong className="crop fill" title={path}>
-              {here?.name || (atTower ? '项目楼层' : '本机目录')}
-            </strong>
-            {floor > 0 && <b className="level">F{String(floor).padStart(2, '0')}</b>}
-            {here && (
+            {here ? (
               <>
+                <button
+                  className="folderUp"
+                  onClick={() => back()}
+                  title="上一级 · Alt ↑ 或空搜索框退格"
+                  aria-label="上一级"
+                  aria-keyshortcuts="Alt+ArrowUp Backspace"
+                >
+                  <ArrowUp size={17} />
+                  <span>上一级</span>
+                </button>
+                {address ? (
+                  <input
+                    ref={fullPath}
+                    className="dirPath"
+                    readOnly
+                    aria-label="完整路径"
+                    title={path}
+                    value={path}
+                    onBlur={() => showAddress(false)}
+                  />
+                ) : (
+                  <div ref={trail} className="dirTrail" aria-label="目录路径">
+                    <button
+                      className="level"
+                      onClick={() => back(0)}
+                      title={(hub === 0 ? '项目楼层' : '本机目录') + ' · Alt Home'}
+                      aria-keyshortcuts="Alt+Home"
+                    >
+                      {floor ? 'F' + String(floor).padStart(2, '0') : <HardDrive size={15} />}
+                    </button>
+                    {chain.slice(0, -1).map((e, i) => (
+                      <span key={e.path}>
+                        <ChevronRight size={12} />
+                        <button title={e.path} onClick={() => back(i + 1)}>
+                          {e.name}
+                        </button>
+                      </span>
+                    ))}
+                    <span>
+                      <ChevronRight size={12} />
+                      <button
+                        className="currentDir"
+                        title={path + ' · 查看完整路径 Alt+D'}
+                        aria-keyshortcuts="Alt+D"
+                        onClick={() => showAddress(true)}
+                      >
+                        <strong>{here.name}</strong>
+                      </button>
+                    </span>
+                  </div>
+                )}
                 <button
                   title="在文件管理器中显示"
                   onClick={() =>
                     api('locate', { path, confirm: true, dir: true }).catch((e) => notify(e.message))
                   }
                 >
-                  <FolderOpen size={17} />
+                  <FolderOpen size={16} />
                 </button>
-                <button title="在项目大厦置顶" onClick={() => flip(here)}>
-                  <Star size={16} fill={featured.includes(here.path) ? 'currentColor' : 'none'} />
+                <button
+                  title={featured.includes(here.path) ? '取消置顶' : '在项目大厦置顶'}
+                  aria-pressed={featured.includes(here.path)}
+                  onClick={() => flip(here)}
+                >
+                  <Star size={16} fill={featured.includes(here.path) ? '#ffc269' : 'none'} />
                 </button>
               </>
+            ) : (
+              <span className="libraryRoot fill">
+                <Glyph size={16} />
+                {atTower ? '项目楼层' : '本机目录'}
+              </span>
             )}
             <button title="刷新目录" onClick={() => refresh(revision + 1)}>
-              <RefreshCw size={16} />
+              <RefreshCw size={15} />
             </button>
           </div>
-          {here && <code className="dirPath">{path}</code>}
           <div className="tools">
             <SearchBox
               value={query}
               change={(s) => {
+                pending.current = undefined
                 search(s)
                 if (deep) scope('')
               }}
-              hint={
-                atTower
-                  ? '搜索项目 · Enter 上楼'
-                  : path
-                    ? '筛选本层 · Ctrl + Enter 搜索子目录'
-                    : '搜索本机目录'
-              }
+              hint={atTower ? '搜索项目 · Enter 上楼' : path ? '筛选当前目录' : '搜索本机目录'}
             />
             {path && (
               <button
                 className="btn deep"
                 disabled={!query.trim()}
-                onClick={() => scope(query.trim())}
+                onClick={() => {
+                  scope(query.trim())
+                  focusSearch()
+                }}
                 title="搜索子目录 · Ctrl Enter"
+                aria-keyshortcuts="Control+Enter"
               >
-                <Search size={16} />
-                深搜
+                深搜 <span aria-hidden="true">Ctrl ↵</span>
               </button>
             )}
           </div>
           <div className="scroll list libraryList" ref={anchor}>
             {showing.map((e) => (
               <div className="line" key={e.path}>
-                <button className="row fill" data-path={e.path} title={e.path} onClick={() => enter(e)}>
+                <button
+                  className="row fill"
+                  data-path={e.path}
+                  data-restore={pending.current?.selected === e.path ? '' : undefined}
+                  title={e.path}
+                  onClick={() => enter(e)}
+                >
                   {atTower ? (
                     <span className="floorNumber">F{String(all.indexOf(e) + 1).padStart(2, '0')}</span>
                   ) : e.dir ? (

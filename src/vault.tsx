@@ -71,6 +71,7 @@ import { skins } from './atlas'
 import { FilePreview } from './content'
 import { depth } from './chooser'
 import { Modal, Empty, Avatar } from './ui'
+import { CapabilityTip, McpStatus, entryKey, kindName, type Capability, type Gear } from './catalog'
 import './vault.css'
 
 export type Page = 'bio' | 'sessions' | 'runs' | 'skills' | 'mcp' | 'relay'
@@ -93,18 +94,8 @@ const guideInfo: Record<string, [string, typeof Dna, string]> = {
   'BOOTSTRAP.md': ['初始引导', BookOpen, '#8faeff'],
 }
 type SourceFile = { name: string; size?: number; missing?: boolean }
-type Capability = {
-  manual?: string
-  id: string
-  name: string
-  source: string
-  provider: string
-  description: string
-  enabled: boolean
-  reason?: string
-}
 type Records = { sessions: Session[]; total: number; next: number | null }
-type Gear = { tools: Capability[]; relay: boolean }
+
 type Props = {
   agent: Agent
   agents: Agent[]
@@ -201,7 +192,11 @@ function Relay({
   write,
   privateMode,
   sent,
+  text,
+  edit,
 }: Pick<Props, 'agent' | 'agents' | 'target' | 'pair' | 'write' | 'privateMode' | 'sent'> & {
+  text: string
+  edit: (text: string) => void
   records: Session[]
   source?: Session
   gear: { data?: Gear; error?: string }
@@ -212,8 +207,8 @@ function Relay({
       ? target!
       : agents.find((a) => a.id !== agent.id)?.id || '',
   )
-  const [text, edit] = useState(''),
-    [review, confirm] = useState(false),
+  const editor = useRef<HTMLTextAreaElement>(null)
+  const [review, confirm] = useState(false),
     [busy, lock] = useState(false),
     [error, warn] = useState('')
   const req = useRef('')
@@ -241,6 +236,7 @@ function Relay({
         requestId: req.current,
         confirm: true,
       })
+      edit('')
       sent(source, r.run)
     } catch (e) {
       warn((e as Error).message + ' · 如已提交，请先核对来源会话。')
@@ -248,7 +244,21 @@ function Relay({
     }
   }
   return (
-    <div className="relayForm scroll">
+    <div
+      className="relayForm scroll"
+      onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey || busy) return
+        if (e.key === 'Escape' && review) {
+          e.preventDefault()
+          confirm(false)
+          req.current = ''
+          editor.current?.focus()
+        } else if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+          e.preventDefault()
+          if (!e.repeat && !review && can && text.trim()) confirm(true)
+        }
+      }}
+    >
       <div className="relayPath">
         {[agent, other].map(
           (a, i) =>
@@ -299,6 +309,7 @@ function Relay({
       <label>
         指令原文
         <textarea
+          ref={editor}
           autoFocus
           value={text}
           readOnly={review}
@@ -343,17 +354,27 @@ function Relay({
               onClick={() => {
                 confirm(false)
                 req.current = ''
+                editor.current?.focus()
               }}
             >
               返回编辑
             </button>
-            <button className="hot" disabled={!can || busy} onClick={send}>
+            <button
+              autoFocus
+              className="hot"
+              disabled={!can || busy}
+              onClick={send}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && (e.repeat || e.ctrlKey || e.metaKey)) e.preventDefault()
+              }}
+            >
               {busy ? <LoaderCircle className="spin" /> : <Send />}确认交给 {agent.name}
             </button>
           </>
         ) : (
           <button className="hot" disabled={!can || !text.trim()} onClick={() => confirm(true)}>
-            核对指令 <ArrowRight />
+            核对指令 <kbd>Ctrl ↵</kbd>
+            <ArrowRight />
           </button>
         )}
       </div>
@@ -377,22 +398,16 @@ export function Vault(p: Props) {
     [provider, restrict] = useState('')
   const [selected, focus] = useState(''),
     [sourceId, useSession] = useState('')
+  const [relaySource, chooseRelay] = useState(''),
+    [draft, editDraft] = useState('')
+  const sourceBox = useRef<HTMLSelectElement>(null)
+  const tabs = useRef<HTMLDivElement>(null)
   const [manual, openManual] = useState<Capability>()
-  const [peek, place] = useState<{ ref: string; left: number; top: number }>()
-  function hoverSkill(t: Capability, cell: HTMLButtonElement) {
+  const [peek, place] = useState<{ ref: string; cell: HTMLButtonElement; keyboard: boolean }>()
+  function hoverSkill(t: Capability, cell: HTMLButtonElement, keyboard = false) {
+    if (manual || !cell.isConnected) return
     focus(entryKey(t))
-    if (
-      (!t.manual && t.source !== 'mcp') ||
-      innerWidth < 820 ||
-      innerHeight < 550 ||
-      !matchMedia('(hover: hover)').matches
-    ) {
-      place(undefined)
-      return
-    }
-    const r = cell.getBoundingClientRect()
-    const left = r.left > 400 ? r.left - 388 : r.right + 18
-    place({ ref: entryKey(t), left, top: Math.max(16, Math.min(innerHeight - 368, r.top - 58)) })
+    place({ ref: entryKey(t), cell, keyboard })
   }
   const returnCell = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
@@ -449,13 +464,13 @@ export function Vault(p: Props) {
   const guides = useData<{ files: SourceFile[] }>('dossier', tab === 'bio' ? { agent: id } : null, rev)
   const sources = rows.filter((s) => !s.background && !s.readOnly)
   const src =
-    sources.find((s) => s.id === sourceId) ||
+    sources.find((s) => s.id === (tab === 'relay' ? relaySource : sourceId)) ||
     sources.find((s) => s.main) ||
     sources[0] ||
     (tab !== 'relay' ? rows[0] : undefined)
   const gear = useData<Gear>(
     'arsenal',
-    src && (gearPage || tab === 'relay') ? { agent: id, id: src.id } : null,
+    src && (gearPage || tab === 'relay') ? { agent: id, id: src.id, rev } : null,
     rev,
   )
   const skills = useData<{ skills: Capability[] }>(
@@ -470,19 +485,19 @@ export function Vault(p: Props) {
   const providers = Array.from(
     new Set(all.filter((t) => t.source === 'mcp' && t.provider).map((t) => t.provider)),
   )
+  const validProvider = providers.includes(provider) ? provider : ''
   const inventory = all
     .filter(
       (t) =>
-        (!provider || provider === t.provider) &&
+        (!validProvider || validProvider === t.provider) &&
         matches(query, t.id, t.provider, t.name, t.description) &&
         (!filter || (filter === 'ready' ? t.enabled : filter === 'off' ? !t.enabled : t.source === filter)),
     )
     .sort((a, b) => Number(b.enabled) - Number(a.enabled))
-  const entryKey = (t: Capability) => t.manual || JSON.stringify([t.source, t.provider, t.id])
   const entry = inventory.find((t) => entryKey(t) === selected) || inventory[0]
   const snippet = useData<{ excerpt: string }>(
     'skillfile',
-    tab === 'skills' && !manual && entry?.manual && selected === entry.manual
+    tab === 'skills' && peek && !manual && entry?.manual && peek.ref === entry.manual
       ? { agent: id, ref: entry.manual, excerpt: true }
       : null,
     rev,
@@ -490,22 +505,38 @@ export function Vault(p: Props) {
     300,
   )
   const excerpt = snippet.data?.excerpt?.replace(/^#{1,6}\s+/gm, '').replace(/\n\s*\n/g, '\n')
-  const floating = !!(
-    peek &&
-    entry &&
-    entryKey(entry) === peek.ref &&
-    !manual &&
-    (entry.source === 'mcp' || excerpt)
-  )
+  function clearFilters(focusBox = true) {
+    restrict('')
+    search('')
+    subset('')
+    extend(54)
+    focus('')
+    if (focusBox) input.current?.focus({ preventScroll: true })
+  }
+  function changeSource(id: string) {
+    clearFilters(document.activeElement !== sourceBox.current)
+    useSession(id)
+  }
+  const loadingGear = (!list.error && !list.data) || !!(src && !gear.data && !gear.error)
+  const waiting = loadingGear || (tab === 'skills' && !skills.data && !skills.error)
+  // Catalog discovery can finish after the initial response. Bound retries to this session and tab.
+  const retries = useRef(0)
   useEffect(() => {
-    const reset = () => place(undefined)
-    window.addEventListener('resize', reset)
-    return () => window.removeEventListener('resize', reset)
-  }, [])
+    retries.current = 0
+  }, [src?.id, tab])
+  useEffect(() => {
+    if (tab !== 'mcp' || !gear.data || !src || retries.current >= 2) return
+    if (!gear.data.signals?.includes('listing') && (all.length || gear.data.signals?.length)) return
+    const timer = setTimeout(() => {
+      retries.current++
+      refresh((n) => n + 1)
+    }, [1600, 4200][retries.current])
+    return () => clearTimeout(timer)
+  }, [gear.data, src?.id, tab])
   useEffect(() => {
     place(undefined)
     setCursor('')
-  }, [tab, sourceId, query, provider, filter, offset])
+  }, [tab, sourceId, query, provider, filter, offset, rev])
   const switchTab = (page: Page) => {
     if (page === tab) return
     const state = page === 'sessions' ? recent.get(id) : undefined
@@ -521,6 +552,8 @@ export function Vault(p: Props) {
   const shift = (d: number) => p.open(agents[(i + d + agents.length) % agents.length], tab)
   useEffect(() => {
     if (gearPage || lookup) input.current?.focus()
+    else if (tab !== 'relay')
+      tabs.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
   }, [tab])
   useEffect(() => {
     function key(e: KeyboardEvent) {
@@ -535,27 +568,28 @@ export function Vault(p: Props) {
       )
         return
       const target = e.target as HTMLElement
-      if (target.closest('select,textarea,[contenteditable]')) return
-      // Printable keys belong to search. Alt keeps the panel shortcuts available while editing.
-      if (input.current && !e.altKey) return
-      if (e.code === 'KeyL') openOrders()
+      if (e.shiftKey || e.getModifierState('AltGraph')) return
+      if (!e.altKey && (input.current || target.closest('input,select,textarea,[contenteditable]'))) return
+      const digit = /^(?:Digit|Numpad)([1-6])$/.exec(e.code)?.[1] || e.key
+      if (/^[1-6]$/.test(digit)) switchTab(pages[Number(digit) - 1][0])
+      else if (e.code === 'KeyL') openOrders()
+      else if (e.altKey && e.code === 'KeyR') refresh((n) => n + 1)
+      else if (e.altKey && e.code === 'KeyS' && sourceBox.current) sourceBox.current.focus()
       else if (e.key === '[' || e.key === ']') shift(e.key === '[' ? -1 : 1)
-      else if (/^[1-6]$/.test(e.key)) switchTab(pages[Number(e.key) - 1][0])
       else return
       e.preventDefault()
     }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
+    window.addEventListener('keydown', key, true)
+    return () => window.removeEventListener('keydown', key, true)
   })
   const selectSource = (
     <select
       className="sourceList"
+      ref={sourceBox}
+      title="选择工具所属会话 · Alt+S"
       aria-label="能力所属会话"
       value={src?.id || ''}
-      onChange={(e) => {
-        restrict('')
-        useSession(e.target.value)
-      }}
+      onChange={(e) => changeSource(e.target.value)}
     >
       {(sources.length ? sources : rows).map((s) => (
         <option key={s.id} value={s.id}>
@@ -664,7 +698,7 @@ export function Vault(p: Props) {
     const grid = gearPage && !!(cursor || focused)
     if (
       !(editing && e.key === 'Enter') &&
-      !['ArrowDown', 'ArrowUp'].includes(e.key) &&
+      !['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key) &&
       !(grid && ['ArrowLeft', 'ArrowRight'].includes(e.key))
     )
       return
@@ -675,10 +709,23 @@ export function Vault(p: Props) {
       if (!e.repeat) (row || targets[0])?.click()
       return
     }
-    const cols = grid && row ? targets.filter((t) => t.offsetTop === row.offsetTop).length : 1
-    const delta =
-      e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' ? cols : -cols
-    const idx = row ? targets.indexOf(row) + delta : delta < 0 ? targets.length - 1 : 0
+    const cols =
+      gearPage && targets.length ? targets.filter((t) => t.offsetTop === targets[0].offsetTop).length : 1
+    const step: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      ArrowDown: cols,
+      ArrowUp: -cols,
+      PageDown: cols * 3,
+      PageUp: -cols * 3,
+    }
+    const delta = step[e.key]
+    const total = gearPage ? inventory.length : targets.length
+    const idx = row
+      ? Math.min(total - 1, Math.max(e.key === 'PageUp' ? 0 : -1, targets.indexOf(row) + delta))
+      : delta < 0
+        ? targets.length - 1
+        : 0
     if (!box) {
       targets[idx]?.focus()
       return
@@ -689,16 +736,16 @@ export function Vault(p: Props) {
       place(undefined)
       return
     }
-    const next = targets[idx]
-    if (!next) return
-    // Keep a real caret for IME composition while showing the active result in the list.
-    setCursor(next.id)
-    next.scrollIntoView({ block: 'nearest' })
-    if (gearPage && inventory[idx]) {
-      const item = inventory[idx]
-      if (item.source === 'mcp') hoverSkill(item, next)
-      else focus(entryKey(item))
+    function activate(next?: HTMLButtonElement) {
+      if (!next || !next.isConnected || document.activeElement !== box) return
+      setCursor(next.id)
+      next.scrollIntoView({ block: 'nearest' })
+      if (gearPage && inventory[idx]) hoverSkill(inventory[idx], next, true)
     }
+    if (gearPage && idx >= limit && idx < inventory.length) {
+      extend(Math.min(inventory.length, limit + 54))
+      requestAnimationFrame(() => activate(document.getElementById('gear-' + idx) as HTMLButtonElement))
+    } else activate(targets[idx])
   }
   const searchBar = (
     <div className="vaultSearch">
@@ -787,10 +834,7 @@ export function Vault(p: Props) {
       <div className="vaultDeck" style={{ '--suit': skins[i % skins.length] } as CSSProperties}>
         <section className="portrait">
           <div className="rosterPick">
-            <button
-              title={lookup || gearPage ? '上一个角色 Alt+[' : '上一个角色 ['}
-              onClick={() => shift(-1)}
-            >
+            <button title="上一个角色 Alt+[" onClick={() => shift(-1)}>
               <ChevronLeft />
             </button>
             <select
@@ -809,7 +853,7 @@ export function Vault(p: Props) {
                 </option>
               ))}
             </select>
-            <button title={lookup || gearPage ? '下一个角色 Alt+]' : '下一个角色 ]'} onClick={() => shift(1)}>
+            <button title="下一个角色 Alt+]" onClick={() => shift(1)}>
               <ChevronRight />
             </button>
           </div>
@@ -845,29 +889,31 @@ export function Vault(p: Props) {
             </div>
             <button
               className="agentOrders"
-              title={'查看与 ' + agent.name + ' 相关的已发指令 · ' + (lookup || gearPage ? 'Alt+L' : 'L')}
+              title={'查看与 ' + agent.name + ' 相关的已发指令 · ' + 'Alt+L'}
               onClick={openOrders}
             >
               <Send size={14} />
               已发指令
             </button>
-            <button title="刷新档案" onClick={() => refresh(rev + 1)}>
+            <button title="刷新档案 · Alt+R" onClick={() => refresh(rev + 1)}>
               <RefreshCw size={17} />
             </button>
             <button aria-label="退出档案" onClick={p.close}>
               <X size={20} />
             </button>
           </div>
-          <div className="vaultTabs">
+          <div ref={tabs} className="vaultTabs">
             {pages.map(([key, title, Icon], n) => (
               <button
                 key={key}
                 aria-pressed={tab === key}
-                title={title + ' · ' + (lookup || gearPage ? 'Alt+' : '') + (n + 1)}
+                title={title + ' · Alt+' + (n + 1)}
+                aria-keyshortcuts={'Alt+' + (n + 1)}
                 onClick={() => switchTab(key)}
               >
                 <Icon />
                 {title}
+                <kbd aria-hidden="true">Alt {n + 1}</kbd>
               </button>
             ))}
           </div>
@@ -978,13 +1024,16 @@ export function Vault(p: Props) {
           )}
           {gearPage && (
             <>
-              <div className="gearSource">会话工具权限 {selectSource}</div>
+              <div className="gearSource">
+                工具会话 <kbd>Alt S</kbd>
+                {selectSource}
+              </div>
               {searchBar}
               <div className="equipInfo">
                 {tab === 'mcp' && providers.length > 1 && (
                   <select
                     aria-label="MCP 来源"
-                    value={provider}
+                    value={validProvider}
                     onChange={(e) => {
                       restrict(e.target.value)
                       extend(54)
@@ -997,19 +1046,37 @@ export function Vault(p: Props) {
                   </select>
                 )}
                 <PackageOpen size={17} />
-                {inventory.length} 项<span className="fill" />
+                {waiting && !inventory.length ? '读取中…' : inventory.length + ' 项'}
+                <span className="fill" />
                 {inventory.filter((s) => s.enabled).length} 可用
               </div>
               <div
                 id="vault-results"
                 className="scroll vaultBody"
                 key={filter + query + tab}
-                onScroll={() => place(undefined)}
+                onScroll={() => {
+                  if (peek && !peek.keyboard) place(undefined)
+                }}
               >
-                {skills.error && tab === 'skills' && <p className="warn">{skills.error}</p>}
-                {gear.error && <p className="warn">{gear.error}</p>}
-                {list.error && <p className="warn">{list.error}</p>}
-                {tab === 'skills' && !skills.data && !skills.error && <small>正在加载该智能体的技能…</small>}
+                {tab === 'mcp' && src && gear.data && (
+                  <McpStatus
+                    key={src.id + ':' + rev}
+                    source={src}
+                    data={gear.data}
+                    options={sources}
+                    switchTo={changeSource}
+                    refresh={() => refresh((n) => n + 1)}
+                    privateMode={privateMode}
+                  />
+                )}
+                {((tab === 'skills' && skills.error) || gear.error || list.error) && (
+                  <p className="warn">
+                    {(tab === 'skills' && skills.error) || gear.error || list.error}{' '}
+                    <button className="btn" onClick={() => refresh((n) => n + 1)}>
+                      重试 · Alt R
+                    </button>
+                  </p>
+                )}
                 <div className="inventory">
                   {inventory.slice(0, limit).map((t, n) => {
                     const { Icon, color } = motif(t)
@@ -1017,26 +1084,28 @@ export function Vault(p: Props) {
                       <button
                         key={t.source + t.id + n}
                         id={'gear-' + n}
-                        onMouseMove={() => {
+                        onMouseMove={(e) => {
                           if (cursor && cursor !== 'gear-' + n) setCursor('')
+                          if (!peek || peek.cell !== e.currentTarget) hoverSkill(t, e.currentTarget)
                         }}
-                        onFocus={(e) => {
-                          if (t.source === 'mcp') hoverSkill(t, e.currentTarget)
-                          else focus(entryKey(t))
-                        }}
+                        onFocus={(e) => hoverSkill(t, e.currentTarget, true)}
                         onBlur={() => place(undefined)}
-                        onMouseEnter={(e) => hoverSkill(t, e.currentTarget)}
-                        onMouseLeave={() => place(undefined)}
+                        onMouseEnter={(e) => {
+                          if (!cursor) hoverSkill(t, e.currentTarget)
+                        }}
+                        onMouseLeave={() => {
+                          if (!peek?.keyboard) place(undefined)
+                        }}
                         onClick={(event) => {
                           focus(entryKey(t))
-                          if (t.manual || t.source === 'mcp') {
-                            place(undefined)
-                            returnCell.current = event.currentTarget
-                            openManual(t)
-                          }
+                          place(undefined)
+                          returnCell.current = event.currentTarget
+                          openManual(t)
                         }}
-                        aria-haspopup={t.manual || t.source === 'mcp' ? 'dialog' : undefined}
-                        aria-describedby={entry === t ? 'gearDetail' : undefined}
+                        aria-haspopup="dialog"
+                        aria-describedby={
+                          entry === t && peek?.ref === entryKey(t) ? 'capabilityTip' : undefined
+                        }
                         style={color && t.enabled ? ({ '--rarity': color } as CSSProperties) : undefined}
                         className={
                           (cursor === 'gear-' + n ? 'skillCell keyActive ' : 'skillCell ') +
@@ -1057,92 +1126,56 @@ export function Vault(p: Props) {
                     再显示 {Math.min(54, inventory.length - limit)} 项　·　{limit} / {inventory.length}
                   </button>
                 )}
-                {!inventory.length && (
-                  <Empty loading={!list.error && (!list.data || Boolean(src && !gear.data && !gear.error))}>
-                    {src ? '没有匹配的能力' : '尚未找到可核对权限的会话'}
-                  </Empty>
-                )}
+                {!inventory.length &&
+                  (waiting ? (
+                    <Empty loading>正在读取会话工具…</Empty>
+                  ) : all.length ? (
+                    <div className="clearInventory">
+                      没有匹配的能力
+                      <button className="btn" onClick={() => clearFilters()}>
+                        清除所有筛选
+                      </button>
+                    </div>
+                  ) : !list.error && !gear.error && !src ? (
+                    <Empty>尚未找到可核对权限的会话</Empty>
+                  ) : tab === 'skills' && !skills.error ? (
+                    <Empty>网关未返回技能</Empty>
+                  ) : null)}
               </div>
-              {entry && (
-                <div
-                  id="gearDetail"
-                  className={'itemTip' + (tab === 'skills' ? ' withManual' : '')}
-                  key={entryKey(entry)}
-                >
-                  {entry.manual && (
-                    <button
-                      className="openManual"
-                      onClick={(event) => {
-                        returnCell.current = event.currentTarget
-                        openManual(entry)
-                      }}
-                    >
-                      <BookOpen size={15} /> 阅读全文 <ArrowUpRight size={14} />
-                    </button>
-                  )}
-                  <b>{entry.name}</b>
-                  <small>
-                    {entry.provider}　·　{entry.reason || (entry.enabled ? '可用' : '受限')}
-                  </small>
-                  <code>{entry.id}</code>
-                  {excerpt && !floating ? (
-                    <p className="skillExcerpt">
-                      <em>SKILL.md</em>
-                      {excerpt}
-                    </p>
-                  ) : (
-                    <p>{entry.description || '网关未提供描述'}</p>
-                  )}
-                  {snippet.error && <small>{snippet.error}</small>}
-                </div>
-              )}
             </>
           )}
           {tab === 'relay' &&
             (!list.data ? (
               <Wait error={list.error} />
             ) : (
-              <Relay {...p} records={sources} gear={gear} source={src} choose={useSession} />
+              <Relay
+                {...p}
+                text={draft}
+                edit={editDraft}
+                records={sources}
+                gear={gear}
+                source={src}
+                choose={chooseRelay}
+              />
             ))}
         </section>
       </div>
-      {floating && peek && (
-        <aside
-          aria-hidden="true"
-          className={'skillPopover' + (entry.source === 'mcp' ? ' mcpPeek' : '')}
-          style={
-            { left: peek.left, top: peek.top, '--tint': motif(entry).color || '#7deaff' } as CSSProperties
-          }
-        >
-          <div className="popoverTitle">
-            {entry.source === 'mcp' ? (
-              <>
-                <Network size={16} />
-                MCP 工具<span>{entry.enabled ? '本会话可用' : '本会话受限'}</span>
-              </>
-            ) : (
-              <>
-                <BookOpen size={16} />
-                SKILL.md<span>{entry.reason}</span>
-              </>
-            )}
-          </div>
-          <strong>{entry.name}</strong>
-          {entry.source === 'mcp' && <code>{entry.id}</code>}
-          <p>{entry.source === 'mcp' ? entry.description || '网关未提供工具说明' : excerpt}</p>
-          <footer>
-            <span className="crop">{entry.provider}</span>
-            {entry.source === 'mcp' ? '点击查看详情' : '点击阅读全文'} <ArrowUpRight size={14} />
-          </footer>
-        </aside>
+      {entry && peek && peek.ref === entryKey(entry) && !manual && (
+        <CapabilityTip
+          entry={entry}
+          cell={peek.cell}
+          color={motif(entry).color}
+          excerpt={excerpt}
+          error={snippet.error}
+        />
       )}
       {file && <FilePreview path={file} guide={id} close={() => read('')} />}
-      {manual?.source === 'mcp' && (
-        <Modal title="MCP 工具详情" variant="toolProfile" onClose={() => openManual(undefined)}>
+      {manual && !manual.manual && (
+        <Modal title={kindName(manual) + '详情'} variant="toolProfile" onClose={() => openManual(undefined)}>
           <div className="scroll">
             <small>
               <Network size={16} />
-              {manual.provider} · {manual.enabled ? '当前会话可用' : '当前会话受限'}
+              {manual.provider} · {manual.reason || (manual.enabled ? '当前会话可用' : '当前会话受限')}
             </small>
             <h3>{manual.name}</h3>
             <code>{manual.id}</code>

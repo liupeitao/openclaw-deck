@@ -25,6 +25,7 @@ for (const [n, name] of [
   )
 }
 await writeFile(join(project, 'docs/运行 报告.md'), '# 工作区内预览\n\n潮位传感器运行正常。')
+await mkdir(join(project, 'docs/annual/charts'), { recursive: true })
 await writeFile(join(project, '数据表.csv'), 'x,y\n0,1\n2,3')
 await writeFile(join(project, 'README.md'), '# 潮汐观测站\n\n[打开运行报告](docs/运行 报告.md)')
 const { b, calls } = fixture({ library: lib })
@@ -83,7 +84,8 @@ page.on('console', (m) => {
     errors.push(m.text().slice(0, 200))
 })
 const shot = async (n) => {
-  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/third-' + n + '.png' })
+  if (process.env.SHOTS)
+    await page.screenshot({ animations: 'disabled', path: process.env.SHOTS + '/third-' + n + '.png' })
 }
 const key = (k) => page.keyboard.press(k)
 const wait = (ms) => page.waitForTimeout(ms)
@@ -134,7 +136,86 @@ try {
   await page.getByText('README.md', { exact: true }).waitFor()
   await wait(1500)
   await shot('floor')
+  const inDirectory = async (name) =>
+    page.waitForFunction((n) => document.querySelector('.crumbs strong')?.textContent === n, name)
+  await pick('docs')
+  await inDirectory('docs')
+  await page.waitForSelector('.libraryList .row')
+  await key('Backspace')
+  await inDirectory('潮汐观测站')
+  await page.waitForSelector('.libraryList .keyActive')
+  assert.match(await active(), /docs/)
+  assert.equal(await page.inputValue('.facility input'), 'docs')
+  await page.fill('.facility input', 'charts')
+  assert.equal(await page.inputValue('.facility input'), 'charts')
+  await key('Control+Enter')
+  await page.locator('.libraryList .keyActive').filter({ hasText: 'charts' }).waitFor()
+  await key('Enter')
+  await inDirectory('charts')
+  await page.fill('.facility input', 'unused')
+  await key('Alt+ArrowUp')
+  await inDirectory('annual')
+  await page.waitForSelector('.libraryList .keyActive')
+  const topSpace = () =>
+    page.locator('dialog.facility').evaluate((d) => {
+      const list = d.querySelector('.libraryList')
+      const row = d.querySelector('.currentDir')
+      const trail = d.querySelector('.dirTrail')
+      return {
+        height: list.getBoundingClientRect().top - d.getBoundingClientRect().top,
+        overflows: d.firstElementChild.scrollWidth > d.firstElementChild.clientWidth,
+        visible: row.getBoundingClientRect().right <= trail.getBoundingClientRect().right + 1,
+      }
+    })
+  for (const [width, height] of [
+    [390, 844],
+    [1366, 840],
+  ]) {
+    await page.setViewportSize({ width, height })
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
+    const bar = await topSpace()
+    console.log(width, 'px directory header', bar)
+    assert.ok(bar.height <= 132 && !bar.overflows && bar.visible)
+    await shot(width === 390 ? 'smallParent' : 'parent')
+  }
+  await key('Alt+d')
+  await page.waitForSelector('.dirPath:focus')
+  assert.equal(await page.inputValue('.dirPath'), join(project, 'docs/annual'))
+  assert.ok(
+    await page.locator('.dirPath').evaluate((el) => el.selectionEnd - el.selectionStart === el.value.length),
+  )
+  await key('Escape')
+  await page.waitForSelector('.facility .search input:focus')
+  await inDirectory('annual')
+  await page.locator('.dirTrail button').filter({ hasText: 'docs' }).click()
+  await inDirectory('docs')
+  await page.waitForSelector('.libraryList .keyActive')
+  await page.locator('.folderUp').click()
+  await inDirectory('潮汐观测站')
+  await page.waitForSelector('.libraryList .keyActive')
+  await page.fill('.facility input', 'charts')
+  assert.equal(await page.inputValue('.facility input'), 'charts')
+  await key('Control+Enter')
+  await page.locator('.libraryList .keyActive').filter({ hasText: 'charts' }).waitFor()
+  await key('Enter')
+  await inDirectory('charts')
+  await key('Alt+ArrowLeft')
+  await inDirectory('潮汐观测站')
+  await page.waitForSelector('.libraryList .keyActive')
+  assert.equal(await page.inputValue('.facility input'), 'charts')
+  await key('Escape')
+  await page.waitForSelector('.facility input:focus')
+  assert.equal(await page.inputValue('.facility input'), '')
+  await key('Alt+Home')
+  await page.locator('.libraryList .floorNumber').first().waitFor()
+  assert.match(await active(), /潮汐观测站/)
+  await key('Enter')
+  await inDirectory('潮汐观测站')
+  console.log(
+    'Backspace, real parent, clickable up, deep search history, Escape, root and selection restoration passed',
+  )
   await page.fill('.facility input', '运行')
+  assert.equal(await page.inputValue('.facility input'), '运行')
   await key('Control+Enter')
   await page.getByText('运行 报告.md', { exact: true }).click()
   await page.getByRole('heading', { name: '工作区内预览' }).waitFor()
@@ -182,7 +263,7 @@ try {
   await wait(800)
   await shot('mobileFloor')
   await page.setViewportSize({ width: 1366, height: 840 })
-  await page.locator('.portals button').nth(1).click()
+  await key('Alt+2')
   await page.getByText('Projects', { exact: true }).waitFor()
   await page.locator('.portals button').nth(2).click()
   await page.waitForSelector('.machineTitle')

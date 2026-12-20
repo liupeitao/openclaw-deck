@@ -518,60 +518,6 @@ dialog.vault::backdrop {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
-.itemTip {
-  padding: 15px 25px 20px;
-  flex: none;
-  border-top: 1px solid #62e7ff40;
-  background: #0d243c;
-  max-height: 24%;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  user-select: text;
-}
-.itemTip small {
-  color: #8dede6;
-  margin-left: 10px;
-}
-.itemTip.withManual {
-  height: clamp(125px, 20vh, 185px);
-  scrollbar-gutter: stable;
-  background: linear-gradient(118deg, #12334d, #0b1c34 78%);
-  padding-top: 12px;
-}
-.itemTip .openManual {
-  float: right;
-  margin-left: 8px;
-  padding: 8px 11px;
-  gap: 7px;
-  background: #54deed15;
-  border: 1px solid #6be4ec50;
-  color: #a4fff8;
-  border-radius: 9px;
-  font-size: 13px;
-}
-.itemTip .openManual:hover {
-  background: #47acbd40;
-}
-.itemTip .skillExcerpt {
-  white-space: pre-line;
-  color: #d3e6f4;
-  clear: both;
-}
-.skillExcerpt em {
-  color: #7cf5dd;
-  font: 11px var(--mono);
-  padding: 2px 6px;
-  border: 1px solid #6bf3d944;
-  border-radius: 5px;
-  margin-right: 10px;
-}
-.itemTip code {
-  display: block;
-  font: 12px var(--mono);
-  margin: 0.45em 0;
-  color: #80cef9;
-}
-.itemTip p,
 .relayForm p {
   font-size: 14px;
   line-height: 1.7;
@@ -854,9 +800,7 @@ main.hidden .radioNear {
   .inventory {
     grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
   }
-  .itemTip {
-    padding: 8px 12px 13px;
-  }
+
   .entryRow {
     gap: 0;
   }
@@ -922,7 +866,9 @@ main.hidden .radioNear {
   position: fixed;
   z-index: 12;
   pointer-events: none;
-  width: 370px;
+  width: min(370px, calc(100vw - 20px));
+  max-height: calc(100dvh - 20px);
+  overflow: hidden;
   padding: 17px 19px 15px;
   border-radius: 14px;
   box-shadow:
@@ -976,28 +922,18 @@ main.hidden .radioNear {
   margin-right: auto;
   max-width: 55%;
 }
-.mcpPeek {
-  max-height: calc(100dvh - 32px);
-  overflow: hidden;
-}
 .mcpPeek strong {
   white-space: normal;
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.mcpPeek code,
 .toolProfile code {
   display: block;
   font: 12px var(--mono);
   color: #c6a9ff;
   margin: 8px 0 12px;
   overflow-wrap: anywhere;
-}
-.mcpPeek code {
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
 }
 .mcpPeek p {
   -webkit-line-clamp: 5;
@@ -1040,4 +976,101 @@ main.hidden .radioNear {
   transition: none;
   outline: 2px solid var(--cyan);
   outline-offset: -3px;
+}
+.vaultTabs button kbd {
+  font: 10px var(--mono);
+  color: #a7bfd4;
+  padding: 2px 4px;
+  border: 1px solid #68c4ff30;
+  background: #05172980;
+}
+.vaultTabs button[aria-pressed='true'] kbd {
+  color: #80eeff;
+}
+@media (max-width: 1190px) and (min-aspect-ratio: 81/100), (max-width: 760px) {
+  .vaultTabs button kbd {
+    display: none;
+  }
+}
+.gearSource kbd {
+  font: 11px var(--mono);
+  color: #89bbd4;
+}
+.skillPopover code {
+  display: block;
+  font: 12px var(--mono);
+  color: var(--tint);
+  margin: 6px 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.skillPopover .popoverTitle span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  max-width: 60%;
+}
+.catalogState,
+.clearInventory {
+  color: #bcd8ec;
+  font-size: 13px;
+  line-height: 1.55;
+  border: 1px solid #6ccaf13d;
+  padding: 10px 13px;
+  border-radius: 10px;
+  background: #102d45;
+  margin: 5px 0 12px;
+}
+.catalogState > div,
+.clearInventory {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.catalogState {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.catalogState > div {
+  max-width: 100%;
+  margin-left: auto;
+}
+.catalogState button {
+  color: #87eeff;
+  font-size: 12px;
+  padding: 4px 8px;
+  max-width: 100%;
+  border-radius: 6px;
+  border: 1px solid #70dbff55;
+}
+.catalogState .catalogChoice {
+  color: #abffe1;
+  min-width: 0;
+}
+.catalogState .catalogChoice .crop {
+  min-width: 0;
+}
+@media (max-width: 580px) {
+  .gearSource kbd {
+    display: none;
+  }
+  .equipInfo {
+    gap: 5px;
+    font-size: 11px;
+  }
+  .equipInfo select {
+    max-width: 42%;
+  }
+}
+@media (max-width: 800px), (max-height: 540px) {
+  .skillPopover p {
+    -webkit-line-clamp: 3;
+  }
+  .skillPopover {
+    padding: 10px 13px;
+  }
 }

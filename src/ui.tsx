@@ -173,6 +173,7 @@ export function SearchBox({
         autoFocus
         value={value}
         onChange={(e) => change(e.target.value)}
+        aria-label={hint}
         placeholder={hint}
       />
       {value && (
@@ -245,7 +246,6 @@ export function Modal({
         let active: HTMLButtonElement | undefined
         input.setAttribute('role', 'combobox')
         input.setAttribute('aria-expanded', 'true')
-        input.setAttribute('aria-label', input.placeholder)
         const uid = 'list-' + crypto.randomUUID()
         list.id = uid
         input.setAttribute('aria-controls', uid)
@@ -261,8 +261,18 @@ export function Modal({
           input!.setAttribute('aria-activedescendant', active.id)
           if (scroll) active.scrollIntoView({ block: 'nearest' })
         }
+        // A tab stop, a mouse click and a restored folder all select the same row as Enter.
+        const focused = (event: FocusEvent) => {
+          const row = (event.target as HTMLElement)?.closest<HTMLButtonElement>(selector)
+          if (row && list.contains(row)) highlight([...list.querySelectorAll(selector)].indexOf(row), false)
+        }
+        list.addEventListener('focusin', focused)
         const update = () => {
-          if (!active || active.disabled || !list.contains(active)) highlight(0, false)
+          if (!active || active.disabled || !list.contains(active)) {
+            const restored = list.querySelector('[data-restore]')
+            const index = restored ? [...list.querySelectorAll(selector)].indexOf(restored) : 0
+            highlight(Math.max(0, index), false)
+          }
         }
         const observer = new MutationObserver(update)
         observer.observe(list, {
@@ -271,9 +281,12 @@ export function Modal({
           attributes: true,
           attributeFilter: ['disabled'],
         })
-        const reset = () => {
+        // Wait for React's delegated input handler before selecting the first result.
+        // An earlier onHighlight update can render the old controlled value over the keystroke.
+        const reset = (event: Event) => {
+          if (event.target !== input) return
           list.scrollTop = 0
-          queueMicrotask(() => highlight(0, false))
+          highlight(0, false)
         }
         const shortcut = (e: KeyboardEvent) => {
           if (e.isComposing || e.keyCode === 229) return
@@ -306,12 +319,13 @@ export function Modal({
           e.preventDefault()
           e.stopPropagation()
         }
-        input.addEventListener('input', reset)
+        window.addEventListener('input', reset)
         d.addEventListener('keydown', shortcut)
         update()
         return () => {
           observer.disconnect()
-          input.removeEventListener('input', reset)
+          list.removeEventListener('focusin', focused)
+          window.removeEventListener('input', reset)
           d.removeEventListener('keydown', shortcut)
           d.close()
         }
@@ -334,7 +348,7 @@ export function Modal({
       }}
     >
       <div className="inner">
-        {variant !== 'chat' && variant !== 'vault' && (
+        {variant !== 'chat' && variant !== 'vault' && variant !== 'facility' && (
           <div className="bar">
             <span className="accent" />
             <h2>{title}</h2>

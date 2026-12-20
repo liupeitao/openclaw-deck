@@ -169,3 +169,51 @@ test('skill manual with agent-scoped references, hover excerpt, refresh and veri
   await assert.rejects(b.handle('skillfile', { agent, ref }), /刷新/)
   assert.equal(requests.length, 3)
 })
+
+test('tool inventory keeps per-session MCP groups, permissions and safe discovery notices', async () => {
+  const { b } = fixture()
+  await b.overview()
+  const { sessions } = await b.handle('agentpage', { agent: 'nova' })
+  const id = sessions[0].id
+  const q = { id, agent: 'nova' }
+  b.client.request = async (m) => {
+    assert.equal(m, 'tools.effective')
+    return {
+      agentId: 'nova',
+      groups: [
+        { id: 'core', tools: Array.from({ length: 1501 }, (_, i) => ({ id: 'local-' + i })) },
+        { id: 'mcp', label: 'builtin', tools: [{ id: 'one', deniedBySession: true }] },
+        { id: 'mcp', tools: [{ id: 'two', mcpServer: 'station', mcpToolName: 'read' }] },
+        {
+          id: 'plugin',
+          tools: [
+            { id: 'three', source: 'mcp' },
+            { id: 'four', mcpServer: 'data' },
+          ],
+        },
+        { source: 'mcp', tools: [{ id: 'five' }] },
+      ],
+      toolAccess: { tools: [{ id: 'three', status: 'unavailable' }] },
+      notices: [
+        { id: 'mcp-not-yet-listed' },
+        { id: 'mcp-not-yet-connected' },
+        { id: 'mcp-stale-catalog' },
+        { id: 'mcp-server-diagnostic:private-data', message: 'private-data' },
+        { id: 'unrecognized', message: 'private-data' },
+      ],
+    }
+  }
+  const result = await b.handle('arsenal', q)
+  const all = result.tools.filter((t) => t.source === 'mcp')
+  assert.equal(all.length, 5)
+  assert.equal(all[1].provider, 'station')
+  assert.equal(all[1].name, 'read')
+  assert.deepEqual(
+    all.map((t) => t.enabled),
+    [false, true, false, true, true],
+  )
+  assert.deepEqual(result.signals, ['listing', 'offline', 'stale', 'partial'])
+  assert.ok(!JSON.stringify(result).includes('private-data'))
+  assert.deepEqual(await b.handle('arsenal', { ...q, countOnly: true }), { count: 5 })
+  await assert.rejects(b.handle('arsenal', { id, agent: 'atlas', countOnly: true }), /请选择/)
+})

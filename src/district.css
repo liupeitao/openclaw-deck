@@ -91,41 +91,51 @@ dialog.facility::backdrop {
   background: linear-gradient(136deg, #122844fa, #081729f8 66%);
   backdrop-filter: blur(30px);
 }
-.facility .bar {
-  height: 56px;
-  flex-shrink: 0;
-}
-.facility .bar h2 {
-  font-size: 18px;
+.facilityHead {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  flex: none;
+  padding: 0 12px;
+  border-bottom: 1px solid #90ceff25;
+  background: linear-gradient(90deg, #4679ac18, transparent);
 }
 .facility nav.portals {
-  display: flex;
-  gap: 7px;
-  padding: 10px 19px;
   position: static;
-  width: auto;
-  height: auto;
   transform: none;
+  width: auto;
+  height: 100%;
+  flex: 1;
   background: none;
-  z-index: 0;
-  flex-shrink: 0;
+  border: 0;
+  justify-content: flex-start;
+  gap: 4px;
 }
 .facility nav.portals button {
-  height: 36px;
-  border-radius: 9px;
-  background: #5890c412;
-  padding: 7px 10px;
-  flex: 1;
+  height: 100%;
+  padding: 0 13px;
+  flex: none;
+  flex-direction: row;
+  gap: 7px;
+  color: #a0b7d1;
+  font-weight: 600;
   font-size: 14px;
-  border: 1px solid #7ca5cb17;
-  min-width: 0;
+}
+.facility nav.portals svg {
+  width: 16px;
+  height: 16px;
 }
 .facility nav.portals button.here {
-  background: #34587a65;
-  border: 1px solid #8bd1ff4f;
+  background: linear-gradient(0deg, color-mix(in srgb, currentColor 10%, transparent), transparent 90%);
 }
-.facility nav.portals button:after {
-  display: none;
+.facility nav.portals .here:after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  height: 2px;
+  inset-inline: 5px;
+  background: currentColor;
+  box-shadow: 0 -1px 9px color-mix(in srgb, currentColor 44%, transparent);
 }
 .crumbs,
 .libraryFoot,
@@ -138,39 +148,123 @@ dialog.facility::backdrop {
   gap: 9px;
 }
 .crumbs {
-  padding: 9px 21px 0;
-  color: #d9ecff;
-  flex-shrink: 0;
-}
-.crumbs strong {
-  font-size: 16px;
+  height: 40px;
+  gap: 2px;
+  padding: 2px 13px 0;
+  flex: none;
 }
 .crumbs button {
-  padding: 5px;
-  border-radius: 7px;
-  color: #a6ceec;
+  color: #abcae6;
+  height: 30px;
+  border-radius: 6px;
+  padding: 0 7px;
+  font-size: 13px;
 }
-.crumbs > svg {
+.libraryRoot,
+.dirTrail,
+.dirTrail span {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+  color: #6387ad;
+}
+.libraryRoot {
+  gap: 8px;
+  padding-left: 6px;
+  color: #cfebff;
+  font-size: 14px;
+}
+.crumbs .folderUp {
+  color: var(--cyan);
+  gap: 3px;
+  padding: 0 6px;
+}
+.crumbs .folderUp:after {
+  content: '';
+  margin-left: 6px;
+  height: 13px;
+  width: 1px;
+  background: #96caff36;
+}
+.dirTrail {
+  min-width: 0;
+  flex: 1;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.dirTrail span {
+  flex: none;
+}
+.dirTrail button {
+  padding: 0 4px;
+  max-width: min(25vw, 170px);
+  display: block;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.dirTrail .currentDir {
+  color: #eef8ff;
+  font-size: 14px;
+}
+.dirTrail .level {
+  font: 500 12px var(--mono);
   color: var(--cyan);
 }
+.crumbs .dirPath {
+  flex: 1;
+  min-width: 0;
+  font: 12px var(--mono);
+  height: 28px;
+  padding: 0 6px;
+  color: #caf1ff;
+  background: #051526;
+  border: 1px solid #6ccae288;
+  border-radius: 5px;
+}
 .facility .tools {
-  padding: 13px 20px;
+  flex: none;
+  margin: 0 16px 8px;
+  padding: 0;
+  gap: 0;
+  border: 1px solid #6795bc57;
+  background: #061627aa;
+  border-radius: 8px;
+}
+.facility .tools:focus-within {
+  border-color: #61ccebb3;
+  box-shadow: 0 0 0 2px #1fa4cf12;
+}
+.facility .tools .search {
+  background: none;
+  border: none;
+  box-shadow: none;
+  height: 34px;
+  padding: 0 10px;
+  gap: 8px;
+  font-size: 13px;
+}
+.facility .tools .search input {
+  min-width: 0;
 }
 .facility .deep {
   font-size: 13px;
+  height: 25px;
+  margin-right: 3px;
+  padding: 0 11px;
+  background: none;
+  color: var(--cyan);
+  border: none;
+  border-radius: 0 5px 5px 0;
+  border-left: 1px solid #749fc24a;
 }
-.dirPath {
-  color: #9ab7d3;
-  font: 12px/1.6 var(--mono);
-  max-height: 52px;
-  overflow: auto;
-  overflow-wrap: anywhere;
-  padding: 4px 23px 0;
-  user-select: text;
-  flex-shrink: 0;
+.facility .deep span {
+  font: 11px var(--mono);
+  color: #aac9df;
 }
-.floorNumber,
-.level {
+.facility .deep:enabled:hover {
+  background: #4486a933;
+}
+.floorNumber {
   font: 13px var(--mono);
   color: var(--cyan);
   border-radius: 7px;
@@ -339,37 +433,11 @@ dialog.facility::backdrop {
     height: 67dvh;
     width: 96vw;
   }
-  .facility .bar {
-    height: 43px;
-  }
-  .facility .bar h2 {
-    font-size: 16px;
-  }
-  .facility nav.portals,
-  .facility .tools {
-    padding: 7px 13px;
-  }
-  .facility nav.portals button {
-    font-size: 13px;
-  }
-  .facility .crumbs {
-    padding: 2px 15px;
-  }
-  .facility .deep {
-    padding: 9px;
-  }
   .libraryFoot {
     padding: 8px 14px;
   }
   .libraryList button.row {
     min-height: 51px;
-  }
-  .facility nav.portals button {
-    flex-direction: row;
-  }
-  .dirPath {
-    max-height: 29px;
-    white-space: nowrap;
   }
   .facility .list .row {
     padding: 5px 10px;
@@ -383,4 +451,54 @@ button.device {
 button.device[aria-pressed='true'] {
   border-color: #82f8c5;
   background: #0d443e66;
+}
+@media (max-width: 600px) {
+  .facilityHead {
+    padding: 0 6px;
+    height: 40px;
+  }
+  .facility nav.portals {
+    gap: 0;
+  }
+  .facility nav.portals button {
+    flex: 1;
+    padding: 0 4px;
+    gap: 4px;
+    font-size: 13px;
+  }
+  .facility .crumbs {
+    padding: 0 8px;
+    height: 37px;
+  }
+  .crumbs > button {
+    padding: 0 6px;
+  }
+  .crumbs .folderUp span {
+    display: none;
+  }
+  .dirTrail,
+  .dirTrail span {
+    gap: 0;
+  }
+  .dirTrail button {
+    padding: 0 2px;
+  }
+  .crumbs .folderUp:after {
+    margin-left: 2px;
+  }
+  .facility .tools {
+    margin: 0 11px 6px;
+  }
+  .facility .tools .search {
+    height: 32px;
+  }
+  .facility .deep {
+    padding: 0 8px;
+  }
+}
+@media (max-width: 350px) {
+  .facility nav.portals svg,
+  .facility .deep span {
+    display: none;
+  }
 }

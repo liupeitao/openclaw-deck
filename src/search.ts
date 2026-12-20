@@ -12,7 +12,10 @@ export function useSearchRouting(ref: RefObject<HTMLDialogElement | null>) {
       if (owner ? owner !== dialog : [...document.querySelectorAll('dialog[open]')].at(-1) !== dialog) return
       const box = dialog.querySelector<HTMLInputElement>('input[data-search]:enabled:not([readonly])')
       if (!box || box.closest('dialog') !== dialog) return
-      if (target !== box && target?.closest('input,textarea,select,[contenteditable],[role="textbox"]'))
+      if (
+        target !== box &&
+        target?.closest('input:not([readonly]),textarea,[contenteditable],[role="textbox"]')
+      )
         return
       const cmd = event.ctrlKey || event.metaKey
       const key = event.key
@@ -24,7 +27,7 @@ export function useSearchRouting(ref: RefObject<HTMLDialogElement | null>) {
         box.select()
         return
       }
-      if (target === box) return
+      if (target === box || target?.closest('select,input[readonly]')) return
       const paste =
         (cmd && !event.altKey && key.toLowerCase() === 'v') || (event.shiftKey && key === 'Insert')
       const composing = event.keyCode === 229 || event.isComposing || key === 'Process' || key === 'Dead'

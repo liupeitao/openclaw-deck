@@ -100,7 +100,11 @@ export class Board {
         if (this.sessions.has(id)) {
           if (['final', 'error', 'aborted'].includes(p.state)) {
             this.runs.delete(p.runId)
-            if (this.sessions.get(id).run === p.runId) this.sessions.get(id).run = undefined
+            const session = this.sessions.get(id)
+            if (p.runId && session.run === p.runId) {
+              session.run = undefined
+              session.finished = p.state === 'final'
+            }
           }
           this.emit('chat', {
             id,
@@ -456,6 +460,7 @@ export class Board {
         result.ref = order.ref
         if (result.run !== b.requestId) this.runs.delete(b.requestId)
         if (['accepted', 'active'].includes(order.state)) {
+          s.finished = false
           s.run = result.run
           this.runs.set(result.run, b.id)
         }
@@ -472,7 +477,8 @@ export class Board {
         check(
           !Array.from(this.sending.values()).includes(b.id) &&
             !s.run &&
-            s.row.status !== 'running' &&
+            // The matching final can arrive before the list refresh. Still verify idle below.
+            (s.row.status !== 'running' || s.finished) &&
             !this.compacting.has(b.id),
           '会话忙碌，请等待当前任务结束',
         )
