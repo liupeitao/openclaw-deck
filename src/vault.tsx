@@ -119,6 +119,7 @@ type Props = {
   open: (a: Agent, page: Page) => void
   select: (a: Agent) => void
   start: (agent: Agent) => void
+  outbox: () => void
   resume: (s: Session) => void
   inspect: (job: Job) => void
   greet: () => void
@@ -429,6 +430,10 @@ export function Vault(p: Props) {
       item?.scrollIntoView({ block: 'nearest' })
     }
   }, [list.data, lookup])
+  function openOrders() {
+    if (lookup) recent.set(id, { query, filter, offset, top: listPane.current?.scrollTop || 0, id: '' })
+    p.outbox()
+  }
   function resume(row: Session) {
     if (lookup) recent.set(id, { query, filter, offset, top: listPane.current?.scrollTop || 0, id: row.id })
     p.resume(row)
@@ -506,6 +511,11 @@ export function Vault(p: Props) {
         return
       }
       if ((e.target as HTMLElement)?.closest('select,input,textarea')) return
+      if (e.code === 'KeyL' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+        e.preventDefault()
+        openOrders()
+        return
+      }
       if (e.key === '[' || e.key === ']') shift(e.key === '[' ? -1 : 1)
       if (!e.altKey && !e.ctrlKey && /^[1-6]$/.test(e.key)) switchTab(pages[Number(e.key) - 1][0])
     }
@@ -769,6 +779,14 @@ export function Vault(p: Props) {
                 {agent.name} 的{pages.find((t) => t[0] === tab)?.[1]}
               </b>
             </div>
+            <button
+              className="agentOrders"
+              title={'查看与 ' + agent.name + ' 相关的已发指令 · L'}
+              onClick={openOrders}
+            >
+              <Send size={14} />
+              已发指令
+            </button>
             <button title="刷新档案" onClick={() => refresh(rev + 1)}>
               <RefreshCw size={17} />
             </button>

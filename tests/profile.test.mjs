@@ -96,6 +96,12 @@ test('relay rechecks permissions, never spoofs the receiving agent and requires 
   assert.equal(sent[0][1].sessionKey, sessions[5].key)
   assert.equal(sent[0][1].deliver, false)
   assert.equal(JSON.stringify(log).includes(send.text), false)
+  const [receipt] = b.orders.list(b)
+  assert.deepEqual(
+    [receipt.kind, receipt.agent, receipt.to, receipt.text],
+    ['relay', 'nova', 'orbit', send.text],
+  )
+  assert.equal((await b.handle('order', { ref: receipt.ref })).turn.text, sent[0][1].message)
 })
 test('task paths and bare sibling image links work when session storage cannot resolve them', async () => {
   const home = await mkdtemp(join(tmpdir(), 'deck-session-test-'))

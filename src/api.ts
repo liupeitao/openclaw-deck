@@ -52,6 +52,7 @@ export type Job = {
   duration: number
 }
 export type Summary = {
+  orders?: import('./orders').Order[]
   online: boolean
   write: boolean
   schedule: boolean

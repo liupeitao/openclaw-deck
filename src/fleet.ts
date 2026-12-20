@@ -291,7 +291,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
       const slot = members.indexOf(agent.id)
       const assigned = slot >= 0
       const loc = locationOf(i)
-      goal.set(loc.x, loc.y - 2, loc.z)
+      goal.set(loc.x, loc.y - 0.85, loc.z)
       if (!main && !assigned && goal.distanceTo(eye.position) > 59) return
       if (main) goal.copy(point)
       if (assigned) {
@@ -703,9 +703,10 @@ export function fleet(scene: T.Scene, glow: Flare) {
     f.position.sub(offset.set(0, 2.2 * scale, 0).applyQuaternion(f.quaternion))
     c.ship.actor.rotation.set(0.16, -0.16 + 0.13 * Math.cos(t), 0.037 * Math.sin(t))
   }
-  function head(id: string, eye: T.Camera) {
+  function head(id: string, eye: T.Camera, hideName = false) {
     const c = craft.get(id)
     if (!c || !c.frame.visible) return
+    if (hideName) c.label.visible = false
     c.frame.updateWorldMatrix(true, false)
     return offset.set(0, 3.97, 0).applyMatrix4(c.frame.matrixWorld).project(eye)
   }

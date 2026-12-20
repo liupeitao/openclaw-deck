@@ -1,4 +1,5 @@
 import { profile, prepareRelay } from './profile.mjs'
+import { Orders } from './orders.mjs'
 import { Library } from './library.mjs'
 import { messagesOf, eventTool, levelInfo, modelList } from './conversation.mjs'
 import { resolvePreview } from './resolve.mjs'
@@ -33,12 +34,14 @@ export class Board {
     cronWrite,
     emit = () => {},
     audit = () => {},
+    receipts = [],
     readonly = false,
   } = {}) {
     this.cronWrite = cronWrite
     this.library = library
     this.emit = emit
     this.audit = audit
+    this.orders = new Orders(receipts)
     this.readonly = readonly
     this.sessions = new Map()
     this.jobs = new Map()
@@ -88,6 +91,7 @@ export class Board {
         const update = clean(msgText(p.message), 65000)
         if (p.state === 'delta' && !update) return
         const id = idOf(p.sessionKey)
+        this.orders.event(id, p.runId, p.state, update, clean(p.errorMessage))
         if (this.sessions.has(id)) {
           if (['final', 'error', 'aborted'].includes(p.state)) {
             this.runs.delete(p.runId)
@@ -285,6 +289,7 @@ export class Board {
           }
         })
       }
+      data.orders = this.orders.list(this)
       return data
     })
   }
@@ -320,6 +325,8 @@ export class Board {
     }
     check(this.online, '网关离线')
     const rpc = (...args) => this.client.request(...args)
+    if (action === 'orderMatches') return this.orders.search(b.query)
+    if (action === 'order') return this.orders.detail(this, b.ref)
     if (['agentpage', 'guide', 'dossier', 'arsenal', 'skills', 'skillfile'].includes(action))
       return profile(this, action, b)
     if (action === 'page') {
@@ -375,6 +382,7 @@ export class Board {
     return result
   }
   async mutate(action, b, s, job, rpc) {
+    let order
     const meta = {
       action,
       target: clean(action === 'relay' ? b.agent + ' → ' + b.target : b.id || b.agent, 70),
@@ -396,6 +404,7 @@ export class Board {
         })
         result.id = id
       } else if (action === 'send' || action === 'relay') {
+        const original = b
         if (action === 'relay') b = { ...b, model: '', thinking: '', text: await prepareRelay(this, b, s) }
         check(s && !s.row.readOnly, '该会话不可写')
         check(
@@ -415,6 +424,7 @@ export class Board {
           this.emit('change', {})
         }
         await this.watch(s)
+        order = this.orders.begin(action, original, s)
         this.runs.set(b.requestId, b.id)
         if (this.runs.size > 200) this.runs.delete(this.runs.keys().next().value)
         const r = await rpc('chat.send', {
@@ -426,8 +436,13 @@ export class Board {
           idempotencyKey: b.requestId,
         })
         result.run = r.runId || b.requestId
-        s.run = result.run
-        this.runs.set(result.run, b.id)
+        Object.assign(meta, this.orders.accepted(order, result.run, b.text))
+        result.ref = order.ref
+        if (result.run !== b.requestId) this.runs.delete(b.requestId)
+        if (['accepted', 'active'].includes(order.state)) {
+          s.run = result.run
+          this.runs.set(result.run, b.id)
+        }
       } else if (action === 'abort') {
         check(s && b.confirm === true, '需要确认停止')
         check(!s.run || !b.run || b.run === s.run, '运行已变更，请刷新会话后再操作')
@@ -461,6 +476,11 @@ export class Board {
       this.emit('change', {})
       return result
     } catch (error) {
+      if (order && order.state === 'sending') {
+        order.state = 'unknown'
+        order.error = safeError(error)
+        this.emit('change', {})
+      }
       this.audit({ ...meta, result: 'failed' })
       throw error
     }

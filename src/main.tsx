@@ -34,6 +34,8 @@ import {
   Settings2,
   Shrink,
   SquareTerminal,
+  SendHorizontal,
+  X,
   Users,
   Volume2,
   VolumeX,
@@ -67,8 +69,12 @@ import './style.css'
 import './speech.css'
 import './district.css'
 import './reader.css'
+import { Orders, who, labels, stateOf, type Turn } from './orders'
+import { useField, FieldBubble } from './field'
+import './orders.css'
 
 type Panel =
+  | 'orders'
   | 'vault'
   | 'atlas'
   | 'crew'
@@ -87,6 +93,7 @@ type Panel =
   | null
 type Confirm = { title: string; detail: string; fn: () => Promise<void> }
 const commands = [
+  { id: 'orders', name: '已发指令 · 查看原文和回复', icon: SendHorizontal, key: 'l' },
   { id: 'atlas', name: '星港地图 · 自动导航', icon: MapIcon, key: 'm' },
   { id: 'crew', name: '协作小队 · 编队跟随', icon: Waypoints, key: 'g' },
   { id: 'agents', name: '切换智能体', icon: Users, key: '2' },
@@ -99,6 +106,9 @@ const commands = [
 ] as const
 const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
 const shortcutRows = [
+  ['L', '已发指令 · 搜索原文，↑ ↓ 选择，Enter 定位到会话'],
+  ['X / T', '现场搭话 / 展开头顶对话'],
+  ['Ctrl Enter', '从甲板直接发送并打开完整对话'],
   ['I / J', '当前角色档案 / 独立会话库'],
   ['I → 4', '技能格 · 方向键浏览，Enter 阅读手册，Esc 返回'],
   ['Y', '委托当前智能体向遇到的角色转达'],
@@ -174,7 +184,14 @@ function App() {
     [flat, fallback] = useState(false)
   const [frozen, freeze] = useState<EventItem[]>(),
     [pins, setPins] = useState<Session[]>([]),
-    [text, setText] = useState('')
+    [barDrafts, editBar] = useState<Record<string, string>>({}),
+    [orderFilter, filterOrders] = useState('all'),
+    [orderAgent, filterRecipient] = useState(''),
+    [chosenOrder, chooseOrder] = useState(''),
+    [orderQuery, searchOrders] = useState('')
+  const ordersFromVault = useRef(false),
+    backToOrders = useRef(false),
+    floatingRef = useRef<HTMLDivElement>(null)
   const [confirm, ask] = useState<Confirm>(),
     [confirming, lock] = useState(false),
     [entries, setEntries] = useState<Entry[]>()
@@ -198,7 +215,14 @@ function App() {
   const selected =
     agents.find((a) => a.id === picked) || agents.find((a) => a.id === data.defaultId) || agents[0]
   const subject = agents.find((a) => a.id === book?.id) || selected
-  const sessions = [...data.sessions, ...more.filter((s) => !data.sessions.some((d) => d.id === s.id))]
+  const orders = data.orders || []
+  const sessions = [...data.sessions, ...more.filter((s) => !data.sessions.some((d) => d.id === s.id))].map(
+    (s) => {
+      if (s.title && s.title !== '新建会话' && !s.title.startsWith('对话 · ')) return s
+      const order = orders.find((o) => o.id === s.id && o.text)
+      return order?.text ? { ...s, title: order.text.slice(0, 100) } : s
+    },
+  )
   const ordered = selected ? [selected, ...agents.filter((a) => a !== selected)] : []
   const busy = new Set(sessions.filter((s) => s.status === 'running').map((s) => s.agent))
   for (const s of sessions) {
@@ -234,6 +258,7 @@ function App() {
     carry({ ...companion, last: trail.text })
   }, [trail, companion])
   function travel(s: Session, last: string) {
+    field.clear()
     pick(s.agent)
     carry({ session: s, last })
     restore(false)
@@ -249,6 +274,7 @@ function App() {
           )?.id
         : undefined,
     companion: () => bubble.current,
+    field: () => floatingRef.current,
     site: panel === 'facility' ? site : undefined,
     arrive,
     fromSite,
@@ -349,6 +375,32 @@ function App() {
       return { ...old, [evt.id]: { ...evt, tools: tools.slice(-40), received: Date.now() } }
     })
   }
+  const latest = orders[0]
+  const field = useField(live, orders, watch, refresh)
+  const recipient = field.route?.agent || selected
+  const draftId = recipient?.id || ''
+  const text = barDrafts[draftId] || ''
+  function setText(value: string) {
+    if (draftId) editBar((old) => ({ ...old, [draftId]: value }))
+  }
+  const neighbor =
+    flight && !flight.trial ? agents.find((a) => a.id === flight.near && a.id !== selected?.id) : undefined
+  const bubbleAgent = field.route?.agent || neighbor
+  function sayTo(agent = bubbleAgent || selected) {
+    if (!agent || !online || !data.write || field.posting) return
+    field.target(agent)
+    hide(false)
+    requestAnimationFrame(() => quick.current?.focus())
+  }
+  function showOrders(ref = '', actor = '') {
+    ordersFromVault.current = panel === 'vault'
+    chooseOrder(ref)
+    searchOrders('')
+    filterOrders('all')
+    filterRecipient(actor)
+    open('orders')
+    refresh()
+  }
   useEffect(() => {
     const stream = new AbortController()
     const queue = () => {
@@ -406,7 +458,10 @@ function App() {
     open('vault')
   }
   function open(p: Panel) {
-    if (p === 'chat' && panel !== 'chat') backToVault.current = panel === 'vault'
+    if (p === 'chat' && panel !== 'chat') {
+      backToVault.current = panel === 'vault'
+      backToOrders.current = panel === 'orders'
+    }
     if (p !== 'chat' && p !== 'facility') restore(false)
     if (p === 'feed') freeze(undefined)
     if (prefs.audio) sound(p ? 460 : 260)
@@ -439,6 +494,7 @@ function App() {
     world.current.station(i)
   }
   function home() {
+    field.clear()
     tell('')
     setSpot(-1)
     world.current?.home()
@@ -464,26 +520,41 @@ function App() {
     }
     start()
   }
-  function send() {
-    if (!text.trim()) {
-      start()
-      return
-    }
-    if (!online || !data.write || !selected) {
+  function expandField() {
+    if (field.posting) return
+    if (field.session) resume(field.session)
+    else start(recipient)
+  }
+  function send(full = false) {
+    if (field.posting) return
+    const message = text.trim()
+    if (!message) return expandField()
+    if (!online || !data.write || !recipient) {
       notify('当前无法发送')
       return
     }
-    bases.delete(selected.id)
-    drafts.set(selected.id, text.trim())
+    if (!flat && !flight?.trial && (field.route || (!full && message.length <= 100))) {
+      if (field.busy) return
+      void field.send(recipient, message, (s) => {
+        setText('')
+        if (full || message.length > 100) resume(s)
+      })
+      quick.current?.blur()
+      return
+    }
+    const key = 'deck:' + recipient.id
+    drafts.set(key, message)
     setText('')
-    start(selected, true)
+    setThread({ agent: recipient, submit: true, draft: key })
+    open('chat')
   }
-  function resume(s: Session) {
+  function resume(s: Session, turn?: Turn) {
     const a = agents.find((a) => a.id === s.agent) || { name: s.agent, id: s.agent, model: s.model }
-    setThread({ agent: a, session: s })
+    setThread({ agent: a, session: s, turn })
     open('chat')
   }
   function pick(id: string) {
+    if (field.route?.agent.id !== id || selected?.id !== id) field.clear()
     if (selected && selected.id !== id) {
       deploy((prev) => prev.map((other) => (other === id ? selected.id : other)))
     }
@@ -492,8 +563,13 @@ function App() {
   function interact(id: string) {
     const a = agents.find((a) => a.id === id)
     if (!a) return
-    // A direct encounter opens a conversation without changing the pilot.
-    world.current?.jump()
+    if (field.posting) return
+    if (field.route?.agent.id === id) return expandField()
+    if (neighbor?.id === id) {
+      const last = field.previous(id)
+      field.target(a)
+      if (last?.session) return resume(last.session)
+    }
     start(a)
   }
   function arrive(hub: number) {
@@ -533,6 +609,10 @@ function App() {
     start(selected)
   }
   function leaveChat() {
+    if (backToOrders.current) {
+      open('orders')
+      return
+    }
     if (backToVault.current && book) {
       open('vault')
       return
@@ -549,6 +629,7 @@ function App() {
       return
     }
     if (panel) close()
+    if (index != null || station === -2) field.clear()
     if (index != null && agents[index] && squad.includes(agents[index].id))
       deploy(squad.filter((a) => a !== agents[index].id))
     if (station === -2) hide(false)
@@ -573,7 +654,12 @@ function App() {
           const results = await Promise.allSettled(
             ids.map(async (agent) => {
               const { id } = await api('create', { agent, requestId: crypto.randomUUID() })
-              const { run } = await api('send', { id, text: task, requestId: crypto.randomUUID() })
+              const { run } = await api('send', {
+                id,
+                text: task,
+                kind: 'crew',
+                requestId: crypto.randomUUID(),
+              })
               watch({ id, state: 'sending', run, text: '' })
               return {
                 id,
@@ -588,6 +674,7 @@ function App() {
           const ok = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
           const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [ids[i]] : []))
           if (ok.length) setPins(ok)
+          field.clear()
           formation(ids)
           refresh()
           if (failed.length) throw Error('部分派发未确认 · ' + failed.join('、') + '，请核对会话。')
@@ -631,7 +718,11 @@ function App() {
     lock(true)
     try {
       await confirm.fn()
-      notify('网关已接受操作')
+      notify(
+        confirm.title === '派发协作任务'
+          ? '已提交小队任务 · 按 L 查看每位成员的指令和回复'
+          : '网关已接受操作',
+      )
       ask(undefined)
     } catch (e) {
       notify((e as Error).message)
@@ -676,6 +767,7 @@ function App() {
       if (e.key === 'Escape') {
         if (document.activeElement === quick.current) quick.current?.blur()
         else if (hidden) hide(false)
+        else if (field.route) field.clear()
         else home()
         return
       }
@@ -697,6 +789,16 @@ function App() {
             ],
           )
       }
+      if (e.code === 'KeyX' && !flat && !flight?.trial) {
+        e.preventDefault()
+        sayTo()
+        return
+      }
+      if (e.code === 'KeyT' && field.route) {
+        e.preventDefault()
+        expandField()
+        return
+      }
       if (e.code === 'KeyT' && floating && followed) {
         e.preventDefault()
         resume(followed.session)
@@ -712,7 +814,7 @@ function App() {
         dossier(
           selected,
           e.code === 'KeyI' ? 'bio' : e.code === 'KeyJ' ? 'sessions' : 'relay',
-          e.code === 'KeyY' ? flight?.near : undefined,
+          e.code === 'KeyY' ? bubbleAgent?.id || flight?.near : undefined,
         )
         return
       }
@@ -725,18 +827,20 @@ function App() {
         launch(-1)
       }
       if (e.code === 'KeyH') hide(!hidden)
-      if (e.key === '1') home()
+      if (e.key === '1' || e.code === 'KeyR' || e.key === 'Home') home()
       const cmd = commands.find((c) => c.key === e.key.toLowerCase() && c.key)
       if (cmd) {
         e.preventDefault()
-        open(cmd.id)
+        if (cmd.id === 'orders') showOrders()
+        else open(cmd.id)
       }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
   const fits = (s: Session) =>
-    matches(query, s.title, s.agent, s.model) &&
+    (matches(query, prefs.privateMode ? '' : s.title, s.agent, s.model) ||
+      (!prefs.privateMode && orders.some((r) => r.id === s.id && matches(query, r.text, r.to)))) &&
     [true, s.status === 'running', failed(s.status), s.unread][filter]
   const info = online
     ? data.errors?.length
@@ -805,7 +909,7 @@ function App() {
       <canvas ref={cv} aria-label="三维甲板，拖动旋转，WASD 移动，R 复位" />
       {flat && <img className="backup" alt="" src="/deck.webp" />}
       <div className="shade" />
-      {floating && followed && (
+      {floating && followed && !bubbleAgent && (
         <div className="companion" ref={bubble}>
           <button className="bubbleCopy" onClick={() => resume(followed.session)} title="展开随行会话 · T">
             <span>
@@ -848,6 +952,10 @@ function App() {
           <button onClick={() => open('jobs')}>
             <CalendarClock />
             定时任务
+          </button>
+          <button className="outNav" title="已发指令 · L" onClick={() => showOrders()}>
+            <SendHorizontal />
+            已发指令<kbd>L</kbd>
           </button>
         </nav>
         <div className="utilities">
@@ -1038,14 +1146,55 @@ function App() {
           </button>
         </div>
       )}
-      {flight?.near && !hidden && !flight.trial && selected && flight.near !== selected.id && (
-        <button className="radioNear" onClick={() => dossier(selected, 'relay', flight.near)}>
-          <kbd>Y</kbd>请 {selected.name} 转达 <ArrowRight size={14} />
-          {flight.near}
-        </button>
+      {!panel && !hidden && !flat && !flight?.trial && bubbleAgent && (
+        <div
+          ref={floatingRef}
+          data-agent={bubbleAgent.id}
+          className={
+            'fieldBalloon ' +
+            (neighbor?.id === bubbleAgent.id ? 'near ' : '') +
+            (field.route ? 'speaking' : 'idle')
+          }
+        >
+          <FieldBubble
+            agent={bubbleAgent}
+            field={field}
+            log={() => showOrders(field.route?.ref)}
+            privateMode={prefs.privateMode}
+            near={neighbor?.id === bubbleAgent.id}
+            readOnly={!online || !data.write}
+            expand={() => (field.route ? expandField() : interact(bubbleAgent.id))}
+            talk={() => sayTo(bubbleAgent)}
+            relay={
+              online && data.write && selected && selected.id !== bubbleAgent.id
+                ? () => dossier(selected, 'relay', bubbleAgent.id)
+                : undefined
+            }
+          />
+        </div>
+      )}
+      {panel === 'orders' && (
+        <Orders
+          filter={orderFilter}
+          scope={filterOrders}
+          agent={orderAgent}
+          pick={filterRecipient}
+          rows={orders}
+          live={live}
+          agents={agents}
+          privateMode={prefs.privateMode}
+          close={() => (ordersFromVault.current && book ? open('vault') : close())}
+          resume={resume}
+          choice={chosenOrder}
+          choose={chooseOrder}
+          query={orderQuery}
+          search={searchOrders}
+          refresh={refresh}
+        />
       )}
       {panel === 'vault' && book && subject && (
         <Vault
+          outbox={() => showOrders('', subject.id)}
           key={subject.id}
           pair={(target) => bookAt({ ...book, target })}
           agent={subject}
@@ -1094,7 +1243,7 @@ function App() {
           restore={fromSite}
         />
       )}
-      {flight && <Instruments where={flight} agents={agents} map={() => open('atlas')} interact={interact} />}
+      {flight && <Instruments where={flight} agents={agents} map={() => open('atlas')} />}
       {panel === 'atlas' && (
         <Atlas
           visit={visit}
@@ -1117,14 +1266,48 @@ function App() {
         />
       )}
       <div className="bottom">
+        {latest && !flight?.trial && !field.route && (
+          <button className="lastOrder" onClick={() => showOrders(latest.ref)} title="查看已发指令 · L">
+            <SendHorizontal size={14} />
+            <b className="crop">{who(latest, agents)}</b>
+            <span className="crop">
+              {prefs.privateMode ? '已发指令' : latest.text || latest.title || '查看已发指令'}
+            </span>
+            <small data-state={stateOf(latest, live[latest.id])}>
+              {labels[stateOf(latest, live[latest.id])]}
+            </small>
+            <kbd>L</kbd>
+          </button>
+        )}
         <div className="command">
-          <button className="terminal" title="新建会话" onClick={() => start()}>
+          <button className="terminal" title={field.route ? '展开对话' : '新建会话'} onClick={expandField}>
             <SquareTerminal />
           </button>
+          {recipient && (
+            <div
+              className={'recipient' + (field.route ? ' direct' : '')}
+              title={field.route ? '收起现场对话，返回当前角色' : '当前收件人'}
+            >
+              <span className="crop">
+                <small>{field.route ? (field.session ? '续聊' : '现场') : '发给'}</small>
+                {recipient.name}
+              </span>
+              {field.route && (
+                <button
+                  title="结束现场对话，下次新建会话"
+                  disabled={field.posting}
+                  onClick={() => field.clear(true)}
+                >
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+          )}
           <input
+            aria-label={'给 ' + (recipient?.name || '智能体') + ' 发送指令'}
             ref={quick}
             value={text}
-            readOnly={online && !data.write}
+            readOnly={field.posting || (online && !data.write)}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return
@@ -1134,15 +1317,19 @@ function App() {
               }
               if (e.key === 'Enter') {
                 e.preventDefault()
-                send()
+                send(e.ctrlKey || e.metaKey)
               }
             }}
             maxLength={32000}
             placeholder={
               online && !data.write
                 ? '只读模式 · 打开已有会话查看消息'
-                : selected
-                  ? '向 ' + selected.name + ' 发送指令…'
+                : recipient
+                  ? field.busy
+                    ? '等待回复，可先起草下一条…'
+                    : field.route
+                      ? '输入消息，Enter 发送…'
+                      : '输入指令，短讯在头顶显示…'
                   : '等待网关连接…'
             }
           />
@@ -1152,15 +1339,23 @@ function App() {
           </button>
           <button
             className="send"
-            title={text ? '发送到独立会话' : '打开新会话'}
-            disabled={!online || !selected || !data.write}
-            onClick={send}
+            title={
+              text
+                ? field.route
+                  ? '发送现场消息 · Ctrl+Enter 展开完整对话'
+                  : '发送 · Ctrl+Enter 展开完整对话'
+                : field.session
+                  ? '展开会话'
+                  : '打开新会话'
+            }
+            disabled={!online || !recipient || !data.write || field.posting || (!!text.trim() && field.busy)}
+            onClick={() => send()}
           >
             <ArrowRight size={22} strokeWidth={2.5} />
           </button>
         </div>
         <div className="caption">
-          <button onClick={() => start()}>
+          <button onClick={() => start(recipient)}>
             <Plus size={14} />
             {online && !data.write ? '查看会话' : '新建会话'}
           </button>
@@ -1255,7 +1450,11 @@ function App() {
               commands
                 .filter((c) => matches(query, c.name, c.id === 'atlas' ? 'map' : c.id))
                 .map((c) => (
-                  <button key={c.id} className="row" onClick={() => open(c.id)}>
+                  <button
+                    key={c.id}
+                    className="row"
+                    onClick={() => (c.id === 'orders' ? showOrders() : open(c.id))}
+                  >
                     <c.icon size={17} className="cyan" />
                     <span className="fill">{c.name}</span>
                     {c.key && <kbd>{c.key}</kbd>}
@@ -1291,6 +1490,19 @@ function App() {
                     matches(query, e.agent, e.title) && [true, e.session, e.job, failed(e.state)][filter],
                 )
                 .map((e) => viewEvent(e))}
+            {panel === 'quick' &&
+              !!query &&
+              !prefs.privateMode &&
+              orders
+                .filter((r) => matches(query, r.text, r.to, who(r, agents)))
+                .slice(0, 5)
+                .map((r) => (
+                  <button key={r.ref} className="row" onClick={() => showOrders(r.ref)}>
+                    <SendHorizontal size={16} />
+                    <span className="crop fill">{r.text || r.title || '已发指令'}</span>
+                    <small>{who(r, agents)}</small>
+                  </button>
+                ))}
             {panel === 'quick' && jobs.filter((j) => matches(query, j.name, j.agent)).map(viewJob)}
             {(panel === 'sessions' || panel === 'quick') && sessions.filter(fits).map(viewSession)}
             <div className="noresult">没有匹配的记录</div>
@@ -1304,6 +1516,12 @@ function App() {
       )}
       {panel === 'chat' && thread && (
         <Chat
+          sent={(s, txt, run, ref) => {
+            if (!backToOrders.current) chooseOrder(ref)
+            if ((flight?.near === s.agent || field.route?.agent.id === s.agent) && !backToOrders.current)
+              field.seen(thread.agent, s, txt, run, ref)
+          }}
+          outbox={() => showOrders(orders.find((r) => r.id === thread.session?.id)?.ref)}
           dossier={(page) => dossier(thread.agent, page)}
           relay={
             selected && selected.id !== thread.agent.id
@@ -1372,7 +1590,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 4.1 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 4.2 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -1438,6 +1656,7 @@ function App() {
                       {
                         create: '新建会话',
                         send: '发送',
+                        relay: '转达',
                         abort: '停止',
                         toggle: '切换任务',
                         run: '运行任务',

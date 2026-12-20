@@ -17,7 +17,13 @@ function download(text: string, name: string) {
   setTimeout(() => URL.revokeObjectURL(href), 3000)
 }
 export const bases = new Map<string, string>()
-export type Thread = { agent: Agent; session?: Session; submit?: boolean }
+export type Thread = {
+  agent: Agent
+  session?: Session
+  submit?: boolean
+  draft?: string
+  turn?: import('./orders').Turn
+}
 export const drafts = new Map<string, string>()
 export function Chat({
   dossier,
@@ -38,6 +44,8 @@ export function Chat({
   pin,
   watch,
   confirmAction,
+  sent,
+  outbox,
 }: {
   dossier: (page: 'bio' | 'sessions') => void
   relay?: () => void
@@ -57,9 +65,11 @@ export function Chat({
   pin: (s: Session) => void
   watch: (live: Live) => void
   confirmAction: (title: string, detail: string, fn: () => Promise<void>) => void
+  sent: (session: Session, text: string, run: string, ref: string) => void
+  outbox: () => void
 }) {
   const { agent, session: s } = thread
-  const draftKey = s?.id || agent.id
+  const draftKey = s?.id || thread.draft || agent.id
   const [text, setText] = useState(drafts.get(draftKey) || '')
   const [messages, change] = useState<Msg[]>([])
   const [loading, setLoading] = useState(!!s),
@@ -73,6 +83,18 @@ export function Chat({
     }
   })
   const [turn, focusTurn] = useState<number | null>(null)
+  const located = useRef(false)
+  useEffect(() => {
+    if (!thread.turn || located.current || loading || !messages.length) return
+    located.current = true
+    const turns = messages.filter((m) => m.role === 'user')
+    const n = turns.findIndex((m) => m.time === thread.turn!.time && m.text === thread.turn!.text)
+    if (n >= 0) {
+      sticky.current = false
+      focusTurn(n)
+      if (scroller.current) scroller.current.scrollTop = 0
+    } else notify('最近记录已变化，未找到对应轮次')
+  }, [loading, messages, thread.turn])
   function scale(n: number) {
     const value = Math.min(23, Math.max(15, size + n))
     zoom(value)
@@ -284,6 +306,7 @@ export function Chat({
         model: s ? model : '',
         thinking: s ? thinking : '',
         requestId: lastReq.current.id,
+        kind: thread.submit ? 'deck' : 'chat',
       })
       chooseModel('')
       lastReq.current.key = ''
@@ -294,6 +317,7 @@ export function Chat({
       setText('')
       change((prev) => [...prev, { text: message, role: 'user', time: Date.now() }])
       watch({ id, state: 'sending', run: result.run, text: '' })
+      sent(session, message, result.run, result.ref)
       refresh()
       setReload((x) => x + 1)
     } catch (e) {
@@ -391,7 +415,7 @@ export function Chat({
       <div className="stage" data-busy={!!busy}>
         <button className="backWorld" onClick={back} disabled={posting}>
           <ChevronLeft size={17} />
-          返回现场 <kbd>Esc</kbd>
+          {thread.turn ? '返回指令' : '返回现场'} <kbd>Esc</kbd>
         </button>
         <button className="person" onClick={greet} title="与角色互动" aria-label="与角色互动" />
         <div className="signature">
@@ -425,6 +449,9 @@ export function Chat({
             <h2 className="crop fill" title={stateLabel}>
               {agent.name} <span> / {stateLabel}</span>
             </h2>
+            <button disabled={posting} title="查看已发指令" className="travel ordersLink" onClick={outbox}>
+              已发指令
+            </button>
             <button
               disabled={posting}
               title="该智能体的会话"

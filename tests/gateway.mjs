@@ -220,6 +220,11 @@ try {
   assert.equal(lastChat.state, 'final')
   assert.ok(messages.some((m) => m.tool?.name === 'tool_search' && m.tool?.output))
   assert.ok(!events.some((e) => e.state === 'status' || (e.state === 'delta' && !e.text)))
+  const receipt = await b.handle('order', { ref: result.ref })
+  assert.equal(receipt.session?.id, id)
+  assert.equal(receipt.turn?.text, 'Reply DECK_OK')
+  assert.match(receipt.answer, /DECK_OK/)
+  console.log('receipt links directly to the user turn')
   const newSession = await b.handle('create', {
     agent: data.defaultId,
     model: alt.id,

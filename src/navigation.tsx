@@ -173,17 +173,7 @@ export function Atlas({
     </Modal>
   )
 }
-export function Instruments({
-  where,
-  agents,
-  map,
-  interact,
-}: {
-  where: Flight
-  agents: Agent[]
-  map: () => void
-  interact: (id: string) => void
-}) {
+export function Instruments({ where, agents, map }: { where: Flight; agents: Agent[]; map: () => void }) {
   return (
     <>
       <button className="telemetry" onClick={map} title="星港地图 M">
@@ -213,11 +203,6 @@ export function Instruments({
           </b>
           <span>{where.trial.guide}　·　V 重来</span>
           {where.trial.best > 0 && <small>最佳 {where.trial.best.toFixed(2)} s</small>}
-        </button>
-      )}
-      {where.near && !where.trial && (
-        <button className="near" onClick={() => interact(where.near)}>
-          <kbd>F</kbd>与 {where.near} 对话 <small>{Math.round(where.range)} m</small>
         </button>
       )}
     </>

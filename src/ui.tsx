@@ -222,7 +222,9 @@ export function Modal({
   useEffect(() => {
     const d = node.current!
     d.showModal()
-    const input = d.querySelector<HTMLInputElement>('.search input,textarea:not(:disabled)')
+    const input = d.querySelector<HTMLInputElement>(
+      '.search input,.orderSearch input,textarea:not(:disabled)',
+    )
     input?.focus({ preventScroll: true })
     if (input?.matches('.search input')) {
       const list = d.querySelector<HTMLElement>('.list')

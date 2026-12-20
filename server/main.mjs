@@ -30,11 +30,11 @@ function logReader() {
       }
     })
 }
-const board = new Board({ cronWrite, audit, readonly })
+const board = new Board({ cronWrite, audit, readonly, receipts: logReader() })
 const options = {
   board,
   root,
-  port: Number(process.env.DECK_PORT || 19245),
+  port: Number(process.env.DECK_PORT || 19246),
   logReader,
   idle: auto ? 180000 : 0,
 }

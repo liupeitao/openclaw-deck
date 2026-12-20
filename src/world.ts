@@ -31,6 +31,7 @@ export type Options = {
   dialogue?: boolean
   partner?: string
   voice?: boolean
+  field?: () => HTMLDivElement | null
   companion?: () => HTMLDivElement | null
   panel: boolean
 }
@@ -130,7 +131,7 @@ export function world(
     if (wasAway) camera.position.copy(pilot).add(new T.Vector3(-8, 3.8, 0))
     lastHud = -1000
   }
-  let waypoint: { point: T.Vector3; name: string } | undefined
+  let waypoint: { point: T.Vector3; name: string; encounter?: string } | undefined
 
   const tour = new T.CatmullRomCurve3(
     [
@@ -186,7 +187,15 @@ export function world(
           ' m'
   }
   const lead = new T.Vector3()
+  // Frame both actors after autopilot arrives. Player input releases the camera.
+  let pair = '',
+    blend = 0
+  const framing = new T.Quaternion(),
+    rise = new T.Quaternion(),
+    rightAxis = new T.Vector3(1, 0, 0)
   function stop() {
+    pair = ''
+    blend = 0
     cruise = false
     waypoint = undefined
     velocity.set(0, 0, 0)
@@ -206,6 +215,7 @@ export function world(
     opts.onFlight?.(null)
   }
   function launch(target?: number, agent?: number) {
+    pair = ''
     walking = false
     walkTo = -1
     nearHub = -1
@@ -259,7 +269,8 @@ export function world(
     if (to) {
       pitch = 0.19
       waypoint = {
-        point: new T.Vector3(to.x, to.y + (a ? 0 : 4), to.z + (a ? 4.7 : 28)),
+        point: new T.Vector3(to.x + (a ? 3.5 : 0), to.y + (a ? 0 : 4), to.z + (a ? 4.2 : 28)),
+        encounter: a?.id,
         name: a?.name || districts[target!].name,
       }
     }
@@ -370,6 +381,7 @@ export function world(
       if (!drag && Math.hypot(e.clientX - px, e.clientY - py) < 4) return
       drag = true
       if (flight) {
+        pair = ''
         if (waypoint) stop()
         walkTo = -1
         yaw -= (e.clientX - px) * 0.004
@@ -483,8 +495,8 @@ export function world(
         keys.add(e.code)
       }
       if (!e.repeat && e.code === 'KeyF') {
+        e.preventDefault()
         if (nearHub >= 0) {
-          e.preventDefault()
           stop()
           walkTo = -1
           opts.arrive?.(nearHub)
@@ -499,7 +511,6 @@ export function world(
           walkTo = -1
         }
       }
-      if (e.code === 'Home' || e.code === 'KeyR') home()
     },
     { signal },
   )
@@ -617,6 +628,7 @@ export function world(
         down('ArrowRight')
       ) {
         waypoint = undefined
+        pair = ''
         cruise = false
       }
       if (strafe || forward || lift || down('ArrowLeft') || down('ArrowRight')) walkTo = -1
@@ -658,11 +670,13 @@ export function world(
         const distance = heading.length(),
           along = Math.hypot(heading.x, heading.z)
         if (distance < 0.85) {
+          const encounter = waypoint.encounter
           waypoint = undefined
           heading.set(0, 0, 0)
           velocity.set(0, 0, 0)
-          yaw = 0
-          pitch = 0.03
+          pair = encounter || ''
+          yaw = encounter ? -0.49 : 0
+          pitch = encounter ? 0.16 : 0.03
         } else {
           if (along > 22) {
             const angle = Math.atan2(-heading.x, -heading.z) - yaw
@@ -713,10 +727,15 @@ export function world(
       } else city.collide(pilot)
       nearHub = hubs.findIndex((h) => Math.hypot(h.x - pilot.x, h.z - pilot.z, pilot.y) < 7.4)
       raceStep(dt)
+      if (pair && (pair === opts.roster?.selected || opts.roster?.squad.includes(pair))) pair = ''
+      blend += ((pair ? 1 : 0) - blend) * (opts.reduced ? 1 : 1 - Math.exp(-dt * 7))
       look.copy(pilot)
+      look.x -= blend * 1.52
+      look.z -= blend * 1.9
       look.y += walking ? 2.03 + bounce * 0.45 : 3.14
       dest
-        .set(0, Math.sin(pitch) * zoom, Math.cos(pitch) * zoom)
+        .set(0, Math.sin(pitch), Math.cos(pitch))
+        .multiplyScalar(zoom + blend * T.MathUtils.clamp((1 - ratio) * 10, 0, 6))
         .applyAxisAngle(up, yaw)
         .add(look)
       dest.y = Math.max(-32, dest.y)
@@ -739,7 +758,18 @@ export function world(
     }
     const k = opts.reduced ? 1 : 1 - Math.exp(-dt * 12)
     camera.position.lerp(dest, flight ? Math.max(k, Math.min(1, dt * 22)) : k)
-    camera.quaternion.slerp(target, k)
+    const speech = opts.field?.()
+    const offsetAngle =
+      speech && !flight && !free && !opts.panel
+        ? (T.MathUtils.clamp((speech.offsetHeight + 88) / innerHeight - 0.18, 0.015, 0.24) *
+            camera.fov *
+            Math.PI) /
+          180
+        : 0
+    camera.quaternion.slerp(
+      offsetAngle ? framing.copy(target).multiply(rise.setFromAxisAngle(rightAxis, offsetAngle)) : target,
+      k,
+    )
     camera.updateMatrixWorld()
     const h = canvas.clientHeight
     const s = h / (2 * Math.tan((camera.fov * Math.PI) / 360))
@@ -788,7 +818,7 @@ export function world(
         spin,
         camera,
         pilot,
-        flight ? yaw : 0,
+        flight ? yaw + 1.14 * blend : 0,
         flight,
         opts.reduced ? 0 : mx,
         opts.reduced ? 0 : my,
@@ -809,6 +839,29 @@ export function world(
       ships.project(roster.selected, camera, t, opts.reduced ? 0 : dt, !!opts.voice, !!opts.dialogue, mx, my)
       if (opts.partner && opts.dialogue) ships.link(roster, opts.partner, camera, t, spin)
       if (opts.site && !opts.dialogue) ships.escort(roster.selected, camera, t)
+      if (speech && !opts.panel) {
+        const v = ships.head(speech.dataset.agent || '', camera, true)
+        const off = !v || Math.abs(v.z) > 1 || Math.abs(v.x) > 1.08 || Math.abs(v.y) > 1.1
+        if (speech.hasAttribute('data-off') !== off) speech.toggleAttribute('data-off', off)
+        const half = speech.offsetWidth * 0.5 + 10
+        const dx = off ? innerWidth * 0.5 : (v.x + 1) * innerWidth * 0.5
+        const x = T.MathUtils.clamp(dx, half, innerWidth - half)
+        let anchorY = off ? 0 : (1 - v.y) * innerHeight * 0.5 - 5
+        if (pair && flight && innerWidth < 760) {
+          const actor = ships.head(roster.selected, camera)
+          if (actor) anchorY = Math.min(anchorY, (1 - actor.y) * innerHeight * 0.5 - 9)
+        }
+        const y = T.MathUtils.clamp(
+          anchorY,
+          speech.offsetHeight + (innerHeight < 600 ? 68 : 86),
+          innerHeight * 0.7,
+        )
+        const transform =
+          'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0) translate(-50%,-100%)'
+        if (speech.style.transform !== transform) speech.style.transform = transform
+        const offset = Math.round(T.MathUtils.clamp(dx - x, 20 - half, half - 20)) + 'px'
+        if (speech.style.getPropertyValue('--tip') !== offset) speech.style.setProperty('--tip', offset)
+      }
       const tag = opts.companion?.()
       if (tag && flight && !opts.panel) {
         const v = ships.head(roster.selected, camera)
