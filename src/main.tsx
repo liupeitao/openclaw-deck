@@ -1,3 +1,6 @@
+import { Atlas, Crew, Instruments } from './navigation'
+import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
+import type { Flight } from './atlas'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
@@ -61,6 +64,8 @@ import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
 
 type Panel =
+  | 'atlas'
+  | 'crew'
   | 'agents'
   | 'sessions'
   | 'jobs'
@@ -75,6 +80,8 @@ type Panel =
   | null
 type Confirm = { title: string; detail: string; fn: () => Promise<void> }
 const commands = [
+  { id: 'atlas', name: '星港地图 · 自动导航', icon: MapIcon, key: 'm' },
+  { id: 'crew', name: '协作小队 · 编队跟随', icon: Waypoints, key: 'g' },
   { id: 'agents', name: '切换智能体', icon: Users, key: '2' },
   { id: 'sessions', name: '打开会话', icon: MessageSquare, key: '3' },
   { id: 'jobs', name: '定时任务', icon: CalendarClock, key: '4' },
@@ -85,7 +92,15 @@ const commands = [
 ] as const
 const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
 const shortcutRows = [
-  ['W A S D', '在甲板上移动'],
+  ['V', '穿环计时 / 重新挑战'],
+  ['C', '开始或结束环城巡航'],
+  ['W A S D', '操控角色飞行'],
+  ['M / G', '星港地图 / 协作小队'],
+  ['[ / ]', '上一个 / 下一个智能体'],
+  ['F / 空格', '对话 / 取消导航并刹停'],
+  ['Alt A / M / T', '对话中切换智能体 / 模型 / 思考等级'],
+  ['Alt I / L', '聚焦输入框 / 对话记录'],
+  ['↑ ↓ / Enter', '在搜索结果中选择 / 执行'],
   ['Q / E', '下降 / 上升'],
   ['Shift', '移动时加速'],
   ['鼠标拖动 / 方向键', '转动视角'],
@@ -115,6 +130,10 @@ function preferences() {
 }
 const titleFor = (a: Agent) => a?.name || 'OpenClaw'
 function App() {
+  const [flight, report] = useState<Flight | null>(null),
+    [squad, deploy] = useState<string[]>([]),
+    [dispatching, working] = useState(false)
+  const [chatKey, setChatKey] = useState(0)
   const [spot, setSpot] = useState(-1)
   const [data, setData] = useState<Summary>(initial),
     [more, setMore] = useState<Session[]>([]),
@@ -122,7 +141,7 @@ function App() {
   const [panel, setPanel] = useState<Panel>(null),
     [thread, setThread] = useState<Thread>(),
     [job, chooseJob] = useState<Job>()
-  const [picked, pick] = useState(''),
+  const [picked, setPicked] = useState(''),
     [prefs, setPrefs] = useState(preferences)
   const [live, setLive] = useState<Record<string, Live>>({}),
     [query, search] = useState(''),
@@ -159,6 +178,15 @@ function App() {
   const sessions = [...data.sessions, ...more.filter((s) => !data.sessions.some((d) => d.id === s.id))]
   const ordered = selected ? [selected, ...agents.filter((a) => a !== selected)] : []
   const busy = new Set(sessions.filter((s) => s.status === 'running').map((s) => s.agent))
+  for (const s of sessions) {
+    const run = live[s.id]
+    if (
+      run &&
+      (run.state === 'sending' || run.state === 'delta') &&
+      Date.now() - (run.received || 0) < 120000
+    )
+      busy.add(s.agent)
+  }
   const active = selected && busy.has(selected.id)
   const events = feed(sessions, jobs)
   const list = frozen || events
@@ -170,6 +198,9 @@ function App() {
   const selectedSession =
     thread?.session && (sessions.find((s) => s.id === thread.session?.id) || thread.session)
   Object.assign(options.current, {
+    roster: { agents, selected: selected?.id || '', squad, busyIds: busy },
+    onFlight: report,
+    interact,
     busy: active,
     quality: prefs.quality,
     reduced: prefs.reduced,
@@ -226,7 +257,25 @@ function App() {
     setLive((old) => {
       const last = old[evt.id]
       if (evt.state === 'sending' && evt.run === last?.run) return old
-      return { ...old, [evt.id]: { ...evt, received: Date.now() } }
+      const same = !!last && last.run === evt.run
+      const tools = same ? [...(last.tools || [])] : []
+      if (evt.tool) {
+        const incoming = evt.tool
+        const idx = tools.findIndex((t) => t.id === incoming.id)
+        const prev = tools[idx]
+        const item = {
+          ...incoming,
+          name: incoming.name || prev?.name || 'tool',
+          args: incoming.args || prev?.args || '',
+          output: incoming.append
+            ? ((prev?.output || '') + incoming.output).slice(-24000)
+            : incoming.output || prev?.output || '',
+        }
+        if (idx < 0) tools.push(item)
+        else tools[idx] = item
+        evt = { ...evt, state: same ? last.state : 'delta', text: same ? last.text : '' }
+      }
+      return { ...old, [evt.id]: { ...evt, tools: tools.slice(-40), received: Date.now() } }
     })
   }
   useEffect(() => {
@@ -280,6 +329,7 @@ function App() {
   function open(p: Panel) {
     if (p === 'feed') freeze(undefined)
     if (prefs.audio) sound(p ? 460 : 260)
+    if (p === panel && p === 'chat') setChatKey((n) => n + 1)
     setPanel(p)
     search('')
     setFilter(0)
@@ -351,8 +401,76 @@ function App() {
     setThread({ agent: a, session: s })
     open('chat')
   }
+  function pick(id: string) {
+    if (selected && selected.id !== id) {
+      deploy((prev) => prev.map((other) => (other === id ? selected.id : other)))
+    }
+    setPicked(id)
+  }
+  function interact(id: string) {
+    const a = agents.find((a) => a.id === id)
+    if (!a) return
+    if (a !== selected) pick(a.id)
+    world.current?.jump()
+    start(a)
+  }
+  function launch(station?: number, index?: number) {
+    if (flat || !world.current) {
+      notify('三维视图不可用')
+      return
+    }
+    if (panel) close()
+    if (index != null && agents[index] && squad.includes(agents[index].id))
+      deploy(squad.filter((a) => a !== agents[index].id))
+    if (station === -2) hide(false)
+    world.current.launch(station, index)
+    if (document.activeElement instanceof HTMLButtonElement) document.activeElement.blur()
+  }
+  function formation(ids: string[]) {
+    deploy(ids.filter((id) => id !== selected?.id))
+    world.current?.jump()
+    close()
+  }
+  function dispatch(ids: string[], task: string) {
+    confirmAction(
+      '派发协作任务',
+      '向 ' +
+        ids.join('、') +
+        ' 分别发送相同任务，使用各自的默认模型和工具权限，可能产生费用。已受理的会话将替换当前固定看板。',
+      async () => {
+        if (dispatching) return
+        working(true)
+        try {
+          const results = await Promise.allSettled(
+            ids.map(async (agent) => {
+              const { id } = await api('create', { agent, requestId: crypto.randomUUID() })
+              const { run } = await api('send', { id, text: task, requestId: crypto.randomUUID() })
+              watch({ id, state: 'sending', run, text: '' })
+              return {
+                id,
+                title: task.slice(0, 48),
+                agent,
+                model: agents.find((a) => a.id === agent)?.model || '',
+                updated: Date.now(),
+                status: 'running',
+              } as Session
+            }),
+          )
+          const ok = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
+          const failed = results.flatMap((r, i) => (r.status === 'rejected' ? [ids[i]] : []))
+          if (ok.length) setPins(ok)
+          formation(ids)
+          refresh()
+          if (failed.length) throw Error('部分派发未确认 · ' + failed.join('、') + '，请核对会话。')
+        } finally {
+          working(false)
+        }
+      },
+    )
+  }
   function selectAgent(a: Agent) {
     pick(a.id)
+
     world.current?.jump()
     close()
     if (free) notify('当前智能体 · ' + a.name)
@@ -442,10 +560,29 @@ function App() {
         hide(false)
         quick.current?.focus()
       }
+      if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+        if (agents.length)
+          selectAgent(
+            agents[
+              (agents.indexOf(selected) + (e.code === 'BracketLeft' ? -1 : 1) + agents.length) % agents.length
+            ],
+          )
+      }
+      if (e.code === 'KeyV') {
+        e.preventDefault()
+        launch(-2)
+      }
+      if (e.code === 'KeyC') {
+        e.preventDefault()
+        launch(-1)
+      }
       if (e.code === 'KeyH') hide(!hidden)
       if (e.key === '1') home()
-      const cmd = commands.find((c) => c.key === e.key)
-      if (cmd) open(cmd.id)
+      const cmd = commands.find((c) => c.key === e.key.toLowerCase() && c.key)
+      if (cmd) {
+        e.preventDefault()
+        open(cmd.id)
+      }
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -506,7 +643,14 @@ function App() {
     </div>
   )
   return (
-    <main className={[hidden ? 'hidden' : '', free ? 'free' : '', flat ? 'flat' : ''].join(' ')}>
+    <main
+      className={[
+        hidden ? 'hidden' : '',
+        flight ? 'flying' : '',
+        free ? 'free' : '',
+        flat ? 'flat' : '',
+      ].join(' ')}
+    >
       <canvas ref={cv} aria-label="三维甲板，拖动旋转，WASD 移动，R 复位" />
       {flat && <img className="backup" alt="" src="/deck.webp" />}
       <div className="shade" />
@@ -706,6 +850,34 @@ function App() {
           <ChevronRight size={15} />
         </button>
       )}
+      {!flat && (
+        <div className="navdock">
+          <button onClick={() => open('atlas')}>
+            <MapIcon />
+            星港地图<kbd>M</kbd>
+          </button>
+          <button onClick={() => open('crew')}>
+            <Waypoints />
+            协作小队{squad.length ? ' · ' + (squad.length + 1) : ''}
+            <kbd>G</kbd>
+          </button>
+        </div>
+      )}
+      {flight && <Instruments where={flight} agents={agents} map={() => open('atlas')} interact={interact} />}
+      {panel === 'atlas' && (
+        <Atlas selected={selected?.id} agents={agents} where={flight} go={launch} close={close} />
+      )}
+      {panel === 'crew' && (
+        <Crew
+          selected={selected?.id}
+          agents={agents}
+          members={squad}
+          apply={formation}
+          close={close}
+          write={!dispatching && online && data.write}
+          dispatch={dispatch}
+        />
+      )}
       <div className="bottom">
         <div className="command">
           <button className="terminal" title="新建会话" onClick={() => start()}>
@@ -767,10 +939,21 @@ function App() {
       </div>
       <div className="controls left">
         {!flat && (
-          <button onClick={() => (free ? home() : fly(3))}>
-            <Compass size={18} />
-            {free ? '返回甲板' : '自由漫游'}
+          <button onClick={() => (free ? home() : launch())}>
+            {free ? <Compass size={18} /> : <PlaneTakeoff size={18} />}
+            {free ? '返回甲板' : '起飞探索'}
             <kbd>{free ? 'R' : 'WASD'}</kbd>
+          </button>
+        )}
+        {!flat && (
+          <button
+            className="tourAction"
+            title="沿五个城区自动飞行，按空格随时刹停"
+            onClick={() => launch(-1)}
+          >
+            {flight?.target === '巡航' ? <Pause size={15} /> : <Play size={15} />}
+            {flight?.target === '巡航' ? '结束巡航' : '环城巡航'}
+            <kbd>C</kbd>
           </button>
         )}
       </div>
@@ -790,6 +973,7 @@ function App() {
       )}
       {panel && ['agents', 'sessions', 'feed', 'quick'].includes(panel) && (
         <Modal
+          key={panel}
           title={
             titles[panel as keyof typeof titles] +
             (panel === 'sessions' ? '  /  ' + data.total : panel === 'agents' ? '  /  ' + agents.length : '')
@@ -824,7 +1008,7 @@ function App() {
           <div className="scroll list">
             {panel === 'quick' &&
               commands
-                .filter((c) => matches(query, c.name, c.id))
+                .filter((c) => matches(query, c.name, c.id === 'atlas' ? 'map' : c.id))
                 .map((c) => (
                   <button key={c.id} className="row" onClick={() => open(c.id)}>
                     <c.icon size={17} className="cyan" />
@@ -854,6 +1038,13 @@ function App() {
       )}
       {panel === 'chat' && thread && (
         <Chat
+          key={chatKey}
+          agents={agents}
+          switchAgent={(a) => {
+            pick(a.id)
+            world.current?.jump()
+            start(a)
+          }}
           thread={{ ...thread, session: selectedSession }}
           close={close}
           refresh={refresh}
@@ -870,6 +1061,17 @@ function App() {
       {panel === 'multi' && (
         <Multi
           pins={tracked}
+          leader={online && data.write ? selected?.name : undefined}
+          compose={(text) => {
+            if (!selected) return
+            const draft = drafts.get(selected.id)
+            if (draft?.trim()) {
+              notify('该智能体已有草稿，请先处理再汇总')
+              return
+            }
+            drafts.set(selected.id, text)
+            start(selected)
+          }}
           close={close}
           resume={resume}
           remove={pin}
@@ -979,7 +1181,7 @@ function App() {
       {panel === 'help' && (
         <Modal title="操作指南" variant="narrow" onClose={close}>
           <div className="scroll settings">
-            <p>点击智能体切换目标，点龙虾打开新会话。要继续已有对话，可以打开右侧动态或会话中心。</p>
+            <p>点击智能体切换目标，点击角色打开新会话。要继续已有对话，可以打开右侧动态或会话中心。</p>
             {shortcutRows.map(([keys, action]) => (
               <div key={keys} className="option">
                 {action}

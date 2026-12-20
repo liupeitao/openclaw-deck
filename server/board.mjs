@@ -1,3 +1,4 @@
+import { messagesOf, eventTool, levelInfo, modelList, preview } from './conversation.mjs'
 import { createHash } from 'node:crypto'
 const idOf = (key) => createHash('sha256').update(key).digest('hex').slice(0, 32)
 const clean = (v, n = 240) =>
@@ -32,6 +33,10 @@ export class Board {
     this.sessions = new Map()
     this.jobs = new Map()
     this.agents = new Set()
+    this.profiles = new Map()
+    this.catalogs = new Map()
+    this.watches = new Map()
+    this.runs = new Map()
     this.version = ''
     this.online = false
     this.error = '正在连接本机网关'
@@ -40,6 +45,8 @@ export class Board {
   }
   handlers = {
     onHelloOk: (h) => {
+      this.watches.clear()
+      this.catalogs.clear()
       this.online = true
       this.error = ''
       this.version = h.server?.version || ''
@@ -58,15 +65,26 @@ export class Board {
       this.emit('change', {})
     },
     onEvent: ({ event, payload: p }) => {
+      if (event === 'agent' && p?.stream === 'tool') {
+        const id = p.sessionKey ? idOf(p.sessionKey) : this.runs.get(p.runId)
+        const tool = eventTool(p)
+        if (tool && id && this.sessions.has(id)) this.emit('chat', { id, state: 'tool', run: p.runId, tool })
+      }
       if (event === 'chat' && p?.sessionKey) {
+        if (!['delta', 'error', 'final', 'aborted'].includes(p.state)) return
+        const update = clean(msgText(p.message), 65000)
+        if (p.state === 'delta' && !update) return
         const id = idOf(p.sessionKey)
         if (this.sessions.has(id)) {
-          if (['final', 'error', 'aborted'].includes(p.state)) this.sessions.get(id).run = undefined
+          if (['final', 'error', 'aborted'].includes(p.state)) {
+            this.runs.delete(p.runId)
+            if (this.sessions.get(id).run === p.runId) this.sessions.get(id).run = undefined
+          }
           this.emit('chat', {
             id,
             state: p.state,
             run: p.runId,
-            text: clean(msgText(p.message), 65000),
+            text: update,
             error: clean(p.errorMessage),
           })
         }
@@ -93,6 +111,45 @@ export class Board {
       schedule: !this.readonly && !!this.scopes?.includes('operator.cron'),
     }
   }
+  async models(agent, s) {
+    if (!this.agents.has(agent)) throw Error('智能体不可用')
+    const k = s?.key || 'profile:' + agent
+    if (Date.now() - (this.catalogs.get(k)?.time || 0) < 60000) return this.catalogs.get(k).list
+    return this.once('catalog:' + k, async () => {
+      const res = await this.client.request('models.list', {
+        ...(s ? { sessionKey: s.key } : { agentId: agent, view: 'configured' }),
+        includeDetails: true,
+      })
+      const list = modelList(res)
+      if (this.catalogs.size > 40) this.catalogs.delete(this.catalogs.keys().next().value)
+      this.catalogs.set(k, { list, time: Date.now() })
+      return list
+    })
+  }
+  async preference(b, s) {
+    const id = s?.row.agent || b.agent
+    if (!b.model && !b.thinking) return {}
+    const profile = s?.row || this.profiles.get(id)
+    let target = profile
+    if (b.model) {
+      target = (await this.models(id, s)).find((m) => m.id === b.model && m.available)
+      if (!target || profile?.locked) throw Error('模型不可用或运行时已锁定')
+    }
+    if (b.thinking && !target?.levels?.includes(b.thinking)) throw Error('当前模型不支持该思考等级')
+    return { ...(b.model ? { model: b.model } : {}), ...(b.thinking ? { thinkingLevel: b.thinking } : {}) }
+  }
+  async watch(s) {
+    if (this.watches.has(s.key)) return
+    if (this.watches.size >= 12) {
+      const key = this.watches.keys().next().value
+      this.watches.delete(key)
+      this.client.request('sessions.messages.unsubscribe', { key }).catch(() => {})
+    }
+    this.watches.set(s.key, true)
+    await this.client
+      .request('sessions.messages.subscribe', { key: s.key, includeLiveToolOutput: true })
+      .catch(() => this.watches.delete(s.key))
+  }
   async sessionPage(offset) {
     const data = await this.client.request('sessions.list', {
       limit: 100,
@@ -112,6 +169,9 @@ export class Board {
         status: s.hasActiveRun ? 'running' : s.status,
         unread: !!s.unread,
         model: s.model || data.defaults?.model,
+        modelId: s.modelProvider && s.model ? s.modelProvider + '/' + s.model : '',
+        locked: !!s.runtimeSelectionLocked,
+        ...levelInfo(s),
         tokens: s.totalTokens,
         budget: s.contextTokens,
         readOnly: !!s.sendDisabledReason || s.archived,
@@ -140,8 +200,13 @@ export class Board {
       const data = { ...this.info(), errors, ms: Date.now() - now }
       if (agents.value) {
         data.defaultId = agents.value.defaultId
+        this.profiles = new Map(
+          agents.value.agents.map((a) => [a.id, { ...levelInfo(a), workspace: a.workspace }]),
+        )
         data.agents = agents.value.agents.map((a) => ({
           id: a.id,
+          modelId: clean(a.model?.primary || a.model, 180),
+          ...levelInfo(a),
           name: clean(a.name || a.identity?.name, 64) || a.id,
           model: clean(a.model?.primary || a.model, 100)
             .split('/')
@@ -189,18 +254,25 @@ export class Board {
     }
     const s = this.sessions.get(b.id),
       job = this.jobs.get(b.id)
+    if (action === 'models') {
+      if (b.id && !s) throw Error('请先刷新会话')
+      return { models: await this.models(s?.row.agent || b.agent, s) }
+    }
+    if (action === 'preview') {
+      check(s, '请选择已有会话')
+      return preview(this.client, s, b.path, this.profiles.get(s.row.agent)?.workspace)
+    }
     if (action === 'history') {
       check(s, '找不到会话，请刷新列表')
+      if (!b.brief) void this.watch(s)
       const h = await rpc('chat.history', {
         sessionKey: s.key,
         limit: b.brief ? 14 : 100,
+        toolResultMaxChars: b.brief ? 1 : 24000,
         maxBytes: b.brief ? 42000 : 500000,
       })
       return {
-        messages: (h.messages || [])
-          .filter((m) => ['user', 'assistant'].includes(m.role))
-          .map((m) => ({ role: m.role, time: m.timestamp, text: clean(msgText(m), 60000) }))
-          .filter((m) => m.text),
+        messages: messagesOf(h.messages || [], b.brief),
       }
     }
     if (action === 'runs') {
@@ -235,10 +307,15 @@ export class Board {
       let result = { ok: true }
       if (action === 'create') {
         check(this.agents.has(b.agent), '请选择已配置的智能体')
-        const r = await rpc('sessions.create', { agentId: b.agent, idempotencyKey: b.requestId })
+        const chosen = await this.preference(b)
+        const r = await rpc('sessions.create', { agentId: b.agent, idempotencyKey: b.requestId, ...chosen })
         check(r.key, '网关未返回会话标识')
         const id = idOf(r.key)
-        this.sessions.set(id, { key: r.key, sid: r.sessionId, row: { agent: b.agent } })
+        this.sessions.set(id, {
+          key: r.key,
+          sid: r.sessionId,
+          row: { agent: b.agent, ...(r.entry ? levelInfo(r.entry) : this.profiles.get(b.agent)) },
+        })
         result.id = id
       } else if (action === 'send') {
         check(s && !s.row.readOnly, '该会话不可写')
@@ -246,7 +323,23 @@ export class Board {
           typeof b.text === 'string' && b.text.trim() && b.text.length <= 32000,
           '指令长度需为 1 到 32000 字符',
         )
+        const chosen = await this.preference(b, s)
+        if (chosen.model) {
+          check(!s.run && s.row.status !== 'running', '请在运行结束后切换模型')
+          await rpc('sessions.patch', {
+            key: s.key,
+            expectedSessionId: s.sid,
+            model: chosen.model,
+            thinkingLevel: chosen.thinkingLevel || null,
+          })
+          this.catalogs.delete(s.key)
+          this.emit('change', {})
+        }
+        await this.watch(s)
+        this.runs.set(b.requestId, b.id)
+        if (this.runs.size > 200) this.runs.delete(this.runs.keys().next().value)
         const r = await rpc('chat.send', {
+          ...(chosen.thinkingLevel ? { thinking: chosen.thinkingLevel } : {}),
           sessionKey: s.key,
           expectedSessionId: s.sid,
           message: b.text.trim(),
@@ -255,6 +348,7 @@ export class Board {
         })
         result.run = r.runId || b.requestId
         s.run = result.run
+        this.runs.set(result.run, b.id)
       } else if (action === 'abort') {
         check(s && b.confirm === true, '需要确认停止')
         check(!s.run || !b.run || b.run === s.run, '运行已变更，请刷新会话后再操作')

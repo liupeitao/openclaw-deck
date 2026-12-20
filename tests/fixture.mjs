@@ -1,5 +1,21 @@
 import { Board } from '../server/board.mjs'
 import { randomUUID } from 'node:crypto'
+export function testPdf() {
+  const items = [
+    '<</Type/Catalog/Pages 2 0 R>>',
+    '<</Type/Pages/Count 1/Kids[3 0 R]>>',
+    '<</Type/Page/Parent 2 0 R/MediaBox[0 0 220 140]/Resources<<>>/Contents 4 0 R>>',
+  ]
+  const stream = '0 0.6 1 rg 20 20 180 100 re f'
+  items.push('<</Length ' + stream.length + '>>\nstream\n' + stream + '\nendstream')
+  let src = '%PDF-1.4\n',
+    table = 'xref\n0 5\n0000000000 65535 f \n'
+  for (let i = 0; i < items.length; i++) {
+    table += String(src.length).padStart(10, '0') + ' 00000 n \n'
+    src += i + 1 + ' 0 obj\n' + items[i] + '\nendobj\n'
+  }
+  return Buffer.from(src + table + 'trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n' + src.length + '\n%%EOF\n')
+}
 export function fixture(opts = {}) {
   const log = [],
     calls = [],
@@ -39,6 +55,31 @@ export function fixture(opts = {}) {
   const request = async (m, p) => {
     calls.push([m, p])
     switch (m) {
+      case 'sessions.messages.subscribe':
+        return {}
+      case 'models.list':
+        return {
+          models: ['Astra', 'Deep'].map((id) => ({
+            id,
+            name: id,
+            provider: 'test',
+            thinkingLevels: [{ id: 'low' }, { id: 'medium' }, { id: 'high' }],
+            thinkingDefault: 'medium',
+          })),
+        }
+      case 'sessions.patch':
+        return {}
+      case 'sessions.files.get':
+        if (p.path === 'sample.pdf')
+          return {
+            file: {
+              name: p.path,
+              contentEncoding: 'base64',
+              mimeType: 'application/pdf',
+              content: testPdf().toString('base64'),
+            },
+          }
+        return { file: { name: 'hello.md', content: '## 本地预览成功' } }
       case 'agents.list':
         return { agents, defaultId: agents[0].id }
       case 'sessions.list':
@@ -66,8 +107,42 @@ export function fixture(opts = {}) {
         const runId = p.idempotencyKey
         const messages = [{ role: 'user', content: p.message, timestamp: Date.now() }]
         chats.set(p.sessionKey, messages)
+        b.handlers.onEvent({
+          event: 'agent',
+          payload: {
+            sessionKey: p.sessionKey,
+            runId,
+            stream: 'tool',
+            data: { name: 'read', phase: 'start', toolCallId: runId, args: { path: 'hello.md' } },
+          },
+        })
+        b.handlers.onEvent({
+          event: 'chat',
+          payload: { sessionKey: p.sessionKey, runId, state: 'delta', message: { content: '正在检查' } },
+        })
         setTimeout(() => {
-          messages.push({ role: 'assistant', content: '**收到指令**', timestamp: Date.now() })
+          messages.push(
+            {
+              role: 'assistant',
+              content: [{ type: 'toolCall', id: runId, name: 'read', arguments: { path: 'hello.md' } }],
+            },
+            { role: 'toolResult', toolCallId: runId, content: '工具已读取文件' },
+          )
+          b.handlers.onEvent({
+            event: 'agent',
+            payload: {
+              sessionKey: p.sessionKey,
+              runId,
+              stream: 'tool',
+              data: { name: 'read', phase: 'result', toolCallId: runId, result: '工具已读取文件' },
+            },
+          })
+          messages.push({
+            role: 'assistant',
+            content:
+              '**收到指令**\n\n[查看报告](hello.md) · [附录](sample.pdf) · [项目](https://example.com)',
+            timestamp: Date.now(),
+          })
           b.handlers.onEvent({ event: 'chat', payload: { runId, sessionKey: p.sessionKey, state: 'final' } })
         }, 250)
         return { runId }

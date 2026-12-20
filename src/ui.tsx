@@ -13,7 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { time, status, failed, type Session, type Job, type Agent } from './api'
-const palette = ['#ff543e', '#4ad5fd', '#bf96ff', '#72eeac', '#ffb54d', '#96aaff', '#f199d3']
+import { skins as palette } from './atlas'
 const sprites = [
   ['  X    X  ', '   XXXX   ', 'X XXXXXX X', 'XXXXXXXXXX', 'X XX..XX X', '  XXXXXX  ', '  XX  XX  '],
   ['    XX    ', '     X    ', ' XXXXXXXX ', 'XX......XX', 'XX.C..C.XX', ' XXXXXXXX ', '   X  X   '],
@@ -218,16 +218,100 @@ export function Modal({
   useEffect(() => {
     const d = node.current!
     d.showModal()
+    const input = d.querySelector<HTMLInputElement>('.search input,textarea:not(:disabled)')
+    input?.focus({ preventScroll: true })
+    if (input?.matches('.search input')) {
+      const list = d.querySelector<HTMLElement>('.list')
+      if (list) {
+        const selector = 'button.row:not(:disabled)'
+        let active: HTMLButtonElement | undefined
+        input.setAttribute('role', 'combobox')
+        input.setAttribute('aria-expanded', 'true')
+        input.setAttribute('aria-label', input.placeholder)
+        const uid = 'list-' + crypto.randomUUID()
+        list.id = uid
+        input.setAttribute('aria-controls', uid)
+        function highlight(n: number, scroll = true) {
+          const rows = [...list!.querySelectorAll<HTMLButtonElement>(selector)]
+          active?.classList.remove('keyActive')
+          active = rows[n < 0 ? rows.length - 1 : n % rows.length]
+          input!.removeAttribute('aria-activedescendant')
+          if (!active) return
+          active.id = uid + '-' + rows.indexOf(active)
+          active.classList.add('keyActive')
+          input!.setAttribute('aria-activedescendant', active.id)
+          if (scroll) active.scrollIntoView({ block: 'nearest' })
+        }
+        const update = () => {
+          if (!active || active.disabled || !list.contains(active)) highlight(0, false)
+        }
+        const observer = new MutationObserver(update)
+        observer.observe(list, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['disabled'],
+        })
+        const reset = () => {
+          list.scrollTop = 0
+          queueMicrotask(() => highlight(0, false))
+        }
+        const shortcut = (e: KeyboardEvent) => {
+          if (e.isComposing || e.keyCode === 229) return
+          if ((e.ctrlKey || e.metaKey) && ['k', 'f'].includes(e.key.toLowerCase())) {
+            e.preventDefault()
+            e.stopPropagation()
+            input.focus()
+            input.select()
+            return
+          }
+          if (e.target !== input) return
+          const index = [...list.querySelectorAll(selector)].indexOf(active!)
+          switch (e.key) {
+            case 'ArrowDown':
+              highlight(index + 1)
+              break
+            case 'ArrowUp':
+              highlight(index - 1)
+              break
+            case 'PageDown':
+              highlight(Math.min(index + 7, list.querySelectorAll(selector).length - 1))
+              break
+            case 'PageUp':
+              highlight(Math.max(index - 7, 0))
+              break
+            case 'Enter':
+              if (!e.repeat) active?.click()
+              break
+            default:
+              return
+          }
+          e.preventDefault()
+          e.stopPropagation()
+        }
+        input.addEventListener('input', reset)
+        d.addEventListener('keydown', shortcut)
+        update()
+        return () => {
+          observer.disconnect()
+          input.removeEventListener('input', reset)
+          d.removeEventListener('keydown', shortcut)
+          d.close()
+        }
+      }
+    }
     return () => d.close()
   }, [])
   return (
     <dialog
       ref={node}
+      aria-label={title}
       className={variant}
       onClick={(e) => {
         if (e.target === node.current) onClose()
       }}
       onCancel={(e) => {
+        e.stopPropagation()
         e.preventDefault()
         onClose()
       }}

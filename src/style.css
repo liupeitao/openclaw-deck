@@ -1707,3 +1707,516 @@ dialog .toast {
     display: block;
   }
 }
+dialog:has(.search input:focus) .list .row.keyActive {
+  background: #1b4163;
+  box-shadow: inset 3px 0 var(--cyan);
+  color: white;
+}
+.chooser {
+  width: min(580px, 94vw);
+}
+.chooser .inner {
+  height: min(68vh, 620px);
+}
+.chooser .row small {
+  font: 12px var(--mono);
+  letter-spacing: 0;
+}
+.chatControls {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 12px 22px 4px;
+  flex-shrink: 0;
+}
+.chatControls button,
+.toEnd {
+  border: 1px solid #82caf936;
+  background: #0d243d;
+  padding: 7px 10px;
+  border-radius: 8px;
+  min-width: 0;
+  font-size: 13px;
+  flex-shrink: 1;
+  max-width: 49%;
+  color: #e5f1ff;
+}
+.chatControls button:first-child {
+  max-width: 29%;
+}
+.chatControls button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--cyan);
+}
+.chatControls button svg:last-child {
+  width: 13px;
+  color: var(--dim);
+}
+.switchHint {
+  color: var(--gold);
+  font-size: 12px;
+  margin: 6px 22px;
+  overflow-wrap: anywhere;
+}
+.toEnd {
+  position: absolute;
+  bottom: 175px;
+  right: 35px;
+  color: var(--cyan);
+}
+.log:focus-visible {
+  outline: 1px solid var(--cyan);
+  outline-offset: -1px;
+}
+.log .msg.user {
+  white-space: pre-wrap;
+}
+.log .msg a,
+.fileLink {
+  display: inline;
+  white-space: normal;
+  color: var(--cyan);
+  font-size: inherit;
+  overflow-wrap: anywhere;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.log .msg a svg,
+.fileLink svg {
+  display: inline-block;
+  vertical-align: -2px;
+  margin: 0 3px;
+}
+.codeblock {
+  position: relative;
+}
+.codeblock .ico {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  background: #0b1c2e;
+}
+.codeblock pre {
+  padding-right: 44px;
+}
+.toolcall {
+  border: 1px solid #6187aa47;
+  background: #040f2180;
+  border-radius: 8px;
+  margin: 9px 16px;
+  padding: 0 12px;
+  color: #a6bad2;
+  font-size: 13px;
+}
+.toolcall summary {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  list-style: none;
+  line-height: 3.1;
+}
+.toolcall summary svg:first-child {
+  color: var(--cyan);
+}
+.toolcall.error summary svg:first-child,
+.toolcall.error summary small {
+  color: var(--coral);
+}
+.toolcall[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.toolcall pre,
+.fileview pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #040c19;
+  color: #d4e8ff;
+  font: 13px/1.65 var(--mono);
+  padding: 16px;
+  border-radius: 6px;
+  max-height: 300px;
+  overflow: auto;
+}
+.fileview {
+  padding: 18px;
+}
+.fileview pre {
+  max-height: none;
+}
+.fileview img {
+  max-width: 100%;
+  display: block;
+  margin: auto;
+}
+.preview {
+  width: min(1024px, 95vw);
+}
+.fileview .pdf {
+  position: static;
+  width: 100%;
+  height: auto;
+  touch-action: auto;
+}
+.pdfbar {
+  position: sticky;
+  top: 0;
+  background: #0c1a2c;
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  justify-content: center;
+}
+.typing > :last-child:after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 14px;
+  margin-left: 4px;
+  background: var(--cyan);
+  animation: signal 0.4s infinite alternate;
+}
+@media (max-width: 680px) {
+  .chatControls {
+    padding: 7px 11px 2px;
+    gap: 4px;
+  }
+  .chatControls button {
+    font-size: 12px;
+    gap: 5px;
+    padding: 6px;
+  }
+  .chatControls button svg:last-child {
+    display: none;
+  }
+  .toolcall {
+    margin: 6px 0;
+  }
+}
+.navdock {
+  position: absolute;
+  bottom: 15.5vh;
+  left: var(--gutter);
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 7px;
+  z-index: 3;
+}
+.navdock button,
+.telemetry,
+.near {
+  background: #07162bd4;
+  backdrop-filter: blur(12px);
+  border: 1px solid #78c8ff4a;
+  border-radius: 8px;
+  box-shadow: 0 6px 25px #0003;
+  color: #ddedff;
+  padding: 9px 13px;
+  font-size: 13px;
+}
+.navdock svg {
+  width: 16px;
+  height: 16px;
+  color: var(--cyan);
+}
+.navdock button:hover,
+.telemetry:hover,
+.near:hover {
+  background: #133259ed !important;
+}
+.navdock kbd {
+  margin-left: 5px;
+}
+.telemetry {
+  position: absolute;
+  top: calc(clamp(64px, 8vh, 80px) + 22px);
+  left: 2.6vw;
+  text-align: left;
+  gap: 16px;
+}
+.telemetry small,
+.telemetry b {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 14px;
+}
+.telemetry small {
+  font-size: 12px;
+  color: #90d3ff;
+  margin-top: 3px;
+}
+.near {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  transform: translateX(-50%);
+}
+main.hidden :is(.navdock, .near, .telemetry),
+.flying .hud,
+.flying.free .hud.orbit {
+  display: none;
+}
+.flying .stations {
+  left: auto;
+  right: 2.6vw;
+  transform: none;
+  top: calc(clamp(64px, 8vh, 80px) + 22px);
+}
+.atlas {
+  width: min(1040px, 94vw);
+}
+.atlas .inner {
+  height: min(78dvh, 680px);
+}
+.mapbody {
+  display: grid;
+  grid-template-columns: 1.32fr 1fr;
+  min-height: 0;
+  flex: 1;
+}
+.chart {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 14px;
+  background: radial-gradient(ellipse at center, #16487477, #040e1e 70%);
+  border-right: 1px solid var(--line);
+}
+.places {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+}
+.radar {
+  position: relative;
+  width: min(48vw, 55vh, 515px);
+  aspect-ratio: 1;
+  border: 1px solid #4094c569;
+  border-radius: 50%;
+  background:
+    repeating-linear-gradient(90deg, transparent 0 calc(10% - 1px), #438bc014 calc(10% - 1px) 10%),
+    repeating-linear-gradient(transparent 0 calc(10% - 1px), #438bc014 calc(10% - 1px) 10%),
+    radial-gradient(circle, #78dfff22, transparent 63%);
+  box-shadow: inset 0 0 55px #4ccaff16;
+}
+.radar > svg,
+.radar > button,
+.radar > i,
+.north {
+  position: absolute;
+}
+.radar > svg:first-child {
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  stroke: #51c6ff55;
+  stroke-width: 1.5;
+  stroke-dasharray: 6 5;
+  fill: transparent;
+}
+.radar svg circle {
+  fill: #4abfff08;
+}
+.radar i {
+  width: 5px;
+  height: 5px;
+  transform: translate(-50%, -50%);
+  box-shadow: 0 0 5px currentColor;
+  background: currentColor;
+  border-radius: 50%;
+}
+.radar .mapPin {
+  transform: translate(-50%, -176%);
+  border: 1px solid #75c4ff55;
+  background: #081729;
+  padding: 6px 11px;
+  border-radius: 7px;
+  z-index: 2;
+}
+.radar .mapPin:hover {
+  background: #15446b;
+}
+.radar.mini {
+  width: 88px;
+  border-color: #78cfff42;
+}
+.mini i {
+  width: 2px;
+  height: 2px;
+}
+.north {
+  top: 5px;
+  left: 49%;
+  color: #93cee8;
+  font: 13px var(--mono);
+}
+.crew .inner {
+  height: min(82dvh, 780px);
+}
+.crew textarea {
+  margin: 12px 20px 0;
+  background: #061124;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 12px;
+  resize: vertical;
+  min-height: 70px;
+}
+.crew textarea:focus {
+  border-color: var(--cyan);
+}
+.squadstrip {
+  padding: 0 23px 10px;
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+.squadstrip button {
+  max-width: 45%;
+  padding: 5px 10px;
+  border: 1px solid #6ccfff55;
+  background: #11456488;
+  color: var(--cyan);
+  font-size: 12px;
+  border-radius: 6px;
+}
+@media (min-height: 1060px) {
+  .navdock {
+    bottom: 18vh;
+  }
+}
+@media (max-height: 820px) {
+  .navdock {
+    bottom: 13vh;
+    gap: 4px;
+  }
+  .navdock button {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+}
+@media (max-height: 690px) {
+  .navdock {
+    bottom: 11vh;
+  }
+  .navdock button kbd {
+    display: none;
+  }
+  .flying .stations {
+    top: 62px;
+  }
+}
+@media (max-width: 900px), (max-height: 620px) {
+  .navdock {
+    top: 72px;
+    bottom: auto;
+    left: 14px;
+    gap: 7px;
+  }
+  .navdock button {
+    padding: 7px 9px;
+    font-size: 12px;
+  }
+  .navdock kbd {
+    display: none;
+  }
+  .free .navdock {
+    top: 185px;
+  }
+  .flying .stations {
+    top: 73px;
+    right: 12px;
+  }
+  .telemetry {
+    top: 70px;
+    gap: 10px;
+    padding: 8px;
+    font-size: 12px;
+  }
+  .telemetry .mini {
+    width: 64px;
+  }
+  .free .pinned {
+    display: none;
+  }
+}
+@media (max-width: 740px) {
+  .chart {
+    display: none;
+  }
+  .mapbody {
+    display: flex;
+  }
+  .places {
+    width: 100%;
+  }
+  .navdock button {
+    font-size: 0;
+    gap: 0;
+  }
+  .navdock {
+    top: 74px;
+  }
+  .navdock button svg {
+    width: 19px;
+    height: 19px;
+  }
+}
+.race {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  top: 20vh;
+  min-width: 220px;
+  padding: 12px 22px;
+  gap: 4px;
+  flex-direction: column;
+  border: 1px solid #ffc78477;
+  border-radius: 12px;
+  background: #0a1325df;
+  box-shadow: 0 10px 24px #0005;
+}
+.race b {
+  font: 18px var(--mono);
+  color: #ffc884;
+}
+.race span,
+.race small {
+  font-size: 12px;
+  color: #dfebff;
+}
+.race small {
+  color: var(--mint);
+}
+main.hidden .race {
+  display: none;
+}
+.synthesis small {
+  font-size: 12px;
+  color: #aac2e1;
+}
+.synthesis .btn {
+  font-size: 13px;
+}
+@media (max-width: 900px) {
+  .race {
+    top: 26vh;
+    min-width: 158px;
+    padding: 9px 14px;
+  }
+  .race b {
+    font-size: 15px;
+  }
+}
+.controls .tourAction {
+  color: #8edfff;
+}
+@media (min-width: 861px) and (max-width: 1160px) {
+  .controls .tourAction {
+    display: none;
+  }
+}

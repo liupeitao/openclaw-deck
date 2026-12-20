@@ -1,5 +1,21 @@
-export type Agent = { id: string; name: string; model: string }
-export type Session = {
+export type ModelInfo = { levels?: string[]; thinking?: string; modelId?: string; locked?: boolean }
+export type Model = ModelInfo & {
+  id: string
+  name: string
+  provider: string
+  available: boolean
+  window?: number
+}
+export type ToolCall = {
+  id: string
+  name: string
+  phase: string
+  args: string
+  output: string
+  append?: boolean
+}
+export type Agent = ModelInfo & { id: string; name: string; model: string }
+export type Session = ModelInfo & {
   id: string
   agent: string
   title: string
@@ -42,8 +58,17 @@ export type Summary = {
 }
 export type Run = { time: number; duration: number; text: string; status: string }
 export type Entry = { time: number; action: string; result: string; target: string; requestId: string }
-export type Msg = { time: number; role: string; text: string }
-export type Live = { id: string; run: string; text: string; state: string; error?: string; received?: number }
+export type Msg = { tool?: ToolCall; time: number; role: string; text: string }
+export type Live = {
+  tool?: ToolCall
+  tools?: ToolCall[]
+  id: string
+  run: string
+  text: string
+  state: string
+  error?: string
+  received?: number
+}
 export const initial: Summary = {
   online: false,
   write: false,

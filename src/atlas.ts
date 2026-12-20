@@ -1,0 +1,68 @@
+export const districts = [
+  { name: '天穹港', code: 'ORBIT', x: 0, z: -256, y: -8, color: '#37e1ff', info: '穿过五重光环，抵达空港' },
+  { name: '星火工坊', code: 'FORGE', x: 274, z: -125, y: 26, color: '#ff7640', info: '赤焰熔炉与环形反应堆' },
+  { name: '浮光庭院', code: 'GROVE', x: 212, z: 225, y: 36, color: '#f083ff', info: '悬浮花园与发光树冠' },
+  { name: '潮汐中枢', code: 'TIDAL', x: -205, z: 229, y: 8, color: '#2df8bb', info: '量子穹顶与水上高架' },
+  { name: '星轨塔', code: 'SPIRE', x: -285, z: -121, y: 50, color: '#9486ff', info: '旋转星盘与高空观测塔' },
+]
+export function locationOf(n: number) {
+  const station = n % districts.length,
+    d = districts[station]
+  const angle = Math.floor(n / districts.length) * 2.399
+  const r = 17 + 4 * (Math.floor(n / districts.length) % 5)
+  return {
+    x: d.x + r * Math.sin(angle),
+    y: d.y + 2 + Math.floor(n / 25) * 4,
+    z: d.z + r * Math.cos(angle),
+    station,
+  }
+}
+export const skins = [
+  '#ff5432',
+  '#1fc8ff',
+  '#ad7aff',
+  '#33efaa',
+  '#ff9e14',
+  '#617bfb',
+  '#e666d8',
+  '#cee3ff',
+  '#e1ef47',
+  '#12dbcd',
+  '#ff427b',
+  '#3490ff',
+  '#ffe2ad',
+  '#7fffe8',
+  '#ed665a',
+  '#a584ff',
+  '#f4f4f5',
+  '#85ce38',
+  '#ffa34e',
+  '#e4364b',
+  '#41f3f5',
+  '#5ba5ee',
+  '#aaffcc',
+  '#da84ed',
+  '#e27625',
+]
+export const frames = ['龙虾', '巡隼', '灵猫', '守卫', '信使', '白鲸', '武士']
+export const gates = [
+  [-0.5, -9],
+  [-4, -3],
+  [4, 2],
+  [-4, -5],
+  [2, 4],
+].map(([x, y], i) => ({ x, y, z: -62 - i * 38 }))
+export type Trial = { count: number; seconds: number; best: number; guide: string }
+export type Flight = {
+  trial?: Trial
+  x: number
+  z: number
+  y: number
+  speed: number
+  heading: number
+  near: string
+  range: number
+  district: string
+  target: string
+  distance: number
+}

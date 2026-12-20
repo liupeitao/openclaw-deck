@@ -69,3 +69,51 @@ test('a late abort cannot stop a different run', async () => {
     false,
   )
 })
+
+import { eventTool, messagesOf, previewPath } from '../server/conversation.mjs'
+test('model and thinking level are constrained to gateway capability metadata', async () => {
+  const { b, calls } = fixture()
+  await b.overview()
+  const create = (opt) => b.handle('create', { agent: 'nova', requestId: randomUUID(), ...opt })
+  await assert.rejects(create({ model: 'other/Deep' }))
+  await assert.rejects(create({ model: 'test/Deep', thinking: 'super' }))
+  await create({ model: 'test/Deep', thinking: 'high' })
+  const sent = calls.filter(([m]) => m === 'sessions.create')
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0][1].thinkingLevel, 'high')
+})
+test('preview never asks the gateway for paths beyond the workspace, hidden files or private keys', () => {
+  const ws = '/home/test/workspace'
+  for (const path of [
+    '../test',
+    '/home/test/workspace2/report.pdf',
+    'file:///etc/hosts',
+    '/.env',
+    '//share',
+    'http://example.test/x',
+    'docs/.git/config',
+    '.env',
+    'cert.pem',
+    'id_ed25519',
+    'a\\b',
+  ]) {
+    assert.throws(() => previewPath(path, ws))
+  }
+  assert.equal(previewPath('file://' + ws + '/docs/协议.md', ws), 'docs/协议.md')
+  assert.equal(previewPath('sandbox:/home/test/workspace/a.png', ws), 'a.png')
+})
+test('streamed tool events and history pair calls and results, with common secret fields masked', () => {
+  const call = { type: 'toolCall', id: 't', name: 'read', arguments: { api_key: 'hidden' } }
+  const result = { role: 'toolResult', toolCallId: 't', content: 'token=hidden ok' }
+  const entries = messagesOf([{ role: 'assistant', content: [call] }, result])
+  assert.equal(entries.length, 1)
+  assert.equal(entries[0].tool.phase, 'done')
+  assert.ok(!JSON.stringify(entries).includes('hidden'))
+  assert.equal(
+    eventTool({ data: { phase: 'result', toolCallId: 't', result: { token: 'hidden' } } }).output.includes(
+      'hidden',
+    ),
+    false,
+  )
+  assert.deepEqual(messagesOf([result], true), [])
+})

@@ -1,7 +1,7 @@
 # 美术资源
 
 - 城市天际线使用内置 image_gen 工具生成，项目文件为 public/horizon.webp。作为远景天空使用。最终提示词见下方。
-- public/claw.svg 为本项目绘制的界面图标。机械龙虾、甲板、金属部件、灯光、飞行器、城市近景、粒子和表面纹理由 src/model.ts、src/world.ts、src/deck.ts 实时构建。public/deck.webp 是关闭 UI 后截取的兼容模式背景。
+- public/claw.svg 为本项目绘制的界面图标。机械龙虾、甲板、金属部件、灯光、飞行器、城市近景、粒子和表面纹理由 src/model.ts、src/fleet.ts、src/city.ts、src/world.ts、src/optics.ts 和 src/deck.ts 实时构建。public/deck.webp 是关闭 UI 后截取的兼容模式背景。
 - 界面图标使用 Lucide，字体使用 Space Grotesk、IBM Plex Mono 和系统中文字体。第三方许可见 dist/bundled-licenses.md。
 
 ## 城市天际线提示词

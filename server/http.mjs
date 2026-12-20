@@ -12,6 +12,7 @@ const mime = {
   '.svg': 'image/svg+xml',
   '.css': 'text/css',
   '.js': 'text/javascript',
+  '.mjs': 'text/javascript',
   '.woff2': 'font/woff2',
 }
 export async function serve({ board, port, root, logReader = () => [], idle = 0 }) {

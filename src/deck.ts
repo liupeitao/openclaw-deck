@@ -1,10 +1,20 @@
 import * as T from 'three'
-import { tau, mat, lit, mesh, group, box, orb, disk, wire, batch, canvasMap, type Flare } from './model'
+import { tau, mat, lit, mesh, group, box, disk, wire, batch, canvasMap, type Flare } from './model'
 let seed = 71
 function rnd() {
   seed = (seed * 16807) % 2147483647
   return seed / 2147483647
 }
+export const skyline = `
+    uniform sampler2D tex;
+    vec3 horizon(vec3 dir){
+      vec3 v=normalize(dir);float x=atan(v.x,-v.z);float y=asin(v.y);
+      vec2 uv=vec2(.5+x*0.63661977,.574+y*1.98);
+      vec3 col=texture2D(tex,uv).rgb;
+      col=mix(vec3(.001,.003,.014),col,smoothstep(.0,.22,uv.y)*(1.-smoothstep(.84,1.,uv.y)));
+      return col*vec3(.71,.73,.85);
+    }
+    `
 export function sky(scene: T.Scene) {
   const tex = new T.TextureLoader().load('/horizon.webp')
   tex.wrapS = T.MirroredRepeatWrapping
@@ -15,17 +25,14 @@ export function sky(scene: T.Scene) {
     depthWrite: false,
     vertexShader: `varying vec3 dir;
       void main(){dir=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
-    fragmentShader: `varying vec3 dir;uniform sampler2D tex;
+    fragmentShader: `varying vec3 dir;
+    ${skyline}
     void main(){
-      vec3 v=normalize(dir);float x=atan(v.x,-v.z);float y=asin(v.y);
-      vec2 uv=vec2(.5+x*0.63661977,.574+y*1.98);
-      vec3 col=texture2D(tex,uv).rgb;
-      col=mix(vec3(.001,.003,.014),col,smoothstep(.0,.22,uv.y)*(1.-smoothstep(.84,1.,uv.y)));
-      gl_FragColor=vec4(col*vec3(.71,.73,.85),1.);
+      gl_FragColor=vec4(horizon(dir),1.);
       #include <colorspace_fragment>
     }`,
   })
-  const bg = mesh(scene, new T.SphereGeometry(130, 64, 32), skyMat)
+  const bg = mesh(scene, new T.SphereGeometry(1250, 64, 32), skyMat)
   bg.renderOrder = -5
   return bg
 }
@@ -310,83 +317,10 @@ export function deck(scene: T.Scene, glow: Flare) {
 }
 
 export function traffic(scene: T.Scene, glow: Flare) {
-  const things = group(scene)
   const building = mat(0x0c1932, 0.58, 0.51),
-    glass = lit(0x102e5c),
-    sign = lit(0x22bdef),
     white = lit(0xcbefff),
     red = lit(0xff421e)
-  const facade = canvasMap(1024, 1024, (c) => {
-    c.fillStyle = '#061127'
-    c.fillRect(0, 0, 1024, 1024)
-    for (let i = 0; i < 8; i++) {
-      const left = i * 128
-      for (let f = 0; f < 90; f++) {
-        const y = f * 12
-        c.fillStyle = rnd() > 0.2 ? '#0c1a34' : '#11213f'
-        c.fillRect(left, y, 127, 11)
-        const b = rnd()
-        for (let j = 0; j < 20; j++) {
-          c.fillStyle = b > 0.8 ? '#133e6b' : '#071225'
-          if (rnd() > (b > 0.75 ? 0.6 : 0.9))
-            c.fillStyle = ['#316a9e', '#64bbee', '#3c88ad', '#1c3761', '#ff7555'][Math.floor(rnd() * 4.1)]
-          c.fillRect(left + j * 6 + 5, y + 2, 4, 4)
-        }
-      }
-      for (let k = 0; k < 4; k++) {
-        const x = left + k * 32
-        c.fillStyle = '#142949'
-        c.fillRect(x, 0, 4, 1024)
-        c.fillStyle = '#061029'
-        c.fillRect(x + 4, 0, 2, 1024)
-      }
-      c.fillStyle = '#36c8ff'
-      c.fillRect(left + 121, 4, 2, 60 + rnd() * 175)
-      c.fillStyle = '#050f1e'
-      c.fillRect(left + 10, 52, 5, 170)
-      for (let j = 0; j < 4; j++) {
-        const y = Math.floor(rnd() * 21) * 36
-        c.fillStyle = '#070e21'
-        c.fillRect(left, y, 128, 24)
-        c.fillStyle = ['#1786ed', '#ff422f', '#ab68fe', '#74d5ff'][Math.floor(rnd() * 4)]
-        c.fillRect(left, y + 6, 127, 2)
-        c.fillRect(left + 6, y + 11, 92, 1)
-      }
-      c.fillStyle = '#0e1b31'
-      c.fillRect(left, 0, 128, 16)
-    }
-  })
-  facade.anisotropy = 4
-  const windows = new T.MeshBasicMaterial({ map: facade, color: 0xbbc5e0 })
   const cars: T.Group[] = []
-  for (let i = 0; i < 64; i++) {
-    const a = group(things)
-    a.rotation.y = (i * tau) / 64
-    const radius = 27 + rnd() * 40,
-      h = rnd() * 16 - 5
-    const it = group(a, 0, 0, -radius)
-    if (i <= 7 || i >= 57) continue
-    const tower = box(it, windows, 4, 36, 4, 0, h - 18, 0)
-    const uv = tower.geometry.getAttribute('uv')
-    for (let p = 0; p < uv.count; p++) uv.setX(p, (uv.getX(p) + (i % 8)) * 0.125)
-    for (let n = 0; n < 3; n++)
-      box(it, building, 0.2, 0.3 + rnd() * 0.6, 0.22, 1.48 - n * 0.53, h + 0.19, 1.59)
-    for (const x of [-1.97, 1.97]) {
-      box(it, glass, 0.16, 5, 0.2, x, h - 2.1, 1.99)
-      box(it, sign, 0.031, 3.8, 0.22, x, h - 1.6, 2.01)
-      glow(it, 0x098ae8, x, h - 1.4, 2.17, 1.55, 7, 0.38)
-    }
-    box(it, glass, 3.812, 1.45, 3.6, 0, h + 0.16, 0)
-    box(it, building, 2.91, 2.64, 2.35, 0.351, h, 0)
-    box(it, building, 0.101, 4, 0.101, 0.71, h + 2.01, 0)
-    for (let j = 0; j < 4; j++) {
-      box(it, rnd() < 0.42 ? glass : sign, rnd() * 2.9, 0.05, 0.058, 0, h - j * 0.611, 2)
-      if (j % 4 === 1) box(it, sign, 0.031, 3, 0.1, 1.813, h - j * 0.611, 1.99)
-    }
-    orb(it, red, 0.71, h + 4.1, 0, 0.085)
-    glow(it, 0xff3f11, 0.71, h + 4.1, 0.08, 1.56)
-  }
-  batch(things)
   for (let i = 0; i < 20; i++) {
     const a = group(scene)
     const car = group(a, 0, 0, -(18 + rnd() * 35))

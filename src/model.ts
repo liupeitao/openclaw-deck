@@ -210,6 +210,21 @@ export function lobster(scene: T.Scene, glow: Flare) {
     blue = lit(0x00caff),
     amber = lit(0xffb779),
     white = lit(0xffede1)
+  // Rear thruster cluster with an inset pressure gauge.
+  for (const [m, r, z] of [
+    [crimson, 0.391, -0.534],
+    [carbon, 0.326, -0.593],
+    [silver, 0.28, -0.626],
+    [black, 0.248, -0.654],
+    [blue, 0.186, -0.677],
+    [cyan, 0.114, -0.695],
+  ] as const) {
+    disk(body, m, r, 0.066, 0, 0.129, z, 16).rotation.x = Math.PI * 0.5
+  }
+  for (const side of [-1, 1])
+    for (let n = 0; n < 3; n++)
+      box(body, n === 1 ? amber : carbon, 0.076, 0.036, 0.12, side * 0.457, 0.24 - n * 0.089, -0.509)
+  glow(body, 0x27dbff, 0, 0.129, -0.76, 1.08)
   // Armoured carapace, inset faceplate and temple bearings
   box(body, red, 1.54, 1.2, 1.25, 0, 0.165, -0.015, 0.53)
   box(body, crimson, 1.443, 0.91, 0.94, 0, 0.1, 0.176, 0.43)

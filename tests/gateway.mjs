@@ -9,23 +9,70 @@ import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { connect, cronWrite } from '../server/gateway.mjs'
 import { Board } from '../server/board.mjs'
+import { testPdf } from './fixture.mjs'
 const root = mkdtempSync(join(tmpdir(), 'deck-test-'))
 const state = join(root, '.openclaw')
 mkdirSync(state, { mode: 0o700 })
 const token = randomUUID()
+let called = false
 const model = createServer(async (req, res) => {
+  let raw = ''
   for await (const chunk of req) {
+    raw += chunk
   }
   if (!req.url.endsWith('/chat/completions')) {
     res.writeHead(404)
     res.end()
     return
   }
+  console.log('model call', JSON.parse(raw).model)
   res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+  const wantsTool = !called && JSON.parse(raw).tools?.some((t) => t.function?.name === 'tool_search')
+  console.log(
+    'tools',
+    JSON.parse(raw)
+      .tools?.map((t) => t.function.name)
+      ?.slice(0, 5),
+    wantsTool,
+  )
+  called ||= wantsTool
+  if (wantsTool) {
+    res.write(
+      'data: ' +
+        JSON.stringify({
+          id: 'local',
+          object: 'chat.completion.chunk',
+          created: Math.floor(Date.now() / 1000),
+          model: 'local-alt',
+          choices: [
+            {
+              index: 0,
+              delta: {
+                role: 'assistant',
+                tool_calls: [
+                  {
+                    index: 0,
+                    id: 'call_123',
+                    type: 'function',
+                    function: { name: 'tool_search', arguments: '{"query":"session_status"}' },
+                  },
+                ],
+              },
+              finish_reason: 'tool_calls',
+            },
+          ],
+        }) +
+        '\n\n',
+    )
+    res.end('data: [DONE]\n\n')
+    return
+  }
   for (const [delta, finish_reason] of [
-    [{ role: 'assistant', content: 'DECK_OK' }, null],
+    [{ role: 'assistant', content: 'DECK_' }, null],
+    [{ content: 'OK' }, null],
     [{}, 'stop'],
-  ])
+  ]) {
+    await delay(400)
     res.write(
       'data: ' +
         JSON.stringify({
@@ -37,6 +84,7 @@ const model = createServer(async (req, res) => {
         }) +
         '\n\n',
     )
+  }
   res.end('data: [DONE]\n\n')
 })
 await new Promise((ok) => model.listen(0, '127.0.0.1', ok))
@@ -66,7 +114,10 @@ const config = {
         baseUrl: 'http://127.0.0.1:' + model.address().port + '/v1',
         api: 'openai-completions',
         apiKey: 'local',
-        models: [{ id: 'local-test', name: 'Test' }],
+        models: [
+          { id: 'local-test', name: 'Test', reasoning: true },
+          { id: 'local-alt', name: 'Alt', reasoning: true },
+        ],
       },
     },
   },
@@ -95,10 +146,15 @@ let log = '',
   lastChat
 for (const stream of [child.stderr, child.stdout])
   stream.on('data', (buf) => (log = (log + buf.toString()).slice(-4000)))
+const events = []
 const b = new Board({
   cronWrite,
   emit: (name, event) => {
-    if (name === 'chat') lastChat = event
+    if (name === 'chat') {
+      lastChat = event
+      events.push(event)
+      console.log('event', event.state, event.tool?.name, event.tool?.phase, event.text?.length)
+    }
   },
 })
 try {
@@ -110,7 +166,36 @@ try {
   console.log('Gateway', data.version, b.scopes, data.errors)
   const { id } = await b.handle('create', { agent: data.defaultId, requestId: randomUUID() })
   console.log('session created')
-  const result = await b.handle('send', { id, text: 'Reply DECK_OK', requestId: randomUUID() })
+  const catalog = await b.handle('models', { id })
+  const alt = catalog.models.find((m) => m.id === 'test/local-alt')
+  console.log('catalog', catalog.models.length, alt)
+  assert.ok(alt)
+  mkdirSync(join(root, 'workspace'), { recursive: true })
+  writeFileSync(join(root, 'workspace', 'example.md'), 'Deck file example')
+  const file = await b.handle('preview', { id, path: 'example.md' })
+  assert.equal(file.content, 'Deck file example')
+  console.log('preview ok')
+  writeFileSync(join(root, 'workspace', 'sample.pdf'), testPdf())
+  const pdf = await b.handle('preview', { id, path: join(root, 'workspace', 'sample.pdf') })
+  console.log('pdf', pdf.base64, pdf.mime)
+  assert.ok(pdf.base64 && pdf.mime === 'application/pdf')
+  writeFileSync(
+    join(root, 'workspace', 'sample.png'),
+    Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+      'base64',
+    ),
+  )
+  const png = await b.handle('preview', { id, path: 'sample.png' })
+  assert.ok(png.base64 && png.mime === 'image/png')
+  console.log('image ok')
+  const result = await b.handle('send', {
+    id,
+    model: alt.id,
+    thinking: alt.levels.find((l) => l === 'low'),
+    text: 'Reply DECK_OK',
+    requestId: randomUUID(),
+  })
   console.log('send accepted', !!result.run)
   for (let i = 0; i < 35 && !['final', 'error'].includes(lastChat?.state); i++) await delay(500)
   const { messages } = await b.handle('history', { id })
@@ -118,8 +203,24 @@ try {
     'chat event',
     lastChat?.state,
     lastChat?.error || '',
-    messages.map((m) => [m.role, m.text.slice(0, 100)]),
+    messages.map((m) => [m.role, m.tool?.name || m.text.slice(0, 100)]),
   )
+  assert.ok(events.some((e) => e.state === 'delta' && e.text))
+  assert.ok(events.some((e) => e.tool?.phase === 'running'))
+  assert.ok(events.some((e) => e.tool?.phase === 'done'))
+  assert.equal(lastChat.state, 'final')
+  assert.ok(messages.some((m) => m.tool?.name === 'tool_search' && m.tool?.output))
+  assert.ok(!events.some((e) => e.state === 'status' || (e.state === 'delta' && !e.text)))
+  const newSession = await b.handle('create', {
+    agent: data.defaultId,
+    model: alt.id,
+    thinking: 'high',
+    requestId: randomUUID(),
+  })
+  const created = (await b.overview()).sessions.find((s) => s.id === newSession.id)
+  console.log('model on create', created?.modelId, created?.thinking)
+  assert.ok(created?.modelId.includes('local-alt'))
+  assert.equal(created?.thinking, 'high')
   let admin
   const job = await new Promise((resolve, reject) => {
     connect({

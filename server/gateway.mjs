@@ -28,13 +28,32 @@ export async function connect(handlers, readonly = false) {
     clientName: 'cli',
     mode: 'cli',
     clientDisplayName: 'OpenClaw Deck',
-    clientVersion: '1.0.0',
+    clientVersion: '2.0.0',
+    caps: ['tool-events'],
     role: 'operator',
     scopes: readonly ? ['operator.read'] : ['operator.read', 'operator.write', 'operator.cron'],
     sharedStateMode: 'read-only',
     requestTimeoutMs: 16000,
     ...handlers,
   })
+  // Resolve only the short-lived artifact grant bound to this loopback connection.
+  client.readArtifact = async (path, max) => {
+    if (!/^\/api\/artifacts\/download\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(path))
+      throw Error('网关返回的文件地址无效')
+    const response = await fetch('http://127.0.0.1:' + port + path, {
+      redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+    })
+    if (!response.ok || !response.body) throw Error('该文件暂时无法预览')
+    const chunks = []
+    let bytes = 0
+    for await (const chunk of response.body) {
+      bytes += chunk.length
+      if (bytes > max) throw Error('文件超过 4 MB 预览限制')
+      chunks.push(chunk)
+    }
+    return Buffer.concat(chunks)
+  }
   client.start()
   return client
 }

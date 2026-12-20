@@ -1,14 +1,28 @@
+import { optics } from './optics'
 import * as T from 'three'
 import { deck, sky, traffic } from './deck'
-import { lobster, lights, studio } from './model'
+import { lights, studio } from './model'
+import { metropolis } from './city'
+import { fleet, type Roster } from './fleet'
+import { districts, locationOf, gates, type Flight, type Trial } from './atlas'
 
 export type WorldControls = {
+  launch: (target?: number, agent?: number) => void
   home: () => void
   station: (i: number) => void
   jump: () => void
   dispose: () => void
 }
-export type Options = { busy: boolean; paused: boolean; reduced: boolean; quality: number; panel: boolean }
+export type Options = {
+  roster?: Roster
+  onFlight?: (state: Flight | null) => void
+  interact?: (id: string) => void
+  busy: boolean
+  paused: boolean
+  reduced: boolean
+  quality: number
+  panel: boolean
+}
 export function world(
   canvas: HTMLCanvasElement,
   opts: Options,
@@ -22,14 +36,158 @@ export function world(
     powerPreference: 'high-performance',
     alpha: false,
   })
+  const compositor = optics(renderer)
   const scene = new T.Scene(),
-    camera = new T.PerspectiveCamera(40, 1, 0.05, 160)
+    camera = new T.PerspectiveCamera(40, 1, 0.08, 1800)
   const glow = lights(),
     env = studio(scene),
     bg = sky(scene)
   const animateDeck = deck(scene, glow),
     animateTraffic = traffic(scene, glow)
-  const robot = lobster(scene, glow)
+  scene.fog = new T.FogExp2(0x102955, 0.0039)
+  const city = metropolis(scene, glow, (bg.material as T.ShaderMaterial).uniforms.tex.value),
+    ships = fleet(scene, glow)
+  const pilot = new T.Vector3(),
+    velocity = new T.Vector3(),
+    up = new T.Vector3(0, 1, 0),
+    heading = new T.Vector3()
+  let flight = false,
+    yaw = 0,
+    pitch = 0.165,
+    zoom = 8,
+    homeFov = 40,
+    roll = 0,
+    nearest = '',
+    lastHud = 0
+  let waypoint: { point: T.Vector3; name: string } | undefined
+
+  const tour = new T.CatmullRomCurve3(
+    [
+      [0, 76, -133],
+      [72, 83, -241],
+      [278, 97, -175],
+      [347, 92, -13],
+      [265, 80, 170],
+      [126, 87, 272],
+      [-128, 91, 254],
+      [-258, 76, 151],
+      [-343, 107, -51],
+      [-228, 106, -201],
+      [-52, 83, -241],
+      [-11, 66, 33],
+    ].map(([x, y, z]) => new T.Vector3(x, y, z)),
+    true,
+  )
+  const tourLength = tour.getLength()
+  let cruise = false,
+    route = 0,
+    joining = false
+  let trial: Trial | undefined
+  const bestKey = 'oc.deck:gate.best'
+  function raceStep(dt: number) {
+    if (!trial || trial.count === gates.length) return
+    if (trial.seconds || velocity.length() > 0.05) trial.seconds += dt
+    const g = gates[trial.count],
+      dx = g.x - pilot.x,
+      dy = g.y - pilot.y - 2.2,
+      dz = pilot.z - g.z
+    if (Math.abs(dz) < 2.6 && Math.hypot(dx, dy) < 8.7) {
+      trial.count++
+      if (trial.count === gates.length) {
+        trial.guide = '完成'
+        if (!trial.best || trial.seconds < trial.best) {
+          trial.guide = '个人最佳'
+          trial.best = trial.seconds
+          try {
+            localStorage.setItem(bestKey, String(trial.seconds))
+          } catch {}
+        }
+        return
+      }
+    }
+    trial.guide = !trial.seconds
+      ? '按 W 出发 · Q 降低高度'
+      : dz < -2
+        ? '按 S 回到上一道环'
+        : (Math.abs(dx) > 3 ? (dx > 0 ? 'D 向右 ' : 'A 向左 ') : '') +
+          (Math.abs(dy) > 3 ? (dy > 0 ? 'E 上升 ' : 'Q 下降 ') : '') +
+          Math.round(Math.max(0, dz)) +
+          ' m'
+  }
+  const lead = new T.Vector3()
+  function stop() {
+    cruise = false
+    waypoint = undefined
+    velocity.set(0, 0, 0)
+  }
+  function leave() {
+    trial = undefined
+    stop()
+    flight = false
+    pilot.set(0, 0, 0)
+    velocity.set(0, 0, 0)
+    waypoint = undefined
+    roll = 0
+    lastHud = 0
+    opts.onFlight?.(null)
+  }
+  function launch(target?: number, agent?: number) {
+    if (!flight) {
+      freeMode(true)
+      flight = true
+      pitch = 0.165
+      yaw = 0
+      zoom = 8
+    }
+    trial = undefined
+    if (target === -2) {
+      stop()
+      keys.clear()
+      pilot.set(0, 1.8, -19)
+      pitch = 0.19
+      yaw = 0
+      zoom = 8
+      camera.position.set(0, 6.1, -11)
+      camera.lookAt(0, 4.9, -19)
+      let best = 0
+      try {
+        best = Number(localStorage.getItem(bestKey)) || 0
+      } catch {}
+      trial = { count: 0, seconds: 0, guide: '按 W 出发', best }
+      return
+    }
+    if (target === -1) {
+      if (cruise) {
+        stop()
+        return
+      }
+      let nearest = Infinity
+      for (let j = 0; j < 90; j++) {
+        const d = tour.getPointAt(j / 90, lead).distanceTo(pilot)
+        if (d < nearest) {
+          nearest = d
+          route = j / 90
+        }
+      }
+      if (pilot.length() < 10) route = 0
+      cruise = true
+      joining = true
+      pitch = 0.37
+      waypoint = { point: tour.getPointAt(route), name: '巡航' }
+      return
+    }
+    cruise = false
+    const a = agent != null ? opts.roster?.agents[agent] : undefined
+    const to = agent != null ? locationOf(agent) : target != null ? districts[target] : undefined
+    if (to) {
+      pitch = 0.19
+      waypoint = {
+        point: new T.Vector3(to.x, to.y + (a ? 0 : 4), to.z + (a ? 4.7 : 28)),
+        name: a?.name || districts[target!].name,
+      }
+    }
+    lastHud = -1000
+  }
   const homePos = new T.Vector3(0, 3.36, 9.5),
     dest = homePos.clone(),
     look = new T.Vector3(0, 1.9, 0)
@@ -68,6 +226,7 @@ export function world(
     ratio = w / h
     camera.aspect = ratio
     camera.fov = w > 860 ? Math.max(40, Math.min(56, 41 / ratio)) : Math.max(40, Math.min(67, 33.6 / ratio))
+    homeFov = camera.fov
     camera.updateProjectionMatrix()
     anchors.forEach((a, i) => {
       const r = +a.dataset.station!
@@ -88,12 +247,22 @@ export function world(
     }
   }
   function home() {
+    if (pilot.length() > 24) {
+      camera.position.copy(homePos)
+      camera.lookAt(look)
+    }
+    leave()
     freeMode(false)
     dest.copy(homePos)
     keys.clear()
     target.setFromRotationMatrix(new T.Matrix4().lookAt(homePos, look, camera.up))
   }
   function station(i: number) {
+    leave()
+    if (camera.position.length() > 30) {
+      camera.position.copy(homePos)
+      camera.lookAt(look)
+    }
     const p = anchorPos[i]
     if (!p) return
     freeMode(true)
@@ -105,19 +274,22 @@ export function world(
   function jump() {
     if (!opts.reduced) turn = 0
   }
-  const ray = new T.Raycaster(),
-    uv = new T.Vector2()
-  function pick() {
-    uv.set(mx, -my)
-    ray.setFromCamera(uv, camera)
-    return ray.intersectObject(robot.actor, true).some((hit) => hit.object instanceof T.Mesh)
-  }
+  const pick = () => ships.pick(camera, mx, my)
   function onMove(e: PointerEvent) {
+    if (opts.panel) return
     mx = (e.clientX / innerWidth) * 2 - 1
     my = (e.clientY / innerHeight) * 2 - 1
     if (pressed) {
       if (!drag && Math.hypot(e.clientX - px, e.clientY - py) < 4) return
       drag = true
+      if (flight) {
+        if (waypoint) stop()
+        yaw -= (e.clientX - px) * 0.004
+        pitch = T.MathUtils.clamp(pitch + (e.clientY - py) * 0.003, -0.56, 1.14)
+        px = e.clientX
+        py = e.clientY
+        return
+      }
       freeMode(true)
       rot.y -= (e.clientX - px) * 0.003
       rot.x = T.MathUtils.clamp(rot.x - (e.clientY - py) * 0.0027, -1.34, 0.9)
@@ -125,7 +297,7 @@ export function world(
       px = e.clientX
       py = e.clientY
     } else if (e.target === canvas) {
-      hover = pick()
+      hover = !!pick()
       canvas.style.cursor = hover ? 'pointer' : 'grab'
     }
   }
@@ -147,9 +319,11 @@ export function world(
     (e) => {
       if (pressed && !drag) {
         onMove(e)
-        if (pick()) {
+        const id = pick()
+        if (id) {
           jump()
-          select()
+          if (id === opts.roster?.selected || !opts.roster?.agents.length) select()
+          else opts.interact?.(id)
         }
       }
       pressed = false
@@ -170,6 +344,10 @@ export function world(
     (e) => {
       if (opts.panel) return
       e.preventDefault()
+      if (flight) {
+        zoom = T.MathUtils.clamp(zoom + e.deltaY * 0.008, 4.2, 24)
+        return
+      }
       freeMode(true)
       dest.addScaledVector(camera.getWorldDirection(tmp), T.MathUtils.clamp(-e.deltaY * 0.006, -1, 1))
     },
@@ -196,17 +374,23 @@ export function world(
           'KeyE',
           'KeyQ',
           'ShiftLeft',
+          'ShiftRight',
           'ArrowUp',
           'ArrowDown',
           'ArrowRight',
           'ArrowLeft',
         ].includes(e.code)
       ) {
-        if (e.code !== 'ShiftLeft') {
-          freeMode(true)
+        if (!e.code.startsWith('Shift')) {
+          if (!flight) launch()
           e.preventDefault()
         }
         keys.add(e.code)
+      }
+      if (!e.repeat && e.code === 'KeyF') opts.interact?.(nearest || opts.roster?.selected || '')
+      if (e.code === 'Space' && flight && (waypoint || !(e.target as HTMLElement)?.closest('button'))) {
+        e.preventDefault()
+        stop()
       }
       if (e.code === 'Home' || e.code === 'KeyR') home()
     },
@@ -224,6 +408,25 @@ export function world(
   window.addEventListener('resize', resize, { signal })
   canvas.addEventListener('webglcontextlost', onLoss, { signal })
   resize()
+  scene.add(camera)
+  const tracers = Array.from({ length: 122 }, (_, i) => {
+    const a = i * 2.399,
+      r = 3.6 + Math.random() * 9
+    return [r * Math.cos(a), r * Math.sin(a), Math.random() * 27]
+  })
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.BufferAttribute(new Float32Array(tracers.length * 6), 3))
+  const streaks = new T.LineSegments(
+    geometry,
+    new T.LineBasicMaterial({
+      color: 0x98caff,
+      blending: T.AdditiveBlending,
+      transparent: true,
+      depthWrite: false,
+    }),
+  )
+  streaks.frustumCulled = false
+  camera.add(streaks)
   const down = (key: string) => Number(keys.has(key))
   function frame(now: number) {
     id = requestAnimationFrame(frame)
@@ -238,31 +441,100 @@ export function world(
     lastPaint = now
     if (!opts.reduced && !opts.paused) t += dt
     if (opts.panel) keys.clear()
-    const speed = (down('ShiftLeft') ? 10 : 4) * dt
-    if (free && keys.size) {
-      const offset = tmp
-        .set(down('KeyD') - down('KeyA'), 0, down('KeyS') - down('KeyW'))
-        .applyQuaternion(target)
-      offset.y += down('KeyE') - down('KeyQ')
-      dest.addScaledVector(offset, speed)
-      rot.y += dt * (down('ArrowLeft') - down('ArrowRight'))
-      rot.x = T.MathUtils.clamp(rot.x + dt * (down('ArrowUp') - down('ArrowDown')), -1.34, 0.9)
-      target.setFromEuler(rot)
+    const sprint = down('ShiftLeft') || down('ShiftRight')
+    if (flight && !opts.panel) {
+      const strafe = down('KeyD') - down('KeyA'),
+        forward = down('KeyW') - down('KeyS'),
+        lift = down('KeyE') - down('KeyQ')
+      yaw += dt * 1.72 * (down('ArrowLeft') - down('ArrowRight'))
+      pitch = T.MathUtils.clamp(pitch + dt * (down('ArrowDown') - down('ArrowUp')), -0.56, 1.14)
+      if (
+        strafe ||
+        forward ||
+        lift ||
+        down('ArrowUp') ||
+        down('ArrowDown') ||
+        down('ArrowLeft') ||
+        down('ArrowRight')
+      ) {
+        waypoint = undefined
+        cruise = false
+      }
+      const top = sprint ? 62 : 20
+      heading.set(strafe, lift, -forward).applyAxisAngle(up, yaw).normalize().multiplyScalar(top)
+      if (cruise && waypoint) {
+        if (joining && pilot.distanceTo(waypoint.point) < 14) joining = false
+        if (!joining) {
+          route = (route + (dt * 47) / tourLength) % 1
+          tour.getPointAt((route + 27 / tourLength) % 1, waypoint.point)
+        }
+        heading.copy(waypoint.point).sub(pilot)
+        if (joining && heading.length() > 22) heading.y *= Math.max(1, Math.hypot(heading.x, heading.z) / 24)
+        const angle = Math.atan2(-heading.x, -heading.z) - yaw
+        const turnAngle = Math.atan2(Math.sin(angle), Math.cos(angle))
+        yaw += turnAngle * (1 - Math.exp(-dt * 4))
+        roll += (T.MathUtils.clamp(turnAngle, -0.46, 0.46) - roll) * (1 - Math.exp(-dt * 4))
+        heading
+          .normalize()
+          .multiplyScalar(joining ? 62 : Math.min(68, pilot.distanceTo(waypoint.point) * 1.8))
+      } else if (waypoint) {
+        heading.copy(waypoint.point).sub(pilot)
+        const distance = heading.length(),
+          along = Math.hypot(heading.x, heading.z)
+        if (distance < 0.85) {
+          waypoint = undefined
+          heading.set(0, 0, 0)
+          velocity.set(0, 0, 0)
+          yaw = 0
+          pitch = 0.03
+        } else {
+          if (along > 22) {
+            const angle = Math.atan2(-heading.x, -heading.z) - yaw
+            yaw += Math.atan2(Math.sin(angle), Math.cos(angle)) * (1 - Math.exp(-dt * 5))
+          }
+          // Clear the skyline on longer routes and descend on final approach.
+          if (along > 31) {
+            const level = T.MathUtils.lerp(
+              waypoint.point.y,
+              Math.max(88, waypoint.point.y + 30),
+              T.MathUtils.smoothstep(along, 31, 77),
+            )
+            heading.y = (level - pilot.y) * Math.max(1, along / 23)
+          }
+          heading.normalize().multiplyScalar(Math.min(96, distance * 2.15))
+        }
+      }
+      if (waypoint && !cruise && Math.hypot(waypoint.point.x - pilot.x, waypoint.point.z - pilot.z) < 22)
+        yaw += Math.atan2(-Math.sin(yaw), Math.cos(yaw)) * (1 - Math.exp(-dt * 5))
+      velocity.lerp(heading, 1 - Math.exp(-dt * (waypoint ? 7.2 : 5.2)))
+      if (!cruise) roll += (-strafe * 0.36 - roll) * (1 - Math.exp(-dt * 5))
+      pilot.addScaledVector(velocity, dt)
+      city.collide(pilot)
+      raceStep(dt)
+      look.copy(pilot)
+      look.y += 3.14
+      dest
+        .set(0, Math.sin(pitch) * zoom, Math.cos(pitch) * zoom)
+        .applyAxisAngle(up, yaw)
+        .add(look)
+      dest.y = Math.max(-32, dest.y)
+      city.cameraClearance(look, dest)
+      target.setFromRotationMatrix(new T.Matrix4().lookAt(dest, look, up))
+      look.set(0, 1.9, 0)
     }
-    dest.y = T.MathUtils.clamp(dest.y, 0.66, 9)
-    const r = Math.hypot(dest.x, dest.z)
-    if (r > 12.75) {
-      dest.x *= 12.75 / r
-      dest.z *= 12.75 / r
+    const fov = flight ? Math.max(homeFov, 55) + Math.min(11, velocity.length() * 0.18) : homeFov
+    if (Math.abs(camera.fov - fov) > 0.01) {
+      camera.fov += (fov - camera.fov) * (opts.reduced ? 1 : 1 - Math.exp(-dt * 6))
+      camera.updateProjectionMatrix()
     }
     const k = opts.reduced ? 1 : 1 - Math.exp(-dt * 12)
-    camera.position.lerp(dest, k)
+    camera.position.lerp(dest, flight ? Math.max(k, Math.min(1, dt * 22)) : k)
     camera.quaternion.slerp(target, k)
     camera.updateMatrixWorld()
     const h = canvas.clientHeight
     const s = h / (2 * Math.tan((camera.fov * Math.PI) / 360))
     anchors.forEach((a, i) => {
-      if (!free) {
+      if (!free || flight) {
         if (a.style.transform || a.style.visibility) {
           a.style.transform = ''
           a.style.opacity = ''
@@ -290,13 +562,64 @@ export function world(
     bg.position.copy(camera.position)
     animateDeck(t)
     animateTraffic(t)
+    city.animate(t, camera, trial?.count)
     turn += dt
     const spin = T.MathUtils.smoothstep(turn, 0, 1.15)
-    robot.animate(t, spin, opts.reduced ? 0 : mx, opts.reduced ? 0 : my, opts.busy || (hover && free))
-    renderer.render(scene, camera)
+    if (opts.roster) {
+      const roster = opts.roster.agents.length
+        ? opts.roster
+        : { ...opts.roster, selected: 'offline', agents: [{ id: 'offline', name: 'OpenClaw', model: '' }] }
+      const seen = ships.animate(
+        roster,
+        t,
+        opts.reduced ? 0 : dt,
+        spin,
+        camera,
+        pilot,
+        flight ? yaw : 0,
+        flight,
+        opts.reduced ? 0 : mx,
+        opts.reduced ? 0 : my,
+        velocity.length(),
+        roll,
+      )
+      nearest = flight && seen.range < 9 ? seen.near : ''
+      if (flight && !opts.panel && now - lastHud > 96) {
+        const d = districts.find((d) => Math.hypot(d.x - pilot.x, d.z - pilot.z) < 85)
+        const district = d?.name || (Math.hypot(pilot.x, pilot.z) < 28 ? '指挥甲板' : '星港城区')
+        opts.onFlight?.({
+          trial: trial ? { ...trial } : undefined,
+          x: pilot.x,
+          y: pilot.y,
+          z: pilot.z,
+          heading: yaw,
+          speed: Math.round(velocity.length()),
+          district,
+          near: nearest,
+          range: seen.range,
+          target: waypoint?.name || '',
+          distance: waypoint ? Math.round(pilot.distanceTo(waypoint.point)) : 0,
+        })
+        lastHud = now
+      }
+    }
+    const force = flight && !opts.reduced ? T.MathUtils.smoothstep(velocity.length(), 23, 76) : 0
+    streaks.visible = force > 0
+    if (force) {
+      streaks.material.opacity = 0.53 * force
+      const pos = streaks.geometry.getAttribute('position')
+      tracers.forEach(([x, y, z], i) => {
+        const start = -29 + ((z + t * 39) % 27)
+        pos.setXYZ(2 * i, x, y, start)
+        pos.setXYZ(2 * i + 1, x, y, start + force * 2.7 + 0.23)
+      })
+      pos.needsUpdate = true
+    }
+    compositor.draw(scene, camera, opts.quality)
   }
   id = requestAnimationFrame(frame)
   return {
+    launch,
     home,
     station,
     jump,
@@ -304,7 +627,7 @@ export function world(
       scope.abort()
       cancelAnimationFrame(id)
       scene.traverse((m) => {
-        if (m instanceof T.Mesh || m instanceof T.Points || m instanceof T.Sprite) {
+        if (m instanceof T.Mesh || m instanceof T.Line || m instanceof T.Points || m instanceof T.Sprite) {
           m.geometry?.dispose()
           m.material.map?.dispose()
           m.material.uniforms?.tex?.value?.dispose()
@@ -312,6 +635,7 @@ export function world(
         }
       })
       env.dispose()
+      compositor.dispose()
       renderer.dispose()
     },
   }
