@@ -232,6 +232,7 @@ export function deck(scene: T.Scene, glow: Flare) {
   })
   // Perimeter lights and safety rail
   round(base, 48, 13.13, (it, i) => {
+    if (i >= 10 && i <= 14) return
     box(it, slate, 1.8, 0.43, 0.65, 0, -0.209, 0)
     box(it, dark, 0.14, 1.22, 0.16, 0, 0.435, 0)
     box(it, steel, 1.804, 0.073, 0.12, 0, 1.019, -0.044)

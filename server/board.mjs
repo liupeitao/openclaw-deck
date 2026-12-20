@@ -1,3 +1,4 @@
+import { Library, expand } from './library.mjs'
 import { messagesOf, eventTool, levelInfo, modelList, preview } from './conversation.mjs'
 import { createHash } from 'node:crypto'
 const idOf = (key) => createHash('sha256').update(key).digest('hex').slice(0, 32)
@@ -25,8 +26,15 @@ export const safeError = (e) =>
     .replace(/(token|password|api[-_]?key|bearer)[\s:="']+[^\s,]+/gi, '$1 ***')
     .slice(0, 290)
 export class Board {
-  constructor({ cronWrite, emit = () => {}, audit = () => {}, readonly = false } = {}) {
+  constructor({
+    library = new Library(),
+    cronWrite,
+    emit = () => {},
+    audit = () => {},
+    readonly = false,
+  } = {}) {
     this.cronWrite = cronWrite
+    this.library = library
     this.emit = emit
     this.audit = audit
     this.readonly = readonly
@@ -246,6 +254,34 @@ export class Board {
   }
   async handle(action, b) {
     if (action === 'snapshot') return this.overview()
+    if (action === 'local') return this.library.read(b.path)
+    if (action === 'browse') return this.library.list(b)
+    if (action === 'projects') return this.once('projects', () => this.library.projects())
+    if (action === 'locate') {
+      check(b.confirm === true, '需要确认')
+      return this.library.reveal(b.path, b.dir === true)
+    }
+    if (action === 'resources') {
+      const host = await this.library.metrics()
+      if (!this.online) return { host, nodes: [], warning: '网关离线' }
+      try {
+        const data = await this.once('nodes', () => this.client.request('node.list', {}))
+        return {
+          host,
+          nodes: (data.nodes || []).slice(0, 200).map((n, i) => ({
+            name: clean(n.displayName || n.name || '节点 ' + (i + 1), 100),
+            platform: clean(n.platform),
+            connected: !!n.connected,
+            caps: (n.caps || [])
+              .filter((s) => typeof s === 'string')
+              .slice(0, 25)
+              .map((s) => clean(s, 60)),
+          })),
+        }
+      } catch {
+        return { host, nodes: [], warning: '网关未开放节点列表或缺少读取权限' }
+      }
+    }
     check(this.online, '网关离线')
     const rpc = (...args) => this.client.request(...args)
     if (action === 'page') {
@@ -260,7 +296,14 @@ export class Board {
     }
     if (action === 'preview') {
       check(s, '请选择已有会话')
-      return preview(this.client, s, b.path, this.profiles.get(s.row.agent)?.workspace)
+      const path = expand(b.path, this.library.home)
+      const workspace = this.profiles.get(s.row.agent)?.workspace
+      if (this.library.accepts(path) && !(workspace && path.startsWith(workspace + '/')))
+        return this.library.read(path)
+      if (!path.startsWith('/') && b.base && this.library.accepts(b.base)) {
+        return this.library.read(b.base + '/' + path)
+      }
+      return preview(this.client, s, path, workspace)
     }
     if (action === 'history') {
       check(s, '找不到会话，请刷新列表')

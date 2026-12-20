@@ -1,3 +1,5 @@
+import { campus } from './campus'
+import { hubs, type WorkSite } from './atlas'
 import { optics } from './optics'
 import * as T from 'three'
 import { deck, sky, traffic } from './deck'
@@ -8,6 +10,8 @@ import { districts, locationOf, gates, type Flight, type Trial } from './atlas'
 
 export type WorldControls = {
   launch: (target?: number, agent?: number) => void
+  street: (hub?: number) => void
+  touch: (x: number, y: number) => number | undefined
   home: () => void
   station: (i: number) => void
   jump: () => void
@@ -21,6 +25,12 @@ export type Options = {
   paused: boolean
   reduced: boolean
   quality: number
+  fromSite?: boolean
+  site?: WorkSite
+  arrive?: (n: number) => void
+  dialogue?: boolean
+  voice?: boolean
+  companion?: () => HTMLDivElement | null
   panel: boolean
 }
 export function world(
@@ -47,6 +57,7 @@ export function world(
   scene.fog = new T.FogExp2(0x102955, 0.0039)
   const city = metropolis(scene, glow, (bg.material as T.ShaderMaterial).uniforms.tex.value),
     ships = fleet(scene, glow)
+  const district = campus(scene, glow)
   const pilot = new T.Vector3(),
     velocity = new T.Vector3(),
     up = new T.Vector3(0, 1, 0),
@@ -59,6 +70,34 @@ export function world(
     roll = 0,
     nearest = '',
     lastHud = 0
+  let walking = false,
+    walkTo = -1,
+    nearHub = -1,
+    bounce = 0,
+    fall = 0
+  function street(hub = -1) {
+    const fromPlaza =
+      flight && pilot.x >= 0 && pilot.x < 80 && Math.abs(pilot.z) < 40 && (pilot.y < 6 || walking)
+    const wasAway = pilot.length() > 110
+    stop()
+    keys.clear()
+    freeMode(true)
+    flight = true
+    walking = true
+    trial = undefined
+    walkTo = hub
+    yaw = hub < 0 && pilot.x > 52 ? Math.PI * 0.5 : -Math.PI * 0.5
+    pitch = 0.083
+    zoom = 7.6
+    bounce = 0
+    fall = 0
+    roll = 0
+    if (!fromPlaza) pilot.set(0, 0, 0)
+    if (hub < 0 && pilot.x > 52) pilot.x = Math.min(pilot.x, Math.abs(pilot.z) < 11 ? 68 : 64)
+    pilot.y = 0
+    if (wasAway) camera.position.copy(pilot).add(new T.Vector3(-8, 3.8, 0))
+    lastHud = -1000
+  }
   let waypoint: { point: T.Vector3; name: string } | undefined
 
   const tour = new T.CatmullRomCurve3(
@@ -122,6 +161,9 @@ export function world(
   }
   function leave() {
     trial = undefined
+    walking = false
+    walkTo = -1
+    nearHub = -1
     stop()
     flight = false
     pilot.set(0, 0, 0)
@@ -132,6 +174,9 @@ export function world(
     opts.onFlight?.(null)
   }
   function launch(target?: number, agent?: number) {
+    walking = false
+    walkTo = -1
+    nearHub = -1
     if (!flight) {
       freeMode(true)
       flight = true
@@ -276,6 +321,11 @@ export function world(
   }
   const pick = () => ships.pick(camera, mx, my)
   function onMove(e: PointerEvent) {
+    if (opts.dialogue) {
+      mx = e.clientX / innerWidth - 0.5
+      my = e.clientY / innerHeight - 0.5
+      return
+    }
     if (opts.panel) return
     mx = (e.clientX / innerWidth) * 2 - 1
     my = (e.clientY / innerHeight) * 2 - 1
@@ -284,6 +334,7 @@ export function world(
       drag = true
       if (flight) {
         if (waypoint) stop()
+        walkTo = -1
         yaw -= (e.clientX - px) * 0.004
         pitch = T.MathUtils.clamp(pitch + (e.clientY - py) * 0.003, -0.56, 1.14)
         px = e.clientX
@@ -297,7 +348,7 @@ export function world(
       px = e.clientX
       py = e.clientY
     } else if (e.target === canvas) {
-      hover = !!pick()
+      hover = !!pick() || district.pick(camera, mx, my) >= 0
       canvas.style.cursor = hover ? 'pointer' : 'grab'
     }
   }
@@ -320,6 +371,13 @@ export function world(
       if (pressed && !drag) {
         onMove(e)
         const id = pick()
+        const building = district.pick(camera, mx, my)
+        if (building >= 0 && !id) {
+          street(building)
+          pressed = false
+          drag = false
+          return
+        }
         if (id) {
           jump()
           if (id === opts.roster?.selected || !opts.roster?.agents.length) select()
@@ -387,10 +445,22 @@ export function world(
         }
         keys.add(e.code)
       }
-      if (!e.repeat && e.code === 'KeyF') opts.interact?.(nearest || opts.roster?.selected || '')
+      if (!e.repeat && e.code === 'KeyF') {
+        if (nearHub >= 0) {
+          e.preventDefault()
+          stop()
+          walkTo = -1
+          opts.arrive?.(nearHub)
+        } else opts.interact?.(nearest || opts.roster?.selected || '')
+      }
       if (e.code === 'Space' && flight && (waypoint || !(e.target as HTMLElement)?.closest('button'))) {
         e.preventDefault()
-        stop()
+        if (walking && walkTo === -1) {
+          if (bounce <= 0) fall = 7.4
+        } else {
+          stop()
+          walkTo = -1
+        }
       }
       if (e.code === 'Home' || e.code === 'KeyR') home()
     },
@@ -433,15 +503,36 @@ export function world(
     if (lastQ !== opts.quality) resize()
     if (
       document.hidden ||
-      now - lastPaint < (opts.panel ? 60 : opts.reduced && !free ? 50 : opts.quality < 1 ? 32 : 15)
+      now - lastPaint <
+        (opts.panel ? (opts.dialogue ? 28 : 60) : opts.reduced && !free ? 50 : opts.quality < 1 ? 32 : 15)
     )
       return
-    const dt = Math.min(0.066, (now - last) / 1000)
+    const dt = Math.min(walking ? 0.108 : 0.066, (now - last) / 1000)
     last = now
     lastPaint = now
     if (!opts.reduced && !opts.paused) t += dt
     if (opts.panel) keys.clear()
     const sprint = down('ShiftLeft') || down('ShiftRight')
+    const lift = district.animate(t, opts.reduced ? 0 : dt, pilot, opts.site)
+    if (opts.site) {
+      const h = hubs[opts.site.hub]
+      pilot.set(h.x, lift, h.z)
+      const distance = Math.max(14.2, 19.5 / ratio)
+      dest.set(h.x - 4 - distance, lift + 4.35, h.z)
+      const aim = new T.Vector3(h.x - 4, lift + 3.05, h.z + Math.min(7.7, ratio * distance * 0.212))
+      if (innerWidth < 820 || ratio < 0.81) {
+        const d = Math.max(22, 12.4 / ratio)
+        dest.set(h.x - 4 - d, lift + 3.1, h.z)
+        aim.set(h.x - 4, lift + 3.1 - d * 0.286, h.z)
+      }
+      target.setFromRotationMatrix(new T.Matrix4().lookAt(dest, aim, up))
+    }
+    if (opts.fromSite && opts.dialogue) {
+      dest.set(pilot.x - 1, pilot.y + 6.32, pilot.z)
+      target.setFromRotationMatrix(
+        new T.Matrix4().lookAt(dest, new T.Vector3(pilot.x - 32, pilot.y + 7, pilot.z - 14), up),
+      )
+    }
     if (flight && !opts.panel) {
       const strafe = down('KeyD') - down('KeyA'),
         forward = down('KeyW') - down('KeyS'),
@@ -460,9 +551,26 @@ export function world(
         waypoint = undefined
         cruise = false
       }
-      const top = sprint ? 62 : 20
+      if (strafe || forward || lift || down('ArrowLeft') || down('ArrowRight')) walkTo = -1
+      if (walking && lift) walking = false
+      const top = walking ? (sprint ? 15 : 7.8) : sprint ? 62 : 20
       heading.set(strafe, lift, -forward).applyAxisAngle(up, yaw).normalize().multiplyScalar(top)
-      if (cruise && waypoint) {
+      if (walking && walkTo >= 0) {
+        const d = hubs[walkTo]
+        const targetZ = pilot.x < 48 ? 0 : d.z
+        const dist = Math.hypot(d.x - pilot.x, d.z - pilot.z)
+        heading
+          .set(d.x - pilot.x, 0, targetZ - pilot.z)
+          .normalize()
+          .multiplyScalar(Math.min(38, dist * 3.25))
+        if (dist < 0.9) {
+          const hub = walkTo
+          walkTo = -1
+          stop()
+          heading.set(0, 0, 0)
+          opts.arrive?.(hub)
+        }
+      } else if (cruise && waypoint) {
         if (joining && pilot.distanceTo(waypoint.point) < 14) joining = false
         if (!joining) {
           route = (route + (dt * 47) / tourLength) % 1
@@ -506,23 +614,48 @@ export function world(
       }
       if (waypoint && !cruise && Math.hypot(waypoint.point.x - pilot.x, waypoint.point.z - pilot.z) < 22)
         yaw += Math.atan2(-Math.sin(yaw), Math.cos(yaw)) * (1 - Math.exp(-dt * 5))
-      velocity.lerp(heading, 1 - Math.exp(-dt * (waypoint ? 7.2 : 5.2)))
+      velocity.lerp(heading, 1 - Math.exp(-dt * (walking ? 14 : waypoint ? 7.2 : 5.2)))
       if (!cruise) roll += (-strafe * 0.36 - roll) * (1 - Math.exp(-dt * 5))
       pilot.addScaledVector(velocity, dt)
-      city.collide(pilot)
+      if (walking) {
+        const z = pilot.z
+        pilot.y = 0
+        if (
+          pilot.x < 53 &&
+          pilot.x > 12 &&
+          Math.abs(z) > 3.6 &&
+          velocity.x < 0 &&
+          Math.abs(z - velocity.z * dt) > 3.6
+        )
+          pilot.x = 53
+        if (pilot.x >= 53) {
+          pilot.z = T.MathUtils.clamp(z, -38, 38)
+          pilot.x = Math.min(pilot.x, Math.abs(z) < 11 ? 79 : 75)
+        } else if (pilot.x > 12) pilot.z = T.MathUtils.clamp(z, -3.6, 3.6)
+        else if (pilot.length() > 12.1) pilot.setLength(12.1)
+        fall -= dt * 16
+        bounce = Math.max(0, bounce + fall * dt)
+        if (bounce === 0) fall = 0
+      } else city.collide(pilot)
+      nearHub = hubs.findIndex((h) => Math.hypot(h.x - pilot.x, h.z - pilot.z, pilot.y) < 7.4)
       raceStep(dt)
       look.copy(pilot)
-      look.y += 3.14
+      look.y += walking ? 2.97 + bounce * 0.38 : 3.14
       dest
         .set(0, Math.sin(pitch) * zoom, Math.cos(pitch) * zoom)
         .applyAxisAngle(up, yaw)
         .add(look)
       dest.y = Math.max(-32, dest.y)
       city.cameraClearance(look, dest)
+      if (walking) dest.x = Math.min(dest.x, Math.abs(dest.z) < 11 ? 81 : 77)
       target.setFromRotationMatrix(new T.Matrix4().lookAt(dest, look, up))
       look.set(0, 1.9, 0)
     }
-    const fov = flight ? Math.max(homeFov, 55) + Math.min(11, velocity.length() * 0.18) : homeFov
+    const fov = opts.site
+      ? 47
+      : flight
+        ? Math.max(homeFov, 55) + Math.min(11, velocity.length() * 0.18)
+        : homeFov
     if (Math.abs(camera.fov - fov) > 0.01) {
       camera.fov += (fov - camera.fov) * (opts.reduced ? 1 : 1 - Math.exp(-dt * 6))
       camera.updateProjectionMatrix()
@@ -583,6 +716,31 @@ export function world(
         velocity.length(),
         roll,
       )
+      ships.walk(
+        roster.selected,
+        opts.reduced ? 0 : dt,
+        pilot,
+        yaw,
+        velocity.length(),
+        walking && !opts.dialogue && !opts.site,
+        bounce,
+      )
+      ships.project(roster.selected, camera, t, opts.reduced ? 0 : dt, !!opts.voice, !!opts.dialogue, mx, my)
+      if (opts.site && !opts.dialogue) ships.escort(roster.selected, camera, t)
+      const tag = opts.companion?.()
+      if (tag && flight && !opts.panel) {
+        const v = ships.head(roster.selected, camera)
+        if (v) {
+          const x = T.MathUtils.clamp((v.x + 1) * innerWidth * 0.5, innerWidth * 0.25, innerWidth * 0.75)
+          const y = T.MathUtils.clamp(
+            (1 - v.y) * innerHeight * 0.5 - 12,
+            Math.min(innerHeight * 0.44, 215),
+            innerHeight * 0.74,
+          )
+          tag.style.transform =
+            'translate3d(' + Math.round(x) + 'px,' + Math.round(y) + 'px,0) translate(-50%,-100%)'
+        }
+      }
       nearest = flight && seen.range < 9 ? seen.near : ''
       if (flight && !opts.panel && now - lastHud > 96) {
         const d = districts.find((d) => Math.hypot(d.x - pilot.x, d.z - pilot.z) < 85)
@@ -594,16 +752,24 @@ export function world(
           z: pilot.z,
           heading: yaw,
           speed: Math.round(velocity.length()),
-          district,
+          district: walking ? (pilot.x < 53 ? '星港天桥' : '项目街区') : district,
+          walking,
+          hub: nearHub,
           near: nearest,
           range: seen.range,
-          target: waypoint?.name || '',
-          distance: waypoint ? Math.round(pilot.distanceTo(waypoint.point)) : 0,
+          target: walkTo >= 0 ? hubs[walkTo].name : waypoint?.name || '',
+          distance:
+            walkTo >= 0
+              ? Math.round(Math.hypot(hubs[walkTo].x - pilot.x, hubs[walkTo].z - pilot.z))
+              : waypoint
+                ? Math.round(pilot.distanceTo(waypoint.point))
+                : 0,
         })
         lastHud = now
       }
     }
-    const force = flight && !opts.reduced ? T.MathUtils.smoothstep(velocity.length(), 23, 76) : 0
+    const force =
+      flight && !opts.panel && !opts.reduced ? T.MathUtils.smoothstep(velocity.length(), 23, 76) : 0
     streaks.visible = force > 0
     if (force) {
       streaks.material.opacity = 0.53 * force
@@ -620,6 +786,8 @@ export function world(
   id = requestAnimationFrame(frame)
   return {
     launch,
+    street,
+    touch: (x, y) => district.touch(camera, (2 * x) / innerWidth - 1, (2 * y) / innerHeight - 1),
     home,
     station,
     jump,

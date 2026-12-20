@@ -1,3 +1,5 @@
+import { Facility, StreetNav } from './facility'
+import { hubs, type WorkSite } from './atlas'
 import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
 import type { Flight } from './atlas'
@@ -55,13 +57,15 @@ import {
 } from './api'
 import { AgentLine, CheckBox, Clock, Empty, EventLine, feed, Modal, SearchBox, type EventItem } from './ui'
 import { Multi } from './multi'
-import { Chat, drafts, type Thread } from './chat'
+import { Chat, bases, drafts, type Thread } from './chat'
 import { JobPanel, Schedules } from './jobs'
 import type { WorldControls, Options } from './world'
 import '@fontsource/space-grotesk/latin-500.css'
 import '@fontsource/space-grotesk/latin-700.css'
 import '@fontsource/ibm-plex-mono/latin-500.css'
 import './style.css'
+import './speech.css'
+import './district.css'
 
 type Panel =
   | 'atlas'
@@ -71,6 +75,7 @@ type Panel =
   | 'jobs'
   | 'job'
   | 'feed'
+  | 'facility'
   | 'chat'
   | 'settings'
   | 'help'
@@ -92,6 +97,12 @@ const commands = [
 ] as const
 const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
 const shortcutRows = [
+  ['Alt W、T', '会话中开启随行，漫游时按 T 展开随行对话'],
+  ['B', '步行街 · WASD 移动，空格跳跃，E 起飞'],
+  ['P / O / N', '前往项目大厦 / 文件馆 / 节点站'],
+  ['F', '进门或与智能体对话'],
+  ['Alt ↑ / ↓', '对话逐轮阅读 · 在文件馆用 Alt ↑ 返回上一级'],
+  ['Ctrl Enter', '在打开的目录中递归搜索文件名'],
   ['V', '穿环计时 / 重新挑战'],
   ['C', '开始或结束环城巡航'],
   ['W A S D', '操控角色飞行'],
@@ -133,6 +144,10 @@ function App() {
   const [flight, report] = useState<Flight | null>(null),
     [squad, deploy] = useState<string[]>([]),
     [dispatching, working] = useState(false)
+  const [companion, carry] = useState<{ session: Session; last: string }>()
+  const bubble = useRef<HTMLDivElement>(null)
+  const [site, locate] = useState<WorkSite>()
+  const [fromSite, restore] = useState(false)
   const [chatKey, setChatKey] = useState(0)
   const [spot, setSpot] = useState(-1)
   const [data, setData] = useState<Summary>(initial),
@@ -197,8 +212,47 @@ function App() {
   const currentJob = jobs.find((j) => j.id === job?.id) || job
   const selectedSession =
     thread?.session && (sessions.find((s) => s.id === thread.session?.id) || thread.session)
+  const followed = companion && selected?.id === companion.session.agent ? companion : undefined
+  const trail = followed && live[followed.session.id]
+  const floating = !!(followed && flight && !flight.trial && !panel && !hidden && !flat)
+  const inProgress = trail && ['sending', 'delta'].includes(trail.state)
+  const lastTool = trail?.tools?.filter((t) => t.phase === 'running').at(-1)
+  const caption = (trail?.error || trail?.text || followed?.last || '')
+    .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
+    .replace(/[#*_`~]+/g, '')
+    .trim()
+  useEffect(() => {
+    if (!companion || !trail?.text || companion.last === trail.text) return
+    carry({ ...companion, last: trail.text })
+  }, [trail, companion])
+  function travel(s: Session, last: string) {
+    pick(s.agent)
+    carry({ session: s, last })
+    restore(false)
+    close()
+    if (!flight || fromSite || flight.trial) world.current?.street()
+  }
   Object.assign(options.current, {
-    roster: { agents, selected: selected?.id || '', squad, busyIds: busy },
+    companion: () => bubble.current,
+    site: panel === 'facility' ? site : undefined,
+    arrive,
+    fromSite,
+    dialogue: panel === 'chat',
+    voice:
+      panel === 'chat' &&
+      !!selectedSession &&
+      (live[selectedSession.id]
+        ? ['sending', 'delta'].includes(live[selectedSession.id].state)
+        : selectedSession.status === 'running'),
+    roster: {
+      agents,
+      selected:
+        (panel === 'chat' && agents.some((a) => a.id === thread?.agent.id)
+          ? thread?.agent.id
+          : selected?.id) || '',
+      squad,
+      busyIds: busy,
+    },
     onFlight: report,
     interact,
     busy: active,
@@ -327,6 +381,7 @@ function App() {
     }
   }, [])
   function open(p: Panel) {
+    if (p !== 'chat' && p !== 'facility') restore(false)
     if (p === 'feed') freeze(undefined)
     if (prefs.audio) sound(p ? 460 : 260)
     if (p === panel && p === 'chat') setChatKey((n) => n + 1)
@@ -392,6 +447,7 @@ function App() {
       notify('当前无法发送')
       return
     }
+    bases.delete(selected.id)
     drafts.set(selected.id, text.trim())
     setText('')
     start(selected, true)
@@ -413,6 +469,49 @@ function App() {
     if (a !== selected) pick(a.id)
     world.current?.jump()
     start(a)
+  }
+  function arrive(hub: number) {
+    restore(false)
+    locate({ hub, title: hubs[hub].name, floor: 0, count: 0, focus: '' })
+    open('facility')
+  }
+  function visit(hub = -1) {
+    if (flat || !world.current) {
+      if (hub >= 0) arrive(hub)
+      else notify('三维引擎尚未就绪')
+      return
+    }
+    if (hub >= 0 && flight?.hub === hub && !flight.target) {
+      arrive(hub)
+      return
+    }
+    if (panel) close()
+    hide(false)
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    world.current.street(hub)
+  }
+  function askAbout(path: string, dir: boolean) {
+    if (!selected || !online || !data.write) return
+    if (drafts.get(selected.id)?.trim()) {
+      notify('当前智能体已有草稿，请先处理再关联项目')
+      return
+    }
+    const note =
+      (dir ? '请先只读查看这个项目，概括用途、结构和下一步建议。' : '请阅读这个文件，概括重点并标注依据。') +
+      '\n' +
+      JSON.stringify(path) +
+      '\n'
+    drafts.set(selected.id, note)
+    bases.set(selected.id, dir ? path : path.slice(0, path.lastIndexOf('/')))
+    restore(true)
+    start(selected)
+  }
+  function leaveChat() {
+    if (fromSite && site) {
+      open('facility')
+      return
+    }
+    close()
   }
   function launch(station?: number, index?: number) {
     if (flat || !world.current) {
@@ -568,6 +667,16 @@ function App() {
             ],
           )
       }
+      if (e.code === 'KeyT' && floating && followed) {
+        e.preventDefault()
+        resume(followed.session)
+        return
+      }
+      if (['KeyP', 'KeyO', 'KeyN', 'KeyB'].includes(e.code)) {
+        e.preventDefault()
+        visit(['KeyP', 'KeyO', 'KeyN'].indexOf(e.code))
+        return
+      }
       if (e.code === 'KeyV') {
         e.preventDefault()
         launch(-2)
@@ -645,6 +754,9 @@ function App() {
   return (
     <main
       className={[
+        panel === 'chat' ? 'conversing' : '',
+        panel === 'facility' ? 'inside' : '',
+        flight?.walking ? 'walking' : '',
         hidden ? 'hidden' : '',
         flight ? 'flying' : '',
         free ? 'free' : '',
@@ -654,6 +766,28 @@ function App() {
       <canvas ref={cv} aria-label="三维甲板，拖动旋转，WASD 移动，R 复位" />
       {flat && <img className="backup" alt="" src="/deck.webp" />}
       <div className="shade" />
+      {floating && followed && (
+        <div className="companion" ref={bubble}>
+          <button className="bubbleCopy" onClick={() => resume(followed.session)} title="展开随行会话 · T">
+            <span>
+              <Radio size={14} />
+              <b className="crop">{selected?.name}</b>
+              {inProgress ? (lastTool ? '工具 · ' + (trail.tools?.length || 1) : '回复中') : '随行对话'}
+              <kbd>T</kbd>
+            </span>
+            <strong>
+              {prefs.privateMode
+                ? '展开查看会话'
+                : inProgress
+                  ? caption.slice(-76) || '正在处理…'
+                  : caption.slice(0, 115) || '继续对话'}
+            </strong>
+          </button>
+          <button title="结束随行" className="endTravel" onClick={() => carry(undefined)}>
+            ×
+          </button>
+        </div>
+      )}
       <header>
         <button className="brand" onClick={home}>
           <img src="/claw.svg" />
@@ -863,9 +997,33 @@ function App() {
           </button>
         </div>
       )}
+      <StreetNav walk={visit} walking={!!flight?.walking} near={flight?.hub} />
+      {panel === 'facility' && site && (
+        <Facility
+          touch={(x, y) => world.current?.touch(x, y)}
+          key={site.hub}
+          hub={site.hub}
+          report={locate}
+          close={() => {
+            restore(false)
+            close()
+          }}
+          go={visit}
+          ask={online && data.write && selected ? askAbout : undefined}
+          notify={notify}
+          restore={fromSite}
+        />
+      )}
       {flight && <Instruments where={flight} agents={agents} map={() => open('atlas')} interact={interact} />}
       {panel === 'atlas' && (
-        <Atlas selected={selected?.id} agents={agents} where={flight} go={launch} close={close} />
+        <Atlas
+          visit={visit}
+          selected={selected?.id}
+          agents={agents}
+          where={flight}
+          go={launch}
+          close={close}
+        />
       )}
       {panel === 'crew' && (
         <Crew
@@ -1016,6 +1174,19 @@ function App() {
                     {c.key && <kbd>{c.key}</kbd>}
                   </button>
                 ))}
+            {panel === 'quick' &&
+              hubs.map(
+                (h, i) =>
+                  matches(query, h.name, h.desc, h.en) && (
+                    <button key={h.key} className="row" onClick={() => visit(i)}>
+                      <MapIcon size={17} color={h.color} />
+                      <span className="fill">
+                        {h.name} · {h.desc}
+                      </span>
+                      <kbd>{h.key}</kbd>
+                    </button>
+                  ),
+              )}
             {(panel === 'agents' || panel === 'quick') &&
               ordered.filter((a) => matches(query, a.id, a.name, a.model)).map(viewAgent)}
             {panel === 'feed' &&
@@ -1038,6 +1209,8 @@ function App() {
       )}
       {panel === 'chat' && thread && (
         <Chat
+          greet={() => world.current?.jump()}
+          travel={flat || !agents.some((a) => a.id === thread.agent.id) ? undefined : travel}
           key={chatKey}
           agents={agents}
           switchAgent={(a) => {
@@ -1046,7 +1219,7 @@ function App() {
             start(a)
           }}
           thread={{ ...thread, session: selectedSession }}
-          close={close}
+          close={leaveChat}
           refresh={refresh}
           confirmAction={confirmAction}
           newSession={(session) => setThread({ ...thread, session, submit: false })}

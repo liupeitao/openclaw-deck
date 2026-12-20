@@ -54,6 +54,8 @@ export const gates = [
 ].map(([x, y], i) => ({ x, y, z: -62 - i * 38 }))
 export type Trial = { count: number; seconds: number; best: number; guide: string }
 export type Flight = {
+  walking?: boolean
+  hub?: number
   trial?: Trial
   x: number
   z: number
@@ -65,4 +67,28 @@ export type Flight = {
   district: string
   target: string
   distance: number
+}
+
+export const hubs = [
+  {
+    name: '项目大厦',
+    en: 'PROJECTS',
+    key: 'P',
+    x: 77,
+    z: 0,
+    color: '#40e2ff',
+    desc: '项目楼层 · 文件与智能体',
+  },
+  { name: '文件馆', en: 'ARCHIVE', key: 'O', x: 73, z: -24, color: '#ffb36b', desc: '本机目录 · 搜索与预览' },
+  { name: '节点站', en: 'NODES', key: 'N', x: 73, z: 24, color: '#89f7bd', desc: '资源监控 · 连接设备' },
+]
+export type WorkSite = {
+  hub: number
+  floor: number
+  title: string
+  count: number
+  focus: string
+  item?: string
+  action?: string
+  cursor?: number
 }

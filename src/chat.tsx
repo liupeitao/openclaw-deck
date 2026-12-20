@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Rich, ToolOutput, FilePreview } from './content'
+import { Rich, ToolGroup, FilePreview } from './content'
 import { Chooser, depth, type Pick, type Choice } from './chooser'
-import { ChevronDown, Cpu, BrainCircuit, UserRound, ArrowDown } from 'lucide-react'
-import type { Model } from './api'
+import { ChevronDown, Cpu, BrainCircuit, UserRound } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Minus, Plus, X, Radio, History, ListEnd, FileText } from 'lucide-react'
+import type { ToolCall, Model } from './api'
 import { ArrowUp, Copy, Download, LoaderCircle, Pin, PinOff, RefreshCw, Square } from 'lucide-react'
 import { api, fmt, requestId, time, type Agent, type Session, type Live, type Msg } from './api'
 import { Modal, Empty } from './ui'
@@ -15,10 +16,13 @@ function download(text: string, name: string) {
   a.click()
   setTimeout(() => URL.revokeObjectURL(href), 3000)
 }
+export const bases = new Map<string, string>()
 export type Thread = { agent: Agent; session?: Session; submit?: boolean }
 export const drafts = new Map<string, string>()
 export function Chat({
   thread,
+  greet,
+  travel,
   agents,
   switchAgent,
   close,
@@ -32,6 +36,8 @@ export function Chat({
   watch,
   confirmAction,
 }: {
+  greet: () => void
+  travel?: (s: Session, last: string) => void
   agents: Agent[]
   switchAgent: (agent: Agent) => void
   thread: Thread
@@ -53,6 +59,21 @@ export function Chat({
   const [loading, setLoading] = useState(!!s),
     [posting, setPosting] = useState(false),
     [error, setError] = useState('')
+  const [size, zoom] = useState(() => {
+    try {
+      return Math.max(15, Math.min(23, Number(localStorage.getItem('deck.font')) || 17))
+    } catch {
+      return 17
+    }
+  })
+  const [turn, focusTurn] = useState<number | null>(null)
+  function scale(n: number) {
+    const value = Math.min(23, Math.max(15, size + n))
+    zoom(value)
+    try {
+      localStorage.setItem('deck.font', String(value))
+    } catch {}
+  }
   const [settled, settle] = useState('')
   const [reload, setReload] = useState(0)
   const scroller = useRef<HTMLDivElement>(null),
@@ -121,6 +142,15 @@ export function Chat({
     } else think(id)
     requestAnimationFrame(() => input.current?.focus())
   }
+  function accompany() {
+    if (!s || !travel || posting) return
+    travel(
+      s,
+      busy
+        ? live?.text || ''
+        : [...messages].reverse().find((m) => m.role === 'assistant' && !!m.text)?.text || '',
+    )
+  }
   const restricted = !write || !!s?.readOnly
   useEffect(() => {
     if (!s) return
@@ -151,10 +181,20 @@ export function Chat({
   }, [s?.id, s?.updated, reload, busy, live?.state === 'final'])
   useEffect(() => {
     if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-  }, [messages, live?.text, live?.tools, loading])
+  }, [messages, live?.text, live?.tools, loading, turn])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (picker || file || posting || e.isComposing || document.querySelector('dialog.confirm[open]')) return
+      if (e.altKey && e.code === 'ArrowUp') {
+        e.preventDefault()
+        move(-1)
+        return
+      }
+      if (e.altKey && e.code === 'ArrowDown') {
+        e.preventDefault()
+        move(1)
+        return
+      }
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
         const kind = ({ KeyA: 'agent', KeyM: 'model', KeyT: 'thinking' } as Record<string, Pick>)[e.code]
         if (kind) {
@@ -168,6 +208,11 @@ export function Chat({
           )
             showPicker(kind)
         }
+        if (e.code === 'KeyW' && travel && s) {
+          e.preventDefault()
+          accompany()
+          return
+        }
         if (e.code === 'KeyI') {
           e.preventDefault()
           input.current?.focus()
@@ -180,7 +225,7 @@ export function Chat({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [picker, file, posting, busy, restricted, s?.locked, levels.length])
+  }, [picker, file, posting, busy, restricted, s?.locked, levels.length, turn, messages, travel])
   const initiated = useRef(false)
   useEffect(() => {
     if (thread.submit && !initiated.current) {
@@ -214,6 +259,8 @@ export function Chat({
           updated: Date.now(),
         }
         drafts.set(session.id, message)
+        if (bases.has(draftKey)) bases.set(session.id, bases.get(draftKey)!)
+        bases.delete(draftKey)
         drafts.delete(draftKey)
         newSession(session)
       }
@@ -229,6 +276,7 @@ export function Chat({
       })
       chooseModel('')
       lastReq.current.key = ''
+      focusTurn(null)
       sticky.current = true
       setFollow(true)
       drafts.delete(id)
@@ -272,6 +320,55 @@ export function Chat({
       notify('浏览器未允许剪贴板写入')
     }
   }
+  const stages: { msg?: Msg; tools?: ToolCall[]; idx: number }[] = []
+  const offsets: number[] = []
+  function append(t: ToolCall, idx: number) {
+    const group = stages.at(-1)?.tools
+    if (group) group.push(t)
+    else stages.push({ tools: [t], idx })
+  }
+  const liveMap = new Map((live?.tools || []).map((t) => [t.id, t]))
+  messages.forEach((m, idx) => {
+    if (m.tool) {
+      const t = m.tool
+      append(t.output && t.phase !== 'recorded' ? t : liveMap.get(t.id) || t, idx)
+      liveMap.delete(t.id)
+    } else {
+      if (m.role === 'user') offsets.push(stages.length)
+      stages.push({ msg: m, idx })
+    }
+  })
+  if (liveMap.size) {
+    const reply =
+      stages.at(-1)?.msg?.role === 'assistant' && live?.state === 'final' ? stages.pop() : undefined
+    for (const t of liveMap.values()) append(t, messages.length)
+    if (reply) stages.push(reply)
+  }
+  const current = turn == null ? offsets.length - 1 : Math.min(turn, offsets.length - 1)
+  function move(delta: number) {
+    const n = current + delta
+    if (n < 0) return
+    focusTurn(n >= offsets.length ? null : n)
+    sticky.current = true
+    setFollow(true)
+    if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
+  }
+  const rows = turn == null ? stages : stages.slice(offsets[current], offsets[current + 1])
+  const isEnd = turn === null || current >= offsets.length - 1
+  const baseDir = bases.get(draftKey)
+  const speaking = busy
+    ? live?.tools?.some((t) => t.phase === 'running')
+      ? '正在使用工具'
+      : live?.text
+        ? '正在回复'
+        : '正在思考'
+    : restricted
+      ? '只读会话'
+      : '等待指令'
+  const stateLabel = s?.title || '新建会话'
+  function back() {
+    if (!posting) close()
+  }
   return (
     <Modal
       title={agent.name + '  /  ' + (s?.title || '新建会话')}
@@ -280,176 +377,263 @@ export function Chat({
         if (!posting) close()
       }}
     >
-      <div className="subbar">
-        <span className="crop fill">
-          {s?.model || agent.model || '默认模型'}
-          {s?.tokens != null ? '   ·   ' + fmt(s.tokens) + ' / ' + fmt(s.budget) + ' tokens' : ''}
-        </span>
-        {s && (
-          <>
-            <button
-              className={'ico ' + (pinned ? 'cyan' : '')}
-              title={pinned ? '取消固定' : '固定到空间'}
-              onClick={() => pin(s)}
-            >
-              {pinned ? <PinOff size={16} /> : <Pin size={16} />}
-            </button>
-            <button className="ico" title="导出最近消息" disabled={!messages.length} onClick={exportLog}>
-              <Download size={16} />
-            </button>
-            <button className="ico" title="刷新历史" onClick={() => setReload((r) => r + 1)}>
-              <RefreshCw size={15} />
-            </button>
-          </>
-        )}
+      <div className="stage" data-busy={!!busy}>
+        <button className="backWorld" onClick={back} disabled={posting}>
+          <ChevronLeft size={17} />
+          返回现场 <kbd>Esc</kbd>
+        </button>
+        <button className="person" onClick={greet} title="与角色互动" aria-label="与角色互动" />
+        <div className="signature">
+          <span className="signalName">
+            <Radio size={16} /> OPENCLAW　/　
+            {String(agents.findIndex((a) => a.id === agent.id) + 1).padStart(2, '0')}
+          </span>
+          <strong>{agent.name}</strong>
+          <span className="signalState">
+            <i />
+            {speaking}
+          </span>
+        </div>
       </div>
-      <div
-        className="scroll log"
-        tabIndex={0}
-        aria-label="对话记录"
-        ref={scroller}
-        onScroll={(e) => {
-          const el = e.currentTarget
-          sticky.current = el.scrollHeight - el.scrollTop - el.clientHeight < 84
-          setFollow(sticky.current)
-        }}
-      >
-        {loading ? (
-          <Empty loading>读取最近 100 条记录</Empty>
-        ) : (
-          !messages.length &&
-          !busy &&
-          !error && (
-            <div className="intro">
-              <img src="/claw.svg" />
-              <b>{agent.name}</b>
-              <p>{s ? '暂无文字消息' : '发送第一条指令时创建独立会话'}</p>
-            </div>
-          )
-        )}
-        {messages.map((m, i) =>
-          m.tool ? (
-            <ToolOutput
-              key={i}
-              call={
-                m.tool.output && m.tool.phase !== 'recorded'
-                  ? m.tool
-                  : live?.tools?.find((t) => t.id === m.tool?.id) || m.tool
-              }
-            />
-          ) : (
-            <div className={'msg ' + m.role} key={i}>
-              <div className="who">
-                <b>{m.role === 'user' ? '你' : agent.name}</b>
-                <time>{time(m.time, true)}</time>
-                <button title="复制" onClick={() => copy(m)}>
-                  <Copy size={13} />
+      <section className="speechZone">
+        <div className="speech">
+          <div className="speechTitle">
+            <h2 className="crop fill" title={stateLabel}>
+              {agent.name} <span> / {stateLabel}</span>
+            </h2>
+            {s && travel && (
+              <button className="travel" title="带着回复漫游 · Alt W" disabled={posting} onClick={accompany}>
+                随行
+              </button>
+            )}
+            <button className="ico typeSize" onClick={() => scale(-1)} title="缩小字号">
+              <Minus size={14} />
+            </button>
+            <small className="typeSize">{size}</small>
+            <button className="ico typeSize" onClick={() => scale(1)} title="放大字号">
+              <Plus size={14} />
+            </button>
+            {s && (
+              <>
+                <button
+                  className={'ico ' + (pinned ? 'cyan' : '')}
+                  title={pinned ? '取消固定' : '固定到空间'}
+                  onClick={() => pin(s)}
+                >
+                  {pinned ? <PinOff size={16} /> : <Pin size={16} />}
                 </button>
+                <button className="ico" title="导出最近消息" disabled={!messages.length} onClick={exportLog}>
+                  <Download size={16} />
+                </button>
+                <button className="ico" title="刷新历史" onClick={() => setReload((r) => r + 1)}>
+                  <RefreshCw size={15} />
+                </button>
+              </>
+            )}
+            <button className="ico close" title="离开对话" onClick={back} disabled={posting}>
+              <X size={19} />
+            </button>
+          </div>
+          <div
+            style={{ fontSize: size }}
+            className="scroll log"
+            tabIndex={0}
+            aria-label="对话记录"
+            ref={scroller}
+            onScroll={(e) => {
+              const el = e.currentTarget
+              sticky.current = el.scrollHeight - el.scrollTop - el.clientHeight < 84
+              setFollow(sticky.current)
+            }}
+          >
+            {loading ? (
+              <Empty loading>读取最近 100 条记录</Empty>
+            ) : (
+              !messages.length &&
+              !busy &&
+              !error && (
+                <div className="intro launchSpeech">
+                  <span className="speechWave">
+                    {Array.from({ length: 21 }, (_, i) => (
+                      <i
+                        key={i}
+                        style={{ height: 6 + 18 * Math.sin(i * 0.62) ** 2, animationDelay: i * -0.17 + 's' }}
+                      />
+                    ))}
+                  </span>
+                  <b>{s ? '这个会话还没有文字消息' : '我在。想一起做点什么？'}</b>
+                  <p>
+                    {baseDir ? '已关联项目路径 · 发送前可编辑草稿' : '输入消息开始对话，或先选一个起点。'}
+                  </p>
+                  {!s && !restricted && !text && (
+                    <div className="starters">
+                      {['规划今天的工作', '检查项目进度', '整理最近的文件'].map((q) => (
+                        <button
+                          key={q}
+                          onClick={() => {
+                            edit(q)
+                            input.current?.focus()
+                          }}
+                        >
+                          {q}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )
+            )}
+            {rows.map(({ msg: m, tools, idx: i }) =>
+              tools ? (
+                <ToolGroup key={'t' + i} calls={tools} preview={s ? preview : undefined} />
+              ) : (
+                m && (
+                  <div className={'msg ' + m.role} key={i}>
+                    <div className="who">
+                      <b>{m.role === 'user' ? '你' : agent.name}</b>
+                      <time>{time(m.time, true)}</time>
+                      <button title="复制" onClick={() => copy(m)}>
+                        <Copy size={13} />
+                      </button>
+                    </div>
+                    <Rich text={m.text} preview={s ? preview : undefined} />
+                  </div>
+                )
+              ),
+            )}
+            {isEnd &&
+              !busy &&
+              live?.state === 'final' &&
+              live.text &&
+              settled !== live.run &&
+              messages.at(-1)?.text !== live.text && (
+                <div className="msg assistant">
+                  <div className="who">
+                    <b>{agent.name}</b>
+                  </div>
+                  <Rich text={live.text} preview={preview} />
+                </div>
+              )}
+            {isEnd && busy && (
+              <div className="msg">
+                <div className="who cyan">
+                  <LoaderCircle className="spin" size={16} />
+                  {agent.name} 正在处理
+                </div>
+                <div className="typing" aria-live="polite">
+                  <Rich text={live?.text || ''} preview={preview} />
+                </div>
               </div>
-              <Rich text={m.text} preview={s ? preview : undefined} />
-            </div>
-          ),
-        )}
-        {live?.tools
-          ?.filter((t) => !messages.some((m) => m.tool?.id === t.id))
-          .map((t) => (
-            <ToolOutput key={t.id} call={t} />
-          ))}
-        {!busy &&
-          live?.state === 'final' &&
-          live.text &&
-          settled !== live.run &&
-          messages.at(-1)?.text !== live.text && (
-            <div className="msg assistant">
-              <div className="who">
-                <b>{agent.name}</b>
-              </div>
-              <Rich text={live.text} preview={preview} />
+            )}
+          </div>
+          {offsets.length > 0 && (
+            <div className="turns">
+              <button title="上一轮 · Alt ↑" onClick={() => move(-1)} disabled={current < 1}>
+                <ChevronLeft size={16} />
+              </button>
+              <button
+                title="切换单轮阅读与完整记录"
+                onClick={() => focusTurn(turn === null ? current : null)}
+              >
+                <History size={14} />
+                {turn == null ? offsets.length + ' 轮对话' : current + 1 + ' / ' + offsets.length + ' · 单轮'}
+              </button>
+              <button title="下一轮 · Alt ↓" onClick={() => move(1)} disabled={turn == null}>
+                <ChevronRight size={16} />
+              </button>
+              <span className="fill" />
+              {s?.tokens != null && (
+                <small>
+                  {fmt(s.tokens)} / {fmt(s.budget)} tokens
+                </small>
+              )}
+              {(!follow || turn !== null) && (
+                <button
+                  className="latest"
+                  onClick={() => {
+                    focusTurn(null)
+                    sticky.current = true
+                    setFollow(true)
+                    if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
+                  }}
+                >
+                  <ListEnd size={16} />
+                  最新
+                </button>
+              )}
             </div>
           )}
-        {busy && (
-          <div className="msg">
-            <div className="who cyan">
-              <LoaderCircle className="spin" size={16} />
-              {agent.name} 正在处理
-            </div>
-            <div className="typing" aria-live="polite">
-              <Rich text={live?.text || ''} preview={preview} />
-            </div>
+        </div>
+        {(error || live?.error) && <p className="warn">{error || live?.error}</p>}
+        <div className="writeBox">
+          {baseDir && (
+            <span className="basePath crop" title={baseDir}>
+              <FileText size={13} />
+              {baseDir}
+            </span>
+          )}
+          <div className="chatControls">
+            <button onClick={() => showPicker('agent')} title="切换智能体 · Alt A" disabled={posting}>
+              <UserRound />
+              <span className="crop">{agent.name}</span>
+              <ChevronDown />
+            </button>
+            <button
+              onClick={() => showPicker('model')}
+              title={s?.locked ? '网关已锁定模型' : '选择会话模型 · Alt M'}
+              disabled={restricted || busy || posting || s?.locked}
+            >
+              <Cpu />
+              <span className="crop">{actual}</span>
+              <ChevronDown />
+            </button>
+            <button
+              onClick={() => showPicker('thinking')}
+              title="思考等级 · Alt T"
+              disabled={restricted || busy || posting || !levels.length}
+            >
+              <BrainCircuit />
+              <span className="crop">
+                {levels.length ? '思考 · ' + depth(thought || '默认') : '无思考选项'}
+              </span>
+              <ChevronDown />
+            </button>
           </div>
-        )}
-      </div>
-      {(error || live?.error) && <p className="warn">{error || live?.error}</p>}
-      {!follow && (
-        <button
-          className="toEnd"
-          title="回到最新消息"
-          onClick={() => {
-            if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-          }}
-        >
-          <ArrowDown size={16} />
-          最新消息
-        </button>
-      )}
-      <div className="chatControls">
-        <button onClick={() => showPicker('agent')} title="切换智能体 · Alt A" disabled={posting}>
-          <UserRound />
-          <span className="crop">{agent.name}</span>
-          <ChevronDown />
-        </button>
-        <button
-          onClick={() => showPicker('model')}
-          title={s?.locked ? '网关已锁定模型' : '选择会话模型 · Alt M'}
-          disabled={restricted || busy || posting || s?.locked}
-        >
-          <Cpu />
-          <span className="crop">{actual}</span>
-          <ChevronDown />
-        </button>
-        <button
-          onClick={() => showPicker('thinking')}
-          title="思考等级 · Alt T"
-          disabled={restricted || busy || posting || !levels.length}
-        >
-          <BrainCircuit />
-          <span className="crop">{levels.length ? '思考 · ' + depth(thought || '默认') : '无思考选项'}</span>
-          <ChevronDown />
-        </button>
-      </div>
-      {model && s && <div className="switchHint">发送时将此会话切换至 {model}，会话后续沿用该模型。</div>}
-      <div className="composer">
-        <textarea
-          ref={input}
-          autoFocus
-          disabled={restricted || posting}
-          placeholder={restricted ? '会话只读或网关离线' : '输入指令，Enter 发送，Shift + Enter 换行'}
-          rows={3}
-          maxLength={32000}
-          value={text}
-          onChange={(e) => edit(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault()
-              send()
-            }
-          }}
-        />
-        {busy ? (
-          <button className="send" title="停止运行" disabled={restricted} onClick={stop}>
-            <Square size={17} />
-          </button>
-        ) : (
-          <button
-            className="send"
-            title="发送"
-            disabled={restricted || !text.trim() || posting}
-            onClick={send}
-          >
-            {posting ? <LoaderCircle className="spin" /> : <ArrowUp size={21} />}
-          </button>
-        )}
-      </div>
+          {model && s && <div className="switchHint">发送时将此会话切换至 {model}，会话后续沿用该模型。</div>}
+          <div className="composer">
+            <textarea
+              ref={input}
+              autoFocus
+              disabled={restricted || posting}
+              placeholder={restricted ? '会话只读或网关离线' : '输入指令，Enter 发送，Shift + Enter 换行'}
+              rows={2}
+              maxLength={32000}
+              value={text}
+              onChange={(e) => edit(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  e.preventDefault()
+                  send()
+                }
+              }}
+            />
+            {busy ? (
+              <button className="send" title="停止运行" disabled={restricted} onClick={stop}>
+                <Square size={17} />
+              </button>
+            ) : (
+              <button
+                className="send"
+                title="发送"
+                disabled={restricted || !text.trim() || posting}
+                onClick={send}
+              >
+                {posting ? <LoaderCircle className="spin" /> : <ArrowUp size={21} />}
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
       {picker && (
         <Chooser
           kind={picker}
@@ -464,7 +648,7 @@ export function Chat({
           error={picker === 'model' ? catalogError : undefined}
         />
       )}
-      {file && s && <FilePreview path={file} id={s.id} close={() => preview('')} />}
+      {file && s && <FilePreview path={file} base={baseDir} id={s.id} close={() => preview('')} />}
     </Modal>
   )
 }

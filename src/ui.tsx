@@ -207,11 +207,15 @@ export function Modal({
   onClose,
   title,
   children,
+  onHighlight,
+  onBackdrop,
   variant = '',
 }: {
   onClose: () => void
   title: string
   children: ReactNode
+  onHighlight?: (key: string) => void
+  onBackdrop?: (x: number, y: number) => boolean
   variant?: string
 }) {
   const node = useRef<HTMLDialogElement>(null)
@@ -236,6 +240,7 @@ export function Modal({
           active?.classList.remove('keyActive')
           active = rows[n < 0 ? rows.length - 1 : n % rows.length]
           input!.removeAttribute('aria-activedescendant')
+          onHighlight?.(active?.dataset.path || '')
           if (!active) return
           active.id = uid + '-' + rows.indexOf(active)
           active.classList.add('keyActive')
@@ -281,6 +286,7 @@ export function Modal({
               highlight(Math.max(index - 7, 0))
               break
             case 'Enter':
+              if (e.ctrlKey || e.altKey || e.metaKey) return
               if (!e.repeat) active?.click()
               break
             default:
@@ -308,7 +314,7 @@ export function Modal({
       aria-label={title}
       className={variant}
       onClick={(e) => {
-        if (e.target === node.current) onClose()
+        if (e.target === node.current && !onBackdrop?.(e.clientX, e.clientY)) onClose()
       }}
       onCancel={(e) => {
         e.stopPropagation()
@@ -317,13 +323,15 @@ export function Modal({
       }}
     >
       <div className="inner">
-        <div className="bar">
-          <span className="accent" />
-          <h2>{title}</h2>
-          <button className="ico close" aria-label="关闭" onClick={onClose}>
-            <X size={19} />
-          </button>
-        </div>
+        {variant !== 'chat' && (
+          <div className="bar">
+            <span className="accent" />
+            <h2>{title}</h2>
+            <button className="ico close" aria-label="关闭" onClick={onClose}>
+              <X size={19} />
+            </button>
+          </div>
+        )}
         {children}
       </div>
     </dialog>

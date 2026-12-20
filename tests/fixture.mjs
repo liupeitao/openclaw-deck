@@ -3,18 +3,19 @@ import { randomUUID } from 'node:crypto'
 export function testPdf() {
   const items = [
     '<</Type/Catalog/Pages 2 0 R>>',
-    '<</Type/Pages/Count 1/Kids[3 0 R]>>',
+    '<</Type/Pages/Count 2/Kids[3 0 R 5 0 R]>>',
     '<</Type/Page/Parent 2 0 R/MediaBox[0 0 220 140]/Resources<<>>/Contents 4 0 R>>',
   ]
   const stream = '0 0.6 1 rg 20 20 180 100 re f'
   items.push('<</Length ' + stream.length + '>>\nstream\n' + stream + '\nendstream')
+  items.push('<</Type/Page/Parent 2 0 R/MediaBox[0 0 170 140]/Resources<<>>/Contents 4 0 R>>')
   let src = '%PDF-1.4\n',
-    table = 'xref\n0 5\n0000000000 65535 f \n'
+    table = 'xref\n0 6\n0000000000 65535 f \n'
   for (let i = 0; i < items.length; i++) {
     table += String(src.length).padStart(10, '0') + ' 00000 n \n'
     src += i + 1 + ' 0 obj\n' + items[i] + '\nendobj\n'
   }
-  return Buffer.from(src + table + 'trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n' + src.length + '\n%%EOF\n')
+  return Buffer.from(src + table + 'trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n' + src.length + '\n%%EOF\n')
 }
 export function fixture(opts = {}) {
   const log = [],

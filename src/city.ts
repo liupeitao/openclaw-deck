@@ -101,6 +101,10 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
         if (rnd() < 0.45) add(x, y + n, z, 0.55, rnd() * 12 + 3, 0.55, color)
       }
     }
+  for (let i = blocks.length - 1; i >= 0; i--) {
+    const { x, z } = blocks[i]
+    if (x > 23 && x < 121 && Math.abs(z) < 54) blocks.splice(i, 1)
+  }
   // Buffer the visible horizon beyond the flight boundary with more distant towers.
   for (let i = 0; i < 1260; i++) {
     const a = tau * rnd(),
@@ -363,6 +367,20 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
   }
   batch(staticParts)
   function collide(p: T.Vector3) {
+    if ((p.x >= 52 && p.x <= 113 && Math.abs(p.z) < 41) || (p.x >= 11 && p.x <= 55 && Math.abs(p.z) < 5))
+      p.y = Math.max(p.y, 0)
+    for (const [x, z, height] of [
+      [91, 0, 71],
+      [87, -24, 44],
+      [87, 24, 57],
+    ]) {
+      const dx = p.x - x,
+        dz = p.z - z
+      if (p.y < height && Math.abs(dx) < 11 && Math.abs(dz) < 11.6) {
+        if (11 - Math.abs(dx) < 11.6 - Math.abs(dz)) p.x = x + 11 * Math.sign(dx || 1)
+        else p.z = z + 11.6 * Math.sign(dz || 1)
+      }
+    }
     p.x = T.MathUtils.clamp(p.x, -480, 480)
     p.z = T.MathUtils.clamp(p.z, -480, 480)
     p.y = T.MathUtils.clamp(p.y, river + 2, 180)

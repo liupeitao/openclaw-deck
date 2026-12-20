@@ -34,7 +34,7 @@ export async function serve({ board, port, root, logReader = () => [], idle = 0 
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
     )
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     res.setHeader('Cache-Control', 'no-store')

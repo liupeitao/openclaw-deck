@@ -12,7 +12,7 @@ import {
   Map as MapIcon,
   Plane,
 } from 'lucide-react'
-import { gates, districts, skins, frames, locationOf, type Flight } from './atlas'
+import { hubs, gates, districts, skins, frames, locationOf, type Flight } from './atlas'
 import { matches, type Agent } from './api'
 import { Modal, SearchBox, Empty } from './ui'
 const place = (x: number, z: number, color: string): CSSProperties => ({
@@ -75,6 +75,7 @@ function Radar({
 }
 type Navigate = (station?: number, unit?: number) => void
 export function Atlas({
+  visit,
   agents,
   where,
   go,
@@ -83,6 +84,7 @@ export function Atlas({
 }: {
   agents: Agent[]
   where: Flight | null
+  visit: (i: number) => void
   go: Navigate
   close: () => void
   selected: string
@@ -124,6 +126,19 @@ export function Atlas({
                 <kbd>V</kbd>
               </button>
             )}
+            {hubs.map(
+              (h, i) =>
+                matches(q, h.name, h.en, h.desc) && (
+                  <button className="row" key={h.key} onClick={() => visit(i)}>
+                    <Waypoints size={20} color={h.color} />
+                    <span className="crop fill">
+                      <strong>{h.name}</strong>
+                      <small>{h.desc}</small>
+                    </span>
+                    <kbd>{h.key}</kbd>
+                  </button>
+                ),
+            )}
             {zones.map((d) => (
               <button key={d.i} className="row" onClick={() => go(d.i)}>
                 <Orbit size={21} color={d.color} />
@@ -148,9 +163,10 @@ export function Atlas({
                 <ChevronRight size={16} />
               </button>
             ))}
-            {!zones.length && !pilots.length && !matches(q, '环城巡航', 'tour', '穿环计时', 'race') && (
-              <Empty>没有找到地点</Empty>
-            )}
+            {!hubs.some((h) => matches(q, h.name, h.en, h.desc)) &&
+              !zones.length &&
+              !pilots.length &&
+              !matches(q, '环城巡航', 'tour', '穿环计时', 'race') && <Empty>没有找到地点</Empty>}
           </div>
         </div>
       </div>
@@ -184,7 +200,9 @@ export function Instruments({
               ? '巡航中 · 空格刹停'
               : where.target
                 ? where.target + ' · ' + where.distance + ' m'
-                : 'M 导航 · Shift 加速'}
+                : where.walking
+                  ? 'B 步行 · F 进入'
+                  : 'M 导航 · Shift 加速'}
           </small>
         </span>
       </button>

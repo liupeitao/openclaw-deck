@@ -385,6 +385,183 @@ export function fleet(scene: T.Scene, glow: Flare) {
     })
     return { near, range: distance }
   }
-  return { pick, animate }
+  // Folding shock absorbers and articulated foot pads for ground travel.
+  const carriage = group(scene)
+  const soles = [-1, 1].map((side) => {
+    const root = group(carriage, side * 0.305, 0, 0)
+    const upper = group(root),
+      lower = group(upper, 0, -0.43, 0),
+      foot = group(lower, 0, -0.41, 0)
+    const iron = mat(0x243b52),
+      rail = mat(0x8cb5c9),
+      light = lit(0x80eaff)
+    box(upper, iron, 0.25, 0.5, 0.26, 0, -0.18, 0, 0.065)
+    disk(lower, rail, 0.138, 0.31, 0, 0, 0, 12).rotation.z = Math.PI / 2
+    box(lower, rail, 0.17, 0.42, 0.18, 0, -0.2, 0)
+    box(foot, iron, 0.39, 0.255, 0.61, 0, 0, 0.085, 0.07)
+    box(foot, light, 0.32, 0.045, 0.58, 0, -0.098, 0.114)
+    return { upper, lower, foot, side }
+  })
+  let gait = 0
+  function walk(
+    id: string,
+    dt: number,
+    point: T.Vector3,
+    angle: number,
+    speed: number,
+    grounded: boolean,
+    jump: number,
+  ) {
+    const c = craft.get(id)
+    carriage.visible = grounded && !!c
+    if (!grounded || !c) return
+    if (dt) gait += Math.min(16, speed * 1.6) * dt
+    const strength = Math.min(1, speed * 0.2)
+    const bounce = Math.abs(Math.sin(gait)) * strength * 0.115
+    const height = jump + bounce + (Math.hypot(point.x, point.z) < 3 ? 0.43 : 0)
+    carriage.position.set(point.x, point.y + 0.72 + height, point.z)
+    carriage.rotation.y = angle + Math.PI
+    c.frame.position.y = point.y + height - 0.86
+    c.ship.actor.rotation.z += Math.cos(gait) * strength * 0.097
+    c.ship.actor.rotation.x += strength * 0.19
+    for (const { upper, lower, foot, side } of soles) {
+      const cycle = gait + (side === 1 ? 0 : Math.PI)
+      const stride = Math.sin(cycle) * strength
+      upper.rotation.x = -0.19 - 0.53 * stride
+      lower.rotation.x = 0.32 + 0.67 * Math.max(0, Math.cos(cycle)) * strength
+      foot.rotation.x = -lower.rotation.x - upper.rotation.x
+    }
+  }
+  // Convert the speech anchor to camera space. Reuse the active character rig.
+  const emitter = new T.Group()
+  scene.add(emitter)
+  const orbits: T.Group[] = []
+  const ink = new T.MeshBasicMaterial({
+    color: 0x45e9ff,
+    transparent: true,
+    opacity: 0.66,
+    side: T.DoubleSide,
+    depthWrite: false,
+    blending: T.AdditiveBlending,
+  })
+  for (let i = 0; i < 2; i++) {
+    const ring = group(emitter)
+    orbits.push(ring)
+    for (let n = 0; n < 6; n++) {
+      const r = 1.89 + i * 0.16
+      mesh(
+        ring,
+        new T.RingGeometry(r, r + (i ? 0.011 : 0.029), 24, 1, (n * Math.PI) / 3, i ? 0.94 : 0.65),
+        ink,
+      )
+    }
+    for (let n = 0; n < 36; n++) {
+      const a = (n * Math.PI) / 18
+      const mark = box(
+        ring,
+        ink,
+        0.012,
+        n % 6 ? 0.047 : 0.121,
+        0.014,
+        Math.sin(a) * 2.12,
+        Math.cos(a) * 2.12,
+        0,
+      )
+      mark.rotation.z = -a
+    }
+  }
+  const beam = glow(emitter, 0x1269ff, 0, 0, -0.8, 6.3, 6.3, 0.57)
+  const facing = new T.Quaternion(),
+    offset = new T.Vector3(),
+    pose = new T.Vector3()
+  let reveal = 0
+  function project(
+    id: string,
+    eye: T.PerspectiveCamera,
+    t: number,
+    dt: number,
+    active: boolean,
+    dialogue: boolean,
+    mx: number,
+    my: number,
+  ) {
+    const c = craft.get(id)
+    emitter.visible = !!(dialogue && c)
+    if (!c || !dialogue) {
+      reveal = 0
+      return
+    }
+    reveal = dt ? Math.min(1, reveal + dt * 2.7) : 1
+    const f = T.MathUtils.smootherstep(reveal, 0, 1)
+    const compact = innerWidth <= 820 || innerWidth / innerHeight < 0.81
+    const x = compact ? 0.25 : 0.194,
+      y = compact ? 0.126 : 0.434
+    const depth = 3.1
+    const h = 2 * depth * Math.tan((eye.fov * Math.PI) / 360)
+    const scale = compact
+      ? Math.min(h * 0.063, h * eye.aspect * 0.109)
+      : Math.min(h * 0.118, h * eye.aspect * 0.087)
+    const center = pose
+      .set((x - 0.5) * h * eye.aspect, (0.5 - y) * h, -depth)
+      .applyQuaternion(eye.quaternion)
+      .add(eye.position)
+    const { frame, ship } = c
+    const aim = Math.atan(((0.5 - x) * h * eye.aspect) / depth) + 0.16
+    facing
+      .copy(eye.quaternion)
+      .multiply(new T.Quaternion().setFromEuler(new T.Euler(compact ? 0.24 : 0.02, aim, 0)))
+    frame.quaternion.slerp(facing, f)
+    offset.set(0, 2.2 * scale, 0).applyQuaternion(facing)
+    frame.position.lerp(center.clone().sub(offset), f)
+    frame.scale.lerp(offset.setScalar(scale), f)
+    if (dt) {
+      ship.actor.rotation.y += 0.19 * mx
+      ship.actor.rotation.x += 0.12 * my + (active ? 0.086 * Math.sin(7 * t) : 0)
+      ship.actor.position.y += active ? 0.052 * Math.sin(7 * t) : 0
+    }
+    emitter.quaternion.copy(eye.quaternion)
+    emitter.position.copy(center).add(offset.set(0, 0, -0.65 * scale).applyQuaternion(eye.quaternion))
+    emitter.scale.setScalar(scale * f)
+    orbits[0].rotation.z = t * 0.13
+    orbits[1].rotation.z = -t * (active ? 0.51 : 0.09)
+    ink.opacity = active ? 0.8 : 0.43
+    beam.material.opacity = (active ? 0.72 : 0.58) + 0.08 * Math.sin(t * 2.4)
+    for (const [key, other] of craft) if (key !== id) other.frame.visible = false
+    tails.forEach((g) => (g.visible = false))
+    beams.forEach((b) => (b.line.visible = b.signal.visible = false))
+  }
+  function hide() {
+    craft.forEach((c) => (c.frame.visible = false))
+    tails.forEach((g) => (g.visible = false))
+    beams.forEach((b) => (b.line.visible = b.signal.visible = false))
+  }
+  function escort(id: string, eye: T.PerspectiveCamera, t: number) {
+    hide()
+    if (innerWidth <= 820 || innerWidth / innerHeight < 0.81) return
+    const c = craft.get(id)
+    if (!c) return
+    const depth = 3.9
+    const h = 2 * depth * Math.tan((eye.fov * Math.PI) / 360)
+    const scale = Math.min(h * 0.062, h * eye.aspect * 0.065)
+    const f = c.frame
+    f.visible = true
+    f.scale.setScalar(scale)
+    f.quaternion
+      .copy(eye.quaternion)
+      .multiply(new T.Quaternion().setFromEuler(new T.Euler(0.12, 0.86, 0.053 * Math.cos(t))))
+    f.position
+      .set(-0.379 * h * eye.aspect, -0.23 * h, -depth)
+      .applyQuaternion(eye.quaternion)
+      .add(eye.position)
+    f.position.sub(offset.set(0, 2.2 * scale, 0).applyQuaternion(f.quaternion))
+    c.ship.actor.rotation.set(0.16, -0.16 + 0.13 * Math.cos(t), 0.037 * Math.sin(t))
+  }
+  function head(id: string, eye: T.Camera) {
+    const c = craft.get(id)
+    if (!c || !c.frame.visible) return
+    c.frame.updateWorldMatrix(true, false)
+    return offset.set(0, 3.97, 0).applyMatrix4(c.frame.matrixWorld).project(eye)
+  }
+  return { pick, animate, project, walk, escort, head }
 }
 const up = new T.Vector3(0, 1, 0)
