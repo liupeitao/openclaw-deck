@@ -1,0 +1,118 @@
+import http from 'node:http'
+import { randomBytes } from 'node:crypto'
+import { join, extname } from 'node:path'
+import { readFile } from 'node:fs/promises'
+import { safeError } from './board.mjs'
+
+const secret = () => randomBytes(32).toString('hex')
+const mime = {
+  '.html': 'text/html; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.css': 'text/css',
+  '.js': 'text/javascript',
+  '.woff2': 'font/woff2',
+}
+export async function serve({ board, port, root, logReader = () => [], idle = 0 }) {
+  let code = secret(),
+    ticket = secret(),
+    host,
+    active = Date.now()
+  const expires = Date.now() + 180000
+  const streams = new Set()
+  board.emit = (name, data) => {
+    const line = 'event: ' + name + '\ndata: ' + JSON.stringify(data) + '\n\n'
+    for (const res of streams) {
+      if (res.writableLength > 1048576) res.destroy()
+      else res.write(line)
+    }
+  }
+  const server = http.createServer(async (req, res) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+    )
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
+    res.setHeader('Cache-Control', 'no-store')
+    const end = (n, d = {}) => {
+      res.writeHead(n, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(d))
+    }
+    if (
+      req.headers.host !== host ||
+      (req.headers.origin && req.headers.origin !== 'http://' + host) ||
+      ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'])
+    )
+      return end(403)
+    const path = req.url.split('?')[0]
+    try {
+      if (req.method === 'GET' && !path.startsWith('/api/')) {
+        const file = path === '/' ? 'index.html' : path.slice(1)
+        if (!/^(assets\/)?[\w.-]+$/.test(file) || !mime[extname(file)]) return end(404)
+        const content = await readFile(join(root, file)).catch(() => null)
+        if (!content) return end(404)
+        res.writeHead(200, { 'Content-Type': mime[extname(file)] })
+        return res.end(content)
+      }
+      const auth = req.headers.authorization === 'Bearer ' + ticket
+      if (path === '/api/events' && req.method === 'GET' && auth) {
+        if (streams.size >= 12) return end(429)
+        res.writeHead(200, { 'Content-Type': 'text/event-stream', Connection: 'keep-alive' })
+        res.write('retry: 2500\n\n')
+        streams.add(res)
+        res.on('close', () => streams.delete(res))
+        return
+      }
+      if (
+        req.method !== 'POST' ||
+        req.headers.origin !== 'http://' + host ||
+        req.headers['content-type'] !== 'application/json'
+      )
+        return end(403)
+      if (!auth && path !== '/api/auth') return end(401)
+      let chunks = [],
+        length = 0
+      for await (const buf of req) {
+        length += buf.length
+        if (length > 150000) return end(413)
+        chunks.push(buf)
+      }
+      const body = JSON.parse(Buffer.concat(chunks).toString())
+      if (path === '/api/auth') {
+        if (!code || body.code !== code || Date.now() > expires) return end(401)
+        code = null
+        return end(200, { ticket })
+      }
+      active = Date.now()
+      if (path === '/api/audit') return end(200, { entries: logReader() })
+      if (!/^\/api\/[a-z]+$/.test(path)) return end(404)
+      end(200, await board.handle(path.slice(5), body))
+    } catch (error) {
+      end(400, { error: safeError(error) })
+    }
+  })
+  await new Promise((ok, fail) => {
+    server.once('error', fail)
+    server.listen(port, '127.0.0.1', ok)
+  })
+  host = '127.0.0.1:' + server.address().port
+  const tick = setInterval(() => {
+    if (streams.size) {
+      active = Date.now()
+      for (const r of streams) r.write(': ping\n\n')
+    }
+    if (idle > 0 && Date.now() - active > idle) process.exit(0)
+  }, 15000)
+  tick.unref()
+  return {
+    url: 'http://' + host + '/#' + code,
+    close: () => {
+      clearInterval(tick)
+      server.close()
+      server.closeAllConnections()
+    },
+  }
+}

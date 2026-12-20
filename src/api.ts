@@ -1,0 +1,180 @@
+export type Agent = { id: string; name: string; model: string }
+export type Session = {
+  id: string
+  agent: string
+  title: string
+  updated: number
+  status: string
+  model: string
+  tokens?: number
+  budget?: number
+  readOnly?: boolean
+  unread?: boolean
+}
+export type Job = {
+  id: string
+  agent: string
+  name: string
+  enabled: boolean
+  status: string
+  last?: number
+  next?: number
+  rev?: string
+  schedule: string
+  error: string
+  duration: number
+}
+export type Summary = {
+  online: boolean
+  write: boolean
+  schedule: boolean
+  error: string
+  errors?: string[]
+  defaultId: string
+  version: string
+  ms: number
+  sessions: Session[]
+  total: number
+  next: number | null
+  agents: Agent[]
+  jobs: Job[]
+  jobTotal: number
+}
+export type Run = { time: number; duration: number; text: string; status: string }
+export type Entry = { time: number; action: string; result: string; target: string; requestId: string }
+export type Msg = { time: number; role: string; text: string }
+export type Live = { id: string; run: string; text: string; state: string; error?: string; received?: number }
+export const initial: Summary = {
+  online: false,
+  write: false,
+  schedule: false,
+  error: '正在连接',
+  defaultId: '',
+  ms: 0,
+  version: '',
+  sessions: [],
+  total: 0,
+  next: null,
+  agents: [],
+  jobs: [],
+  jobTotal: 0,
+}
+export const requestId = () => crypto.randomUUID()
+let ticket = ''
+try {
+  ticket = sessionStorage.getItem('deck.access') || ''
+} catch {}
+const headers = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + ticket })
+export async function api<T = any>(action: string, params: object = {}): Promise<T> {
+  const res = await fetch('/api/' + action, {
+    method: 'POST',
+    headers: headers(),
+    credentials: 'omit',
+    redirect: 'error',
+    body: JSON.stringify(params),
+    signal: AbortSignal.timeout(24000),
+  })
+  if (res.status === 401) throw new Error('入口已过期，请重新运行启动器')
+  const result = await res.json()
+  if (!res.ok) throw new Error(result.error || '请求被拒绝，请刷新页面')
+  return result
+}
+const code = location.hash.slice(1)
+if (code) history.replaceState(null, '', '/')
+export const ready = code
+  ? api('auth', { code }).then((auth) => {
+      ticket = auth.ticket
+      try {
+        sessionStorage.setItem('deck.access', ticket)
+      } catch {}
+    })
+  : Promise.resolve()
+
+// A same-origin bearer header keeps the Deck session scoped to this tab and port.
+export async function events(signal: AbortSignal, refresh: () => void, chat: (evt: Live) => void) {
+  await ready
+  while (!signal.aborted) {
+    try {
+      const response = await fetch('/api/events', {
+        headers: headers(),
+        credentials: 'omit',
+        redirect: 'error',
+        signal,
+      })
+      if (response.status === 401) {
+        refresh()
+        return
+      }
+      if (!response.ok || !response.body) throw Error('事件流不可用')
+      refresh()
+      let buf = ''
+      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+      while (!signal.aborted) {
+        const { done, value } = await reader.read()
+        if (done) break
+        buf += value
+        const parts = buf.split('\n\n')
+        buf = parts.pop() || ''
+        for (const piece of parts) {
+          if (piece.startsWith('event: change')) refresh()
+          if (piece.startsWith('event: chat')) chat(JSON.parse(piece.split('\ndata: ')[1]))
+        }
+      }
+    } catch {
+      if (signal.aborted) return
+    }
+    await new Promise((resolve) => setTimeout(resolve, 2400))
+  }
+}
+export function time(t?: number, day = false) {
+  if (!t) return '—'
+  return new Date(t).toLocaleString('zh-CN', {
+    hour12: false,
+    ...(day ? { month: '2-digit', day: '2-digit' } : { second: '2-digit' }),
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+export const fmt = (n?: number) =>
+  n == null
+    ? '—'
+    : n >= 1000000
+      ? (n / 1000000).toFixed(2) + 'M'
+      : n >= 1000
+        ? (n / 1000).toFixed(1) + 'K'
+        : n + ''
+export const status = (s?: string) =>
+  ({
+    running: '运行中',
+    error: '失败',
+    done: '已完成',
+    ok: '已完成',
+    failed: '失败',
+    aborted: '已中止',
+    skipped: '已跳过',
+    idle: '空闲',
+    cancelled: '已取消',
+    timeout: '超时',
+    pending: '等待中',
+  })[s || ''] ||
+  s ||
+  '待命'
+export const failed = (s: string) => ['error', 'failed', 'timeout'].includes(s)
+export const matches = (query: string, ...fields: (string | undefined)[]) =>
+  fields.join(' ').toLowerCase().includes(query.trim().toLowerCase())
+export function sound(freq = 520) {
+  try {
+    const audio = new AudioContext(),
+      osc = audio.createOscillator(),
+      gain = audio.createGain()
+    gain.gain.setValueAtTime(0.043, audio.currentTime)
+    gain.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + 0.135)
+    osc.frequency.value = freq
+    osc.frequency.exponentialRampToValueAtTime(freq * 1.56, audio.currentTime + 0.08)
+    osc.connect(gain)
+    gain.connect(audio.destination)
+    osc.start()
+    osc.stop(audio.currentTime + 0.14)
+    osc.onended = () => audio.close()
+  } catch {}
+}

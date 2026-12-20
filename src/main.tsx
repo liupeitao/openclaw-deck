@@ -1,0 +1,1033 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  Activity,
+  ArrowRight,
+  ArrowUpRight,
+  Box,
+  CalendarClock,
+  ChevronDown,
+  ChevronRight,
+  Compass,
+  Crosshair,
+  Fullscreen,
+  HelpCircle,
+  Keyboard,
+  Layers,
+  LoaderCircle,
+  Maximize,
+  MessageSquare,
+  Minimize,
+  Pause,
+  Pin,
+  PinOff,
+  Play,
+  Plus,
+  Radio,
+  RefreshCw,
+  Search,
+  Settings2,
+  Shrink,
+  SquareTerminal,
+  Users,
+  Volume2,
+  VolumeX,
+} from 'lucide-react'
+import {
+  api,
+  events as subscribe,
+  failed,
+  initial,
+  matches,
+  ready,
+  sound,
+  status,
+  time,
+  type Agent,
+  type Entry,
+  type Job,
+  type Live,
+  type Session,
+  type Summary,
+} from './api'
+import { AgentLine, CheckBox, Clock, Empty, EventLine, feed, Modal, SearchBox, type EventItem } from './ui'
+import { Multi } from './multi'
+import { Chat, drafts, type Thread } from './chat'
+import { JobPanel, Schedules } from './jobs'
+import type { WorldControls, Options } from './world'
+import '@fontsource/space-grotesk/latin-500.css'
+import '@fontsource/space-grotesk/latin-700.css'
+import '@fontsource/ibm-plex-mono/latin-500.css'
+import './style.css'
+
+type Panel =
+  | 'agents'
+  | 'sessions'
+  | 'jobs'
+  | 'job'
+  | 'feed'
+  | 'chat'
+  | 'settings'
+  | 'help'
+  | 'quick'
+  | 'audit'
+  | 'multi'
+  | null
+type Confirm = { title: string; detail: string; fn: () => Promise<void> }
+const commands = [
+  { id: 'agents', name: '切换智能体', icon: Users, key: '2' },
+  { id: 'sessions', name: '打开会话', icon: MessageSquare, key: '3' },
+  { id: 'jobs', name: '定时任务', icon: CalendarClock, key: '4' },
+  { id: 'feed', name: '实时动态', icon: Activity, key: '5' },
+  { id: 'audit', name: '操作记录', icon: Layers, key: '' },
+  { id: 'settings', name: '系统设置', icon: Settings2, key: '' },
+  { id: 'help', name: '操作指南', icon: Keyboard, key: '?' },
+] as const
+const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
+const shortcutRows = [
+  ['W A S D', '在甲板上移动'],
+  ['Q / E', '下降 / 上升'],
+  ['Shift', '移动时加速'],
+  ['鼠标拖动 / 方向键', '转动视角'],
+  ['滚轮', '推近或拉远'],
+  ['漫游导航', '飞向四个工作站'],
+  ['R / Home', '回到初始视角'],
+  ['1 – 5', '甲板、智能体、会话、任务、动态'],
+  ['H', '隐藏或显示界面'],
+  ['/  或  Ctrl K', '全局搜索与命令'],
+  ['Enter', '聚焦指令栏或发送'],
+  ['Esc', '关闭当前窗口或退出漫游'],
+]
+const settingsKey = 'oc.deck:preferences'
+type Prefs = { quality: number; reduced: boolean; audio: boolean; privateMode: boolean }
+function preferences() {
+  const init: Prefs = {
+    quality: 1.5,
+    reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
+    audio: false,
+    privateMode: false,
+  }
+  try {
+    return { ...init, ...JSON.parse(localStorage.getItem(settingsKey) || '{}') }
+  } catch {
+    return init
+  }
+}
+const titleFor = (a: Agent) => a?.name || 'OpenClaw'
+function App() {
+  const [spot, setSpot] = useState(-1)
+  const [data, setData] = useState<Summary>(initial),
+    [more, setMore] = useState<Session[]>([]),
+    [next, setNext] = useState<number | null>()
+  const [panel, setPanel] = useState<Panel>(null),
+    [thread, setThread] = useState<Thread>(),
+    [job, chooseJob] = useState<Job>()
+  const [picked, pick] = useState(''),
+    [prefs, setPrefs] = useState(preferences)
+  const [live, setLive] = useState<Record<string, Live>>({}),
+    [query, search] = useState(''),
+    [filter, setFilter] = useState(0)
+  const [toast, tell] = useState(''),
+    [free, setFree] = useState(false),
+    [hidden, hide] = useState(false),
+    [flat, fallback] = useState(false)
+  const [frozen, freeze] = useState<EventItem[]>(),
+    [pins, setPins] = useState<Session[]>([]),
+    [text, setText] = useState('')
+  const [confirm, ask] = useState<Confirm>(),
+    [confirming, lock] = useState(false),
+    [entries, setEntries] = useState<Entry[]>()
+  const [paging, pageBusy] = useState(false),
+    [fullscreen, screen] = useState(false)
+  const cv = useRef<HTMLCanvasElement>(null),
+    world = useRef<WorldControls | null>(null),
+    quick = useRef<HTMLInputElement>(null)
+  const options = useRef<Options>({ busy: false, reduced: false, quality: 1.5, panel: false, paused: false })
+  const timer = useRef(0),
+    reloading = useRef(false),
+    again = useRef(false),
+    retry = useRef(0),
+    chatFn = useRef(() => {})
+  const notify = useCallback((msg: string) => {
+    tell(msg)
+    clearTimeout(timer.current)
+    timer.current = window.setTimeout(() => tell(''), 3600)
+  }, [])
+  const { agents, jobs, online } = data
+  const selected =
+    agents.find((a) => a.id === picked) || agents.find((a) => a.id === data.defaultId) || agents[0]
+  const sessions = [...data.sessions, ...more.filter((s) => !data.sessions.some((d) => d.id === s.id))]
+  const ordered = selected ? [selected, ...agents.filter((a) => a !== selected)] : []
+  const busy = new Set(sessions.filter((s) => s.status === 'running').map((s) => s.agent))
+  const active = selected && busy.has(selected.id)
+  const events = feed(sessions, jobs)
+  const list = frozen || events
+  const soon = jobs.filter((j) => j.enabled && j.next).sort((a, b) => a.next! - b.next!)
+  const tracked = pins.length
+    ? pins.map((p) => sessions.find((s) => s.id === p.id) || p)
+    : sessions.slice(0, 5)
+  const currentJob = jobs.find((j) => j.id === job?.id) || job
+  const selectedSession =
+    thread?.session && (sessions.find((s) => s.id === thread.session?.id) || thread.session)
+  Object.assign(options.current, {
+    busy: active,
+    quality: prefs.quality,
+    reduced: prefs.reduced,
+    panel: !!panel,
+  })
+  function preference(update: Partial<Prefs>) {
+    const next = { ...prefs, ...update }
+    setPrefs(next)
+    try {
+      localStorage.setItem(settingsKey, JSON.stringify(next))
+    } catch {}
+  }
+  const refresh = useCallback(async function refreshNow() {
+    if (reloading.current) {
+      again.current = true
+      return
+    }
+    reloading.current = true
+    try {
+      await ready
+      const snap = await api<Summary>('snapshot')
+      setData((old) => ({ ...old, ...snap }))
+      if (snap.online && snap.sessions) {
+        setLive((old) =>
+          Object.fromEntries(
+            Object.entries(old).filter(([id, event]) => {
+              const s = snap.sessions.find((s) => s.id === id)
+              const age = Date.now() - (event.received || 0)
+              if (!s) return age < 60000
+              if (s.status === 'running') return ['sending', 'delta'].includes(event.state) || age < 4000
+              return age < 12000
+            }),
+          ),
+        )
+      }
+    } catch (e) {
+      setData((old) => ({
+        ...old,
+        online: false,
+        error:
+          (e as Error).message === 'Failed to fetch'
+            ? '本地服务连接中断，请重新运行启动器'
+            : (e as Error).message,
+      }))
+    } finally {
+      reloading.current = false
+      if (again.current) {
+        again.current = false
+        setTimeout(refreshNow, 1000)
+      }
+    }
+  }, [])
+  function watch(evt: Live) {
+    setLive((old) => {
+      const last = old[evt.id]
+      if (evt.state === 'sending' && evt.run === last?.run) return old
+      return { ...old, [evt.id]: { ...evt, received: Date.now() } }
+    })
+  }
+  useEffect(() => {
+    const stream = new AbortController()
+    const queue = () => {
+      if (!retry.current)
+        retry.current = window.setTimeout(() => {
+          retry.current = 0
+          refresh()
+        }, 1300)
+    }
+    subscribe(stream.signal, queue, watch).catch(() => {})
+    const poll = setInterval(() => {
+      if (!document.hidden) refresh()
+    }, 20000)
+    refresh()
+    const changed = () => screen(!!document.fullscreenElement)
+    document.addEventListener('fullscreenchange', changed)
+    document.addEventListener('visibilitychange', queue)
+    return () => {
+      clearInterval(poll)
+      stream.abort()
+      document.removeEventListener('fullscreenchange', changed)
+      document.removeEventListener('visibilitychange', queue)
+    }
+  }, [refresh])
+  useEffect(() => {
+    let done = false
+    import('./world')
+      .then((m) => {
+        if (!done && cv.current)
+          world.current = m.world(
+            cv.current,
+            options.current,
+            setFree,
+            () => chatFn.current(),
+            () => {
+              fallback(true)
+              setFree(false)
+              world.current?.dispose()
+              world.current = null
+            },
+          )
+      })
+      .catch(() => fallback(true))
+    return () => {
+      done = true
+      world.current?.dispose()
+    }
+  }, [])
+  function open(p: Panel) {
+    if (p === 'feed') freeze(undefined)
+    if (prefs.audio) sound(p ? 460 : 260)
+    setPanel(p)
+    search('')
+    setFilter(0)
+    hide(false)
+    if (p === 'audit') {
+      setEntries(undefined)
+      api('audit')
+        .then((d) => setEntries(d.entries))
+        .catch((e) => {
+          notify(e.message)
+          setEntries([])
+        })
+    }
+  }
+  function close() {
+    open(null)
+  }
+  function fly(i: number) {
+    tell('')
+    if (prefs.audio) sound(305 + i * 65)
+    if (flat || !world.current) {
+      open('help')
+      return
+    }
+    setSpot(i)
+    world.current.station(i)
+  }
+  function home() {
+    tell('')
+    setSpot(-1)
+    world.current?.home()
+    hide(false)
+    close()
+  }
+  function start(agent = selected, submit = false) {
+    if (!agent) {
+      notify('请先连接网关')
+      return
+    }
+    if (online && !data.write) {
+      open('sessions')
+      return
+    }
+    setThread({ agent, submit })
+    open('chat')
+  }
+  chatFn.current = () => {
+    if (hidden) {
+      hide(false)
+      return
+    }
+    start()
+  }
+  function send() {
+    if (!text.trim()) {
+      start()
+      return
+    }
+    if (!online || !data.write || !selected) {
+      notify('当前无法发送')
+      return
+    }
+    drafts.set(selected.id, text.trim())
+    setText('')
+    start(selected, true)
+  }
+  function resume(s: Session) {
+    const a = agents.find((a) => a.id === s.agent) || { name: s.agent, id: s.agent, model: s.model }
+    setThread({ agent: a, session: s })
+    open('chat')
+  }
+  function selectAgent(a: Agent) {
+    pick(a.id)
+    world.current?.jump()
+    close()
+    if (free) notify('当前智能体 · ' + a.name)
+  }
+  function inspect(j: Job) {
+    chooseJob(j)
+    open('job')
+  }
+  function openEvent(e: EventItem) {
+    if (e.job) inspect(e.job)
+    if (e.session) resume(e.session)
+  }
+  function pin(s: Session) {
+    if (pins.some((p) => p.id === s.id)) {
+      setPins(pins.filter((p) => p.id !== s.id))
+      notify('已取消固定')
+    } else if (pins.length >= 4) notify('最多同时固定 4 个会话')
+    else {
+      setPins([...pins, s])
+      notify('已固定在甲板顶部')
+    }
+  }
+  function confirmAction(title: string, detail: string, fn: () => Promise<void>) {
+    ask({ title, detail, fn })
+    tell('')
+  }
+  async function execute() {
+    if (!confirm || confirming) return
+    lock(true)
+    try {
+      await confirm.fn()
+      notify('网关已接受操作')
+      ask(undefined)
+    } catch (e) {
+      notify((e as Error).message)
+      ask(undefined)
+    } finally {
+      lock(false)
+    }
+  }
+  async function loadMore() {
+    pageBusy(true)
+    try {
+      const r = await api('page', { offset: next ?? data.next })
+      setMore((prev) => [...prev, ...r.sessions])
+      setNext(r.next)
+    } catch (e) {
+      notify((e as Error).message)
+    } finally {
+      pageBusy(false)
+    }
+  }
+  async function toggleFull() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await document.documentElement.requestFullscreen()
+    } catch {
+      notify('当前窗口不允许全屏')
+    }
+  }
+  function toggleSound() {
+    if (!prefs.audio) sound()
+    preference({ audio: !prefs.audio })
+  }
+  useEffect(() => {
+    function key(e: KeyboardEvent) {
+      if (e.isComposing || e.altKey || e.repeat || panel) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        open('quick')
+        return
+      }
+      if (e.ctrlKey || e.metaKey) return
+      if (e.key === 'Escape') {
+        if (document.activeElement === quick.current) quick.current?.blur()
+        else if (hidden) hide(false)
+        else home()
+        return
+      }
+      if ((e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')) return
+      if (e.key === '/' || e.key === '?') {
+        e.preventDefault()
+        open(e.key === '/' ? 'quick' : 'help')
+      }
+      if (e.key === 'Enter' && !(e.target as HTMLElement)?.closest('button')) {
+        e.preventDefault()
+        hide(false)
+        quick.current?.focus()
+      }
+      if (e.code === 'KeyH') hide(!hidden)
+      if (e.key === '1') home()
+      const cmd = commands.find((c) => c.key === e.key)
+      if (cmd) open(cmd.id)
+    }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  })
+  const fits = (s: Session) =>
+    matches(query, s.title, s.agent, s.model) &&
+    [true, s.status === 'running', failed(s.status), s.unread][filter]
+  const info = online
+    ? data.errors?.length
+      ? '部分数据不可用'
+      : data.write
+        ? '网关在线'
+        : '只读连接'
+    : data.error
+  const viewJob = (j: Job) => (
+    <button className="row" key={j.id} onClick={() => inspect(j)}>
+      <CalendarClock size={17} />
+      <span className="crop fill">{j.name}</span>
+      <small>{j.agent}</small>
+    </button>
+  )
+  const viewEvent = (e: EventItem, small = false) => (
+    <EventLine
+      event={prefs.privateMode ? { ...e, title: e.job ? '定时任务' : e.session?.model || '会话' } : e}
+      key={e.id}
+      open={openEvent}
+      small={small}
+    />
+  )
+  const viewAgent = (a: Agent) => (
+    <AgentLine
+      agent={a}
+      key={a.id}
+      selected={a === selected}
+      index={agents.indexOf(a)}
+      busy={busy.has(a.id)}
+      onClick={() => selectAgent(a)}
+    />
+  )
+  const viewSession = (s: Session) => (
+    <div className="line" key={s.id}>
+      <button className="row session fill" onClick={() => resume(s)}>
+        <MessageSquare size={18} className={s.unread ? 'cyan' : 'muted'} />
+        <span className="crop fill">
+          <strong>{prefs.privateMode ? '会话 ' + s.id.slice(0, 6) : s.title}</strong>
+          <small>
+            {s.agent} · {s.model || '默认模型'}
+          </small>
+        </span>
+        <span className={'state ' + (s.status === 'running' ? 'mint' : failed(s.status) ? 'coral' : '')}>
+          {status(s.status)}
+        </span>
+        <time>{time(s.updated, true)}</time>
+      </button>
+      <button className="ico" title="固定或取消固定" onClick={() => pin(s)}>
+        {pins.some((p) => p.id === s.id) ? <PinOff size={16} className="cyan" /> : <Pin size={16} />}
+      </button>
+    </div>
+  )
+  return (
+    <main className={[hidden ? 'hidden' : '', free ? 'free' : '', flat ? 'flat' : ''].join(' ')}>
+      <canvas ref={cv} aria-label="三维甲板，拖动旋转，WASD 移动，R 复位" />
+      {flat && <img className="backup" alt="" src="/deck.webp" />}
+      <div className="shade" />
+      <header>
+        <button className="brand" onClick={home}>
+          <img src="/claw.svg" />
+          OpenClaw
+        </button>
+        <nav>
+          <button className="current" onClick={home}>
+            <Box />
+            指挥甲板
+          </button>
+          <button onClick={() => open('agents')}>
+            <Users />
+            智能体
+          </button>
+          <button onClick={() => open('sessions')}>
+            <MessageSquare />
+            会话
+          </button>
+          <button onClick={() => open('jobs')}>
+            <CalendarClock />
+            定时任务
+          </button>
+        </nav>
+        <div className="utilities">
+          <button
+            className={'link ' + (online && !data.errors?.length ? 'mint' : 'gold')}
+            title={info}
+            onClick={() => open('settings')}
+          >
+            <i />
+            <span>{online ? info : '连接状态'}</span>
+          </button>
+          <Clock />
+          <span className="rule" />
+          <button className="ico audio" title={prefs.audio ? '关闭音效' : '开启音效'} onClick={toggleSound}>
+            {prefs.audio ? <Volume2 /> : <VolumeX />}
+          </button>
+          <button className="ico" title="系统设置" onClick={() => open('settings')}>
+            <Settings2 />
+          </button>
+          <button className="ico full" title={fullscreen ? '退出全屏' : '全屏'} onClick={toggleFull}>
+            {fullscreen ? <Minimize /> : <Maximize />}
+          </button>
+        </div>
+      </header>
+      <div className="pinned">
+        {pins.length > 0 && (
+          <button title="多会话看板" onClick={() => open('multi')}>
+            <Layers size={15} />
+            并排查看
+          </button>
+        )}
+        {pins.map((s) => (
+          <button key={s.id} onClick={() => resume(s)}>
+            <Pin size={12} />
+            <span className="crop">{prefs.privateMode ? s.agent : s.title}</span>
+          </button>
+        ))}
+      </div>
+      <section data-station="0" className="hud port">
+        <div className="heading">
+          <Users />
+          <h2>智能体</h2>
+          <em>{agents.length}</em>
+          <span className="fill" />
+          {!flat && (
+            <button className="ico" onClick={() => fly(0)} title="飞向智能体面板">
+              <Crosshair />
+            </button>
+          )}
+          <button className="ico" onClick={() => open('agents')} title="搜索智能体">
+            <Search />
+          </button>
+        </div>
+        <div className="rows">
+          {ordered.slice(0, 5).map(viewAgent)}
+          {!ordered.length && <Empty>{data.error || '暂无智能体'}</Empty>}
+        </div>
+        <button className="foot" onClick={() => open('agents')}>
+          全部智能体
+          <ArrowUpRight size={15} />
+        </button>
+      </section>
+      <section data-station="1" className="hud starboard">
+        <div className="heading">
+          <Activity />
+          <h2>实时动态</h2>
+          {!frozen && online && (
+            <span className="wave">
+              <i />
+              <i />
+              <i />
+              <i />
+              <i />
+            </span>
+          )}
+          <span className="fill" />
+          {!flat && (
+            <button className="ico" title="飞向动态面板" onClick={() => fly(1)}>
+              <Crosshair />
+            </button>
+          )}
+          <button
+            className="ico"
+            title={frozen ? '恢复动态' : '暂停滚动'}
+            onClick={() => freeze(frozen ? undefined : events)}
+          >
+            {frozen ? <Play /> : <Pause />}
+          </button>
+        </div>
+        <div className="rows">
+          {list.slice(0, 5).map((e) => viewEvent(e, true))}
+          {!list.length && <Empty>{data.error || '暂无动态'}</Empty>}
+        </div>
+        <button className="foot" onClick={() => open('feed')}>
+          查看全部动态
+          <ArrowUpRight size={15} />
+        </button>
+      </section>
+      <section className="hud orbit" data-station="2">
+        <div className="heading">
+          <CalendarClock />
+          <h2>调度台</h2>
+          <em>{soon.length}</em>
+        </div>
+        <div className="rows">
+          {soon.slice(0, 5).map((j) => (
+            <button key={j.id} className="row" onClick={() => inspect(j)}>
+              <CalendarClock size={17} className="gold" />
+              <span className="crop fill">
+                <strong>{prefs.privateMode ? j.agent : j.name}</strong>
+                <small>下次 · {time(j.next, true)}</small>
+              </span>
+              <ChevronRight size={14} />
+            </button>
+          ))}
+          {!soon.length && <Empty>暂无计划中的任务</Empty>}
+        </div>
+        <button className="foot" onClick={() => open('jobs')}>
+          全部任务
+          <ArrowUpRight size={15} />
+        </button>
+      </section>
+      <section className="hud orbit" data-station="3">
+        <div className="heading">
+          <MessageSquare />
+          <h2>{pins.length ? '固定会话' : '最近会话'}</h2>
+          <em>{pins.length || data.total}</em>
+        </div>
+        <div className="rows">
+          {tracked.map((s) => (
+            <button key={s.id} className="row" onClick={() => resume(s)}>
+              <MessageSquare size={17} className="cyan" />
+              <span className="crop fill">
+                <strong>{prefs.privateMode ? s.agent : s.title}</strong>
+                <small>
+                  {s.agent} · {status(s.status)} · {time(s.updated, true)}
+                </small>
+              </span>
+              <ChevronRight size={14} />
+            </button>
+          ))}
+          {!tracked.length && <Empty>暂无会话</Empty>}
+        </div>
+        <button className="foot" onClick={() => open('sessions')}>
+          会话中心
+          <ArrowUpRight size={15} />
+        </button>
+      </section>
+      {free && (
+        <div className="stations">
+          {['智能体', '实时动态', '调度台', '会话台'].map((name, i) => (
+            <button key={i} className={spot === i ? 'cyan' : ''} onClick={() => fly(i)}>
+              {name}
+            </button>
+          ))}
+          <button onClick={home}>
+            <Crosshair size={15} />
+            复位
+          </button>
+        </div>
+      )}
+      <button className="target" onClick={() => open('agents')} title="切换指令目标">
+        <span className="bracket" />
+        <i className={online ? 'mint' : 'gold'} />
+        <b>{titleFor(selected)}</b>
+        <ChevronDown size={16} />
+        <span className="bracket right" />
+      </button>
+      {(!online || !!data.errors?.length || flat) && (
+        <button className="notice" onClick={() => open('settings')}>
+          {flat ? '兼容视图 · ' : ''}
+          {info}
+          <ChevronRight size={15} />
+        </button>
+      )}
+      <div className="bottom">
+        <div className="command">
+          <button className="terminal" title="新建会话" onClick={() => start()}>
+            <SquareTerminal />
+          </button>
+          <input
+            ref={quick}
+            value={text}
+            readOnly={online && !data.write}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (!text && e.key === '/') {
+                e.preventDefault()
+                open('quick')
+              }
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                send()
+              }
+            }}
+            maxLength={32000}
+            placeholder={
+              online && !data.write
+                ? '只读模式 · 打开已有会话查看消息'
+                : selected
+                  ? '向 ' + selected.name + ' 发送指令…'
+                  : '等待网关连接…'
+            }
+          />
+          <button className="finder" title="全局查找" onClick={() => open('quick')}>
+            <Search size={16} />
+            <kbd>Ctrl K</kbd>
+          </button>
+          <button
+            className="send"
+            title={text ? '发送到独立会话' : '打开新会话'}
+            disabled={!online || !selected || !data.write}
+            onClick={send}
+          >
+            <ArrowRight size={22} strokeWidth={2.5} />
+          </button>
+        </div>
+        <div className="caption">
+          <button onClick={() => start()}>
+            <Plus size={14} />
+            {online && !data.write ? '查看会话' : '新建会话'}
+          </button>
+          <span />
+          <button onClick={() => open('quick')}>
+            <kbd>/</kbd>快捷命令
+          </button>
+          <span />
+          <button onClick={() => open('feed')}>
+            <Activity size={14} />
+            动态记录
+          </button>
+        </div>
+      </div>
+      <div className="controls left">
+        {!flat && (
+          <button onClick={() => (free ? home() : fly(3))}>
+            <Compass size={18} />
+            {free ? '返回甲板' : '自由漫游'}
+            <kbd>{free ? 'R' : 'WASD'}</kbd>
+          </button>
+        )}
+      </div>
+      <div className="controls right">
+        <button onClick={() => hide(true)}>
+          <Fullscreen size={17} />
+          沉浸模式<kbd>H</kbd>
+        </button>
+        <button onClick={() => open('help')} title="控制说明">
+          <HelpCircle size={18} />
+        </button>
+      </div>
+      {hidden && (
+        <button className="return" onClick={() => hide(false)} title="恢复界面 (H)">
+          <Shrink size={18} />
+        </button>
+      )}
+      {panel && ['agents', 'sessions', 'feed', 'quick'].includes(panel) && (
+        <Modal
+          title={
+            titles[panel as keyof typeof titles] +
+            (panel === 'sessions' ? '  /  ' + data.total : panel === 'agents' ? '  /  ' + agents.length : '')
+          }
+          onClose={close}
+        >
+          <div className="tools">
+            <SearchBox
+              value={query}
+              change={search}
+              hint={panel === 'quick' ? '搜索命令、智能体、已加载会话和任务…' : '输入关键词搜索…'}
+            />
+            {panel === 'sessions' && (
+              <button className="btn primary" onClick={() => start()} disabled={!data.write || !online}>
+                <Plus size={17} />
+                新建会话
+              </button>
+            )}
+          </div>
+          {(panel === 'sessions' || panel === 'feed') && (
+            <div className="tabs">
+              {(panel === 'sessions'
+                ? ['全部', '运行中', '异常', '未读']
+                : ['全部', '会话', '定时任务', '异常']
+              ).map((t, i) => (
+                <button className={i === filter ? 'on' : ''} key={t} onClick={() => setFilter(i)}>
+                  {t}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="scroll list">
+            {panel === 'quick' &&
+              commands
+                .filter((c) => matches(query, c.name, c.id))
+                .map((c) => (
+                  <button key={c.id} className="row" onClick={() => open(c.id)}>
+                    <c.icon size={17} className="cyan" />
+                    <span className="fill">{c.name}</span>
+                    {c.key && <kbd>{c.key}</kbd>}
+                  </button>
+                ))}
+            {(panel === 'agents' || panel === 'quick') &&
+              ordered.filter((a) => matches(query, a.id, a.name, a.model)).map(viewAgent)}
+            {panel === 'feed' &&
+              events
+                .filter(
+                  (e) =>
+                    matches(query, e.agent, e.title) && [true, e.session, e.job, failed(e.state)][filter],
+                )
+                .map((e) => viewEvent(e))}
+            {panel === 'quick' && jobs.filter((j) => matches(query, j.name, j.agent)).map(viewJob)}
+            {(panel === 'sessions' || panel === 'quick') && sessions.filter(fits).map(viewSession)}
+            <div className="noresult">没有匹配的记录</div>
+          </div>
+          {(panel === 'sessions' || panel === 'quick') && (next === undefined ? data.next : next) != null && (
+            <button className="foot" disabled={paging} onClick={loadMore}>
+              {paging ? '加载中…' : '加载更多会话 · ' + sessions.length + ' / ' + data.total}
+            </button>
+          )}
+        </Modal>
+      )}
+      {panel === 'chat' && thread && (
+        <Chat
+          thread={{ ...thread, session: selectedSession }}
+          close={close}
+          refresh={refresh}
+          confirmAction={confirmAction}
+          newSession={(session) => setThread({ ...thread, session, submit: false })}
+          watch={watch}
+          live={selectedSession && live[selectedSession.id]}
+          notify={notify}
+          pin={pin}
+          pinned={pins.some((p) => p.id === selectedSession?.id)}
+          write={online && data.write}
+        />
+      )}
+      {panel === 'multi' && (
+        <Multi
+          pins={tracked}
+          close={close}
+          resume={resume}
+          remove={pin}
+          live={live}
+          conceal={prefs.privateMode}
+        />
+      )}
+      {panel === 'jobs' && <Schedules jobs={jobs} choose={inspect} close={close} refresh={refresh} />}
+      {panel === 'job' && currentJob && (
+        <JobPanel
+          job={currentJob}
+          write={online && data.schedule}
+          close={() => open('jobs')}
+          confirmAction={confirmAction}
+          refresh={refresh}
+        />
+      )}
+      {panel === 'settings' && (
+        <Modal title="系统设置" onClose={close} variant="narrow">
+          <div className="scroll settings">
+            <div className="connection">
+              <Radio size={20} className={online ? 'mint' : 'gold'} />
+              <span className="fill">
+                {info}
+                <small>
+                  OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                </small>
+              </span>
+              <button className="ico" onClick={refresh} title="刷新连接">
+                <RefreshCw size={17} />
+              </button>
+            </div>
+            {data.errors?.map((e) => (
+              <p className="warn" key={e}>
+                {e}
+              </p>
+            ))}
+            <div className="metrics">
+              <span>
+                智能体 <b>{agents.length}</b>
+              </span>
+              <span>
+                会话 <b>{data.total}</b>
+              </span>
+              <span>
+                任务 <b>{data.jobTotal}</b>
+              </span>
+            </div>
+            <label className="option">
+              渲染质量
+              <select value={prefs.quality} onChange={(e) => preference({ quality: +e.target.value })}>
+                <option value={0.75}>节能 · 30 FPS</option>
+                <option value={1}>均衡</option>
+                <option value={1.5}>高</option>
+                <option value={2}>超清</option>
+              </select>
+            </label>
+            <CheckBox checked={prefs.reduced} change={(reduced) => preference({ reduced })}>
+              减少动态效果
+            </CheckBox>
+            <CheckBox checked={prefs.audio} change={toggleSound}>
+              操作音效
+            </CheckBox>
+            <CheckBox checked={prefs.privateMode} change={(privateMode) => preference({ privateMode })}>
+              隐藏列表中的会话标题和动态摘要
+            </CheckBox>
+            <button className="option" onClick={() => open('audit')}>
+              本地操作记录
+              <ChevronRight size={16} />
+            </button>
+            <button className="option" onClick={() => open('help')}>
+              操作指南
+              <ChevronRight size={16} />
+            </button>
+          </div>
+        </Modal>
+      )}
+      {panel === 'audit' && (
+        <Modal title="本地操作记录" onClose={() => open('settings')}>
+          <div className="scroll list">
+            {!entries?.length && <Empty loading={!entries}>{entries ? '暂无操作记录' : '读取中'}</Empty>}
+            {entries?.map((e, i) => (
+              <div key={i} className="row audit">
+                <time>{time(e.time, true)}</time>
+                <span>
+                  {
+                    (
+                      {
+                        create: '新建会话',
+                        send: '发送',
+                        abort: '停止',
+                        toggle: '切换任务',
+                        run: '运行任务',
+                      } as Record<string, string>
+                    )[e.action]
+                  }
+                </span>
+                <span className="crop fill">{e.target}</span>
+                <span className={e.result === 'failed' ? 'coral' : 'mint'}>
+                  {e.result === 'requested' ? '已请求' : e.result === 'accepted' ? '已受理' : '失败'}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {panel === 'help' && (
+        <Modal title="操作指南" variant="narrow" onClose={close}>
+          <div className="scroll settings">
+            <p>点击智能体切换目标，点龙虾打开新会话。要继续已有对话，可以打开右侧动态或会话中心。</p>
+            {shortcutRows.map(([keys, action]) => (
+              <div key={keys} className="option">
+                {action}
+                <kbd>{keys}</kbd>
+              </div>
+            ))}
+          </div>
+        </Modal>
+      )}
+      {confirm && (
+        <Modal
+          title={confirm.title}
+          onClose={() => {
+            if (!confirming) ask(undefined)
+          }}
+          variant="narrow confirm"
+        >
+          <p>{confirm.detail}</p>
+          <div className="tools">
+            <button className="btn" disabled={confirming} onClick={() => ask(undefined)}>
+              取消
+            </button>
+            <button className="btn primary" disabled={confirming} onClick={execute}>
+              {confirming ? <LoaderCircle size={16} className="spin" /> : '确认' + confirm.title}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {toast && !panel && (
+        <div className="toast" role="status">
+          {toast}
+        </div>
+      )}
+      {toast && panel && <DialogToast message={toast} />}
+    </main>
+  )
+}
+function DialogToast({ message }: { message: string }) {
+  useEffect(() => {
+    const el = document.createElement('div')
+    const node = Array.from(document.querySelectorAll('dialog[open]')).pop()
+    if (!node) return
+    el.textContent = message
+    el.className = 'toast'
+    el.setAttribute('role', 'status')
+    node.append(el)
+    return () => el.remove()
+  }, [message])
+  return null
+}
+createRoot(document.getElementById('root')!).render(<App />)
