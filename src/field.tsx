@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, MessageCircle, Radio, X, History } from 'lucide-react'
 import { api, requestId, type Agent, type Session, type Live } from './api'
+import { attachments } from './links'
 import { labels, stateOf, underway, type Detail, type Order } from './orders'
 
 type Route = {
+  visitor?: string
   agent: Agent
   session?: Session
   ref?: string
@@ -77,15 +79,19 @@ export function useField(
     memory.current.set(next.agent.id, next)
     aim(next)
   }
-  function target(agent: Agent) {
-    if (!lock.current) aim(memory.current.get(agent.id) || { agent })
+  function target(
+    agent: Agent,
+    fresh = false,
+    visitor = agent.id === route?.agent.id ? route?.visitor : undefined,
+  ) {
+    if (!lock.current) aim({ ...((!fresh && memory.current.get(agent.id)) || { agent }), visitor })
   }
   function clear(forget = false) {
     if (route && forget) memory.current.delete(route.agent.id)
     aim(undefined)
   }
-  function seen(agent: Agent, session: Session, text: string, run: string, ref: string) {
-    remember({ agent, session, question: text, run, ref })
+  function seen(agent: Agent, session: Session, text: string, run: string, ref: string, visitor?: string) {
+    remember({ agent, session, question: text, run, ref, visitor })
   }
   async function send(agent: Agent, text: string, success: (s: Session) => void) {
     if (!text.trim() || lock.current || busy || session?.readOnly) return
@@ -93,7 +99,7 @@ export function useField(
     setPosting(true)
     let s = session
     const ref = requestId()
-    const pending = { agent, question: text, ref }
+    const pending = { agent, question: text, ref, visitor: route?.visitor }
     aim({ ...pending, session: s })
     try {
       if (!s) {
@@ -136,6 +142,7 @@ export function useField(
     busy,
     state,
     answer: clean(answer),
+    hasFile: !!answer && state === 'replied' && attachments(answer).length > 0,
     tool: evt?.tools?.filter((t) => t.phase === 'running').at(-1)?.name,
   }
 }

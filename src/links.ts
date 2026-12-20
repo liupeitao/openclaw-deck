@@ -73,3 +73,14 @@ export function parseRef(raw: string) {
   } catch {}
   return { path, line: Number(loc?.[1] || loc?.[2]) || 0 }
 }
+
+export function attachments(text: string) {
+  const files = new Set<string>()
+  // Parse explicit link targets first so their visible labels don't become phantom attachments.
+  const plain = text.replace(/!?\[[^\]\n]*\]\(<?([^<>\n()]+)>?\)/g, (_, path: string) => {
+    if (inlineFile.test(path) && !/^(?!file:|sandbox:)[a-z]+:|^\/\//i.test(path)) files.add(path)
+    return ' '
+  })
+  for (const file of outputPaths(plain.replaceAll('`', ' '))) files.add(file)
+  return Array.from(files)
+}

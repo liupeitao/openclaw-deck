@@ -431,7 +431,7 @@ dialog.orders {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.orderBrief p:first-of-type {
+.orderBrief > p:first-of-type {
   border-left: 2px solid #fd967a;
   padding: 10px 14px;
   background: #fe967910;

@@ -17,6 +17,8 @@ import {
 } from 'lucide-react'
 import { api, matches, type Agent, type Session, type Live } from './api'
 import { Modal, Empty, Avatar } from './ui'
+import { FilePreview, Rich } from './content'
+import { bases } from './chat'
 
 export type Order = {
   id: string
@@ -28,6 +30,9 @@ export type Order = {
   run?: string
   state: string
   text?: string
+  endedAt?: number
+  toolCount?: number
+  currentTool?: string
   long?: boolean
   title?: string
 }
@@ -81,6 +86,7 @@ export const who = (r: Order, agents: Agent[]) => {
 }
 export function Orders({
   rows,
+  acknowledge,
   agents,
   live,
   filter,
@@ -96,6 +102,7 @@ export function Orders({
   search,
   refresh,
 }: {
+  acknowledge: (ref: string) => void
   filter: string
   scope: (f: string) => void
   agent: string
@@ -130,13 +137,14 @@ export function Orders({
   )
   const viewport = useRef<HTMLDivElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const [preview, setPreview] = useState<{ path: string; id: string; hints: string[] }>()
   const [found, setFound] = useState<{ query: string; ids: string[] }>()
   const hasLong = rows.some((r) => r.long)
   useEffect(() => {
     if (!query.trim() || privateMode || !hasLong) return
     let stale = false
     const timeout = setTimeout(() => {
-      api<string[]>('orderMatches', { query })
+      api<string[]>('ordermatches', { query })
         .then((ids) => {
           if (!stale) setFound({ query, ids })
         })
@@ -176,6 +184,9 @@ export function Orders({
   const detail = loaded && loaded.ref === row?.ref ? loaded.value : undefined
   const shown = detail?.state === 'replied' || (state === 'final' && detail?.answer) ? 'replied' : state
   const hidden = privateMode && revealed !== row?.ref
+  useEffect(() => {
+    if (row?.endedAt && !hidden && detail) acknowledge(row.ref)
+  }, [row?.endedAt, row?.ref, hidden, detail, acknowledge])
   const body = detail?.text || recovered[row?.ref] || row?.text
   const answer = detail?.answer || evt?.text
   const load = () => {
@@ -415,12 +426,24 @@ export function Orders({
                   <h4>
                     <Sparkles size={14} /> {underway(state) ? '实时进度' : '回复'}
                   </h4>
-                  <p>
-                    {detail?.error ||
-                      evt?.error ||
-                      answer ||
-                      (underway(state) ? '正在等待回复…' : '暂无可核对的回复')}
-                  </p>
+                  {answer && !detail?.error && !evt?.error ? (
+                    <div className="msg reportContent">
+                      <Rich
+                        text={answer}
+                        preview={
+                          detail?.session
+                            ? (path, hints = []) => setPreview({ path, id: row.id, hints })
+                            : undefined
+                        }
+                      />
+                    </div>
+                  ) : (
+                    <p>
+                      {detail?.error ||
+                        evt?.error ||
+                        (underway(state) ? '正在等待回复…' : '暂无可核对的回复')}
+                    </p>
+                  )}
                 </>
               )}
             </div>
@@ -441,6 +464,15 @@ export function Orders({
         </div>
       ) : (
         <Empty>{rows.length ? '没有匹配的指令' : '发送后，指令原文、收件人和回复会出现在这里。'}</Empty>
+      )}
+      {preview && (
+        <FilePreview
+          id={preview.id}
+          base={bases.get(preview.id)}
+          path={preview.path}
+          hints={preview.hints}
+          close={() => setPreview(undefined)}
+        />
       )}
     </Modal>
   )

@@ -274,6 +274,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
     my: number,
     speed: number,
     roll: number,
+    visitor?: string,
   ) {
     const { agents, selected, squad, busyIds } = roster
     shown.length = 0
@@ -288,6 +289,8 @@ export function fleet(scene: T.Scene, glow: Flare) {
     craft.forEach((c) => (c.frame.visible = false))
     agents.forEach((agent, i) => {
       const main = agent.id === leader
+      if (!main && (visitor === agent.id || (visitor && visitor !== selected && squad.includes(agent.id))))
+        return
       const slot = members.indexOf(agent.id)
       const assigned = slot >= 0
       const loc = locationOf(i)
@@ -321,7 +324,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
             ? 0.59
             : 0.84
           : main
-            ? members.length && !flight
+            ? (members.length || (visitor && visitor !== selected)) && !flight
               ? narrow
                 ? 0.62
                 : 0.78
@@ -340,6 +343,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
         fresh ||
         goal.distanceTo(frame.position) > 40 ||
         changed ||
+        returning === agent.id ||
         dt === 0 ||
         (assigned && flight)
       )
@@ -703,6 +707,96 @@ export function fleet(scene: T.Scene, glow: Flare) {
     f.position.sub(offset.set(0, 2.2 * scale, 0).applyQuaternion(f.quaternion))
     c.ship.actor.rotation.set(0.16, -0.16 + 0.13 * Math.cos(t), 0.037 * Math.sin(t))
   }
+  // The visiting ship is the same rig used at its station. Fly in along a
+  // cambered approach and keep its meeting point in camera space during travel.
+  let returning = '',
+    progress = 0,
+    receipt = ''
+  const center = new T.Vector3(),
+    face = new T.Euler(0, 0, 0, 'YXZ')
+  const halo = new T.Group()
+  scene.add(halo)
+  halo.visible = false
+  const rim = new T.MeshBasicMaterial({
+    color: 0x74ffe1,
+    transparent: true,
+    opacity: 0.8,
+    depthWrite: false,
+    side: T.DoubleSide,
+    blending: T.AdditiveBlending,
+  })
+  const pulse = rim.clone()
+  const orbit = new T.Mesh(new T.RingGeometry(1.43, 1.48, 64), rim)
+  const ripple = new T.Mesh(new T.RingGeometry(1.48, 1.51, 64), pulse)
+  halo.add(orbit, ripple)
+  const wake = glow(halo, 0x21abfa, 0, 0, 0, 4.7, 4.7, 0.5)
+  function report(
+    roster: Roster,
+    eye: T.PerspectiveCamera,
+    t: number,
+    dt: number,
+    el?: HTMLDivElement | null,
+  ) {
+    const id = el?.dataset.agent
+    const index = id ? roster.agents.findIndex((a) => a.id === id) : -1
+    halo.visible = false
+    if (!el || !id || index < 0) {
+      returning = ''
+      receipt = ''
+      return
+    }
+    const self = id === roster.selected
+    if (receipt !== el.dataset.report) {
+      progress = 0
+      receipt = el.dataset.report || ''
+    }
+    returning = id
+    progress = dt ? Math.min(1, progress + dt / (self ? 0.48 : 1.32)) : 1
+    const a = progress,
+      ease = 1 - Math.pow(1 - a, 3)
+    const { frame, ship, label } = ensure(roster.agents[index], index)
+    if (!self) {
+      label.visible = false
+      frame.visible = true
+      const depth = 4.25 + (1 - ease) * 12
+      const height = 2 * depth * Math.tan((eye.fov * Math.PI) / 360)
+      const scale = height * Math.min(0.086, eye.aspect * 0.098) * (0.18 + 0.82 * ease)
+      const x =
+        (innerWidth <= 760 ? 0.276 : 0.373) - 0.53 * (1 - ease) + 0.027 * Math.sin(a * Math.PI * 2) * (1 - a)
+      const y = 0.596 - 0.31 * (1 - ease) - 0.17 * Math.sin(a * Math.PI) + 0.015 * Math.sin(a * 2 * Math.PI)
+      center
+        .set((x - 0.5) * height * eye.aspect, (0.5 - y) * height, -depth)
+        .applyQuaternion(eye.quaternion)
+        .add(eye.position)
+      frame.quaternion
+        .copy(eye.quaternion)
+        .multiply(
+          facing.setFromEuler(
+            face.set(0.03, 0.61 + 1.06 * (1 - ease), -0.52 * Math.sin(a * Math.PI * 1.6) * (1 - a)),
+          ),
+        )
+      frame.scale.setScalar(scale)
+      frame.position.copy(center).sub(offset.set(0, 2.2 * scale, 0).applyQuaternion(frame.quaternion))
+      ship.animate(t, 0, 0, 0, false)
+      ship.actor.rotation.x += 0.22 * (1 - ease)
+      ship.actor.position.y += Math.sin(a * Math.PI) * 0.34
+      shown.push(frame)
+    }
+    if (dt) ship.actor.rotation.z += 0.08 * Math.sin(a * Math.PI * 4) * (1 - a)
+    const ready = a > 0.58
+    if (el.hasAttribute('data-landed') !== ready) el.toggleAttribute('data-landed', ready)
+    halo.visible = ready
+    if (!ready) return
+    const sz = frame.scale.x
+    halo.position.copy(frame.position).add(offset.set(0, 0.88 * sz, 0).applyQuaternion(frame.quaternion))
+    halo.quaternion.copy(eye.quaternion).multiply(facing.setFromEuler(face.set(-1.35, 0, 0)))
+    halo.scale.setScalar(sz)
+    const f = dt ? (t * 0.56) % 1 : 0.38
+    pulse.opacity = (1 - f) * 0.73
+    ripple.scale.setScalar(1 + f * 0.42)
+    rim.opacity = 0.72 + 0.12 * Math.sin(t * 4)
+    wake.material.opacity = 0.32 + 0.06 * Math.sin(t * 3)
+  }
   function head(id: string, eye: T.Camera, hideName = false) {
     const c = craft.get(id)
     if (!c || !c.frame.visible) return
@@ -710,6 +804,6 @@ export function fleet(scene: T.Scene, glow: Flare) {
     c.frame.updateWorldMatrix(true, false)
     return offset.set(0, 3.97, 0).applyMatrix4(c.frame.matrixWorld).project(eye)
   }
-  return { pick, hover, link, animate, project, walk, escort, head }
+  return { pick, hover, link, animate, project, walk, escort, head, report }
 }
 const up = new T.Vector3(0, 1, 0)

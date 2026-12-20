@@ -28,7 +28,7 @@ export async function connect(handlers, readonly = false) {
     clientName: 'cli',
     mode: 'cli',
     clientDisplayName: 'OpenClaw Deck',
-    clientVersion: '4.2.0',
+    clientVersion: '4.3.0',
     caps: ['tool-events'],
     role: 'operator',
     scopes: readonly ? ['operator.read'] : ['operator.read', 'operator.write', 'operator.cron'],
@@ -58,30 +58,50 @@ export async function connect(handlers, readonly = false) {
   return client
 }
 
-// Some releases reserve cron mutation for operator.admin. Never retain this scope
+// Some releases reserve cron mutation and compaction for operator.admin. Never retain this scope
 // on the event connection. One connection, one confirmed and allowlisted call.
 export async function cronWrite(method, params) {
   if (!['cron.run', 'cron.update'].includes(method)) throw new Error('不支持的管理操作')
+  return adminCall(method, params)
+}
+export function compactSession(key) {
+  return adminCall('sessions.compact', { key }, 120000)
+}
+async function adminCall(method, params, timeout = 20000) {
   let client,
     timer,
+    closed = false,
     used = false
   try {
     return await new Promise((resolve, reject) => {
-      timer = setTimeout(() => reject(new Error('定时任务授权超时，请核对任务状态')), 20000)
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              method === 'sessions.compact'
+                ? '压缩未确认，请核对会话后再操作'
+                : '定时任务授权超时，请核对任务状态',
+            ),
+          ),
+        timeout,
+      )
       connect({
         scopes: ['operator.admin'],
+        requestTimeoutMs: timeout,
         onHelloOk: () => {
-          if (!used) {
+          if (!used && !closed) {
             used = true
             client.request(method, params).then(resolve, reject)
           }
         },
         onConnectError: reject,
       }).then((c) => {
-        client = c
+        if (closed) c.stop()
+        else client = c
       }, reject)
     })
   } finally {
+    closed = true
     clearTimeout(timer)
     client?.stop()
   }

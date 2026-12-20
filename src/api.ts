@@ -27,6 +27,7 @@ export type Session = ModelInfo & {
   main?: boolean
   background?: boolean
   runtime?: number
+  started?: number
   id: string
   agent: string
   title: string
@@ -109,7 +110,7 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     credentials: 'omit',
     redirect: 'error',
     body: JSON.stringify(params),
-    signal: AbortSignal.timeout(24000),
+    signal: AbortSignal.timeout(action === 'compact' ? 125000 : 24000),
   })
   if (res.status === 401) throw new Error('入口已过期，请重新运行启动器')
   const result = await res.json()

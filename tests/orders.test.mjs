@@ -124,7 +124,7 @@ test('long command tails are searchable without bloating snapshots', async () =>
   const [row] = b.orders.list(b)
   assert(row.long)
   assert.equal(row.text.length, 360)
-  assert.deepEqual(await b.handle('orderMatches', { query: 'Tail Query' }), [r.ref])
+  assert.deepEqual(await b.handle('ordermatches', { query: 'Tail Query' }), [r.ref])
   assert.equal((await b.handle('order', r)).text.length, 510)
 })
 

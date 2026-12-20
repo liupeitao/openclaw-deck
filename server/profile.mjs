@@ -32,7 +32,7 @@ export async function arsenal(board, agent, id, live = false) {
     (g.tools || []).map((t) => ({
       id: text(t.id, 180),
       name: text(t.label || t.id, 150),
-      description: text(t.description, 440),
+      description: text(t.description, g.id === 'mcp' ? 4000 : 440),
       source: g.id === 'mcp' ? 'mcp' : g.id === 'plugin' ? 'plugin' : 'core',
       provider: text(t.pluginId || g.label, 100),
       enabled: !['excluded', 'unavailable'].includes(access.get(t.id)),

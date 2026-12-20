@@ -381,13 +381,18 @@ export function Vault(p: Props) {
   const [peek, place] = useState<{ ref: string; left: number; top: number }>()
   function hoverSkill(t: Capability, cell: HTMLButtonElement) {
     focus(entryKey(t))
-    if (!t.manual || innerWidth < 910 || innerHeight < 550 || !matchMedia('(hover: hover)').matches) {
+    if (
+      (!t.manual && t.source !== 'mcp') ||
+      innerWidth < 820 ||
+      innerHeight < 550 ||
+      !matchMedia('(hover: hover)').matches
+    ) {
       place(undefined)
       return
     }
     const r = cell.getBoundingClientRect()
     const left = r.left > 400 ? r.left - 388 : r.right + 18
-    place({ ref: t.manual, left, top: Math.max(16, Math.min(innerHeight - 330, r.top - 58)) })
+    place({ ref: entryKey(t), left, top: Math.max(16, Math.min(innerHeight - 368, r.top - 58)) })
   }
   const returnCell = useRef<HTMLButtonElement | null>(null)
   useEffect(() => {
@@ -472,7 +477,7 @@ export function Vault(p: Props) {
         (!filter || (filter === 'ready' ? t.enabled : filter === 'off' ? !t.enabled : t.source === filter)),
     )
     .sort((a, b) => Number(b.enabled) - Number(a.enabled))
-  const entryKey = (t: Capability) => t.manual || t.source + ':' + t.id
+  const entryKey = (t: Capability) => t.manual || JSON.stringify([t.source, t.provider, t.id])
   const entry = inventory.find((t) => entryKey(t) === selected) || inventory[0]
   const snippet = useData<{ excerpt: string }>(
     'skillfile',
@@ -484,7 +489,19 @@ export function Vault(p: Props) {
     300,
   )
   const excerpt = snippet.data?.excerpt?.replace(/^#{1,6}\s+/gm, '').replace(/\n\s*\n/g, '\n')
-  const floating = !!(peek && entry?.manual === peek.ref && excerpt && !manual && tab === 'skills')
+  const floating = !!(
+    peek &&
+    entry &&
+    entryKey(entry) === peek.ref &&
+    !manual &&
+    (entry.source === 'mcp' || excerpt)
+  )
+  useEffect(() => {
+    const reset = () => place(undefined)
+    window.addEventListener('resize', reset)
+    return () => window.removeEventListener('resize', reset)
+  }, [])
+  useEffect(() => place(undefined), [tab, sourceId, query, provider, filter])
   const switchTab = (page: Page) => {
     if (page === tab) return
     const state = page === 'sessions' ? recent.get(id) : undefined
@@ -942,18 +959,22 @@ export function Vault(p: Props) {
                     return (
                       <button
                         key={t.source + t.id + n}
-                        onFocus={() => focus(entryKey(t))}
+                        onFocus={(e) => {
+                          if (t.source === 'mcp') hoverSkill(t, e.currentTarget)
+                          else focus(entryKey(t))
+                        }}
+                        onBlur={() => place(undefined)}
                         onMouseEnter={(e) => hoverSkill(t, e.currentTarget)}
                         onMouseLeave={() => place(undefined)}
                         onClick={(event) => {
                           focus(entryKey(t))
-                          if (t.manual) {
+                          if (t.manual || t.source === 'mcp') {
                             place(undefined)
                             returnCell.current = event.currentTarget
                             openManual(t)
                           }
                         }}
-                        aria-haspopup={t.manual ? 'dialog' : undefined}
+                        aria-haspopup={t.manual || t.source === 'mcp' ? 'dialog' : undefined}
                         aria-describedby={entry === t ? 'gearDetail' : undefined}
                         style={color && t.enabled ? ({ '--rarity': color } as CSSProperties) : undefined}
                         className={
@@ -1027,23 +1048,50 @@ export function Vault(p: Props) {
       {floating && peek && (
         <aside
           aria-hidden="true"
-          className="skillPopover"
+          className={'skillPopover' + (entry.source === 'mcp' ? ' mcpPeek' : '')}
           style={
             { left: peek.left, top: peek.top, '--tint': motif(entry).color || '#7deaff' } as CSSProperties
           }
         >
           <div className="popoverTitle">
-            <BookOpen size={16} />
-            SKILL.md<span>{entry.reason}</span>
+            {entry.source === 'mcp' ? (
+              <>
+                <Network size={16} />
+                MCP 工具<span>{entry.enabled ? '本会话可用' : '本会话受限'}</span>
+              </>
+            ) : (
+              <>
+                <BookOpen size={16} />
+                SKILL.md<span>{entry.reason}</span>
+              </>
+            )}
           </div>
           <strong>{entry.name}</strong>
-          <p>{excerpt}</p>
+          {entry.source === 'mcp' && <code>{entry.id}</code>}
+          <p>{entry.source === 'mcp' ? entry.description || '网关未提供工具说明' : excerpt}</p>
           <footer>
-            <span className="crop">{entry.provider}</span>点击阅读全文 <ArrowUpRight size={14} />
+            <span className="crop">{entry.provider}</span>
+            {entry.source === 'mcp' ? '点击查看详情' : '点击阅读全文'} <ArrowUpRight size={14} />
           </footer>
         </aside>
       )}
       {file && <FilePreview path={file} guide={id} close={() => read('')} />}
+      {manual?.source === 'mcp' && (
+        <Modal title="MCP 工具详情" variant="toolProfile" onClose={() => openManual(undefined)}>
+          <div className="scroll">
+            <small>
+              <Network size={16} />
+              {manual.provider} · {manual.enabled ? '当前会话可用' : '当前会话受限'}
+            </small>
+            <h3>{manual.name}</h3>
+            <code>{manual.id}</code>
+            <p>{manual.description || '网关未提供工具说明'}</p>
+            <footer>
+              {agent.name}　/　{privateMode ? '会话 ' + src?.id.slice(0, 8) : src?.title}
+            </footer>
+          </div>
+        </Modal>
+      )}
       {manual?.manual && (
         <FilePreview
           path="SKILL.md"

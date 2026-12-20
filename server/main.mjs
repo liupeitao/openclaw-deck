@@ -1,4 +1,4 @@
-import { connect, cronWrite } from './gateway.mjs'
+import { connect, cronWrite, compactSession } from './gateway.mjs'
 import { Board, safeError } from './board.mjs'
 import { serve } from './http.mjs'
 import { spawn } from 'node:child_process'
@@ -30,11 +30,11 @@ function logReader() {
       }
     })
 }
-const board = new Board({ cronWrite, audit, readonly, receipts: logReader() })
+const board = new Board({ cronWrite, compactSession, audit, readonly, receipts: logReader() })
 const options = {
   board,
   root,
-  port: Number(process.env.DECK_PORT || 19246),
+  port: Number(process.env.DECK_PORT || 19247),
   logReader,
   idle: auto ? 180000 : 0,
 }

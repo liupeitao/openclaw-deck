@@ -429,7 +429,8 @@ export function world(
         }
         if (id) {
           jump()
-          if (id === opts.roster?.selected || !opts.roster?.agents.length) select()
+          if (opts.field?.()?.dataset.report && id === opts.field?.()?.dataset.agent) opts.interact?.(id)
+          else if (id === opts.roster?.selected || !opts.roster?.agents.length) select()
           else opts.interact?.(id)
         }
       }
@@ -759,17 +760,28 @@ export function world(
     const k = opts.reduced ? 1 : 1 - Math.exp(-dt * 12)
     camera.position.lerp(dest, flight ? Math.max(k, Math.min(1, dt * 22)) : k)
     const speech = opts.field?.()
+    const visitor = speech?.dataset.report ? speech.dataset.agent : undefined
+    const meeting = visitor && visitor !== opts.roster?.selected
     const offsetAngle =
-      speech && !flight && !free && !opts.panel
+      speech && !meeting && !flight && !free && !opts.panel
         ? (T.MathUtils.clamp((speech.offsetHeight + 88) / innerHeight - 0.18, 0.015, 0.24) *
             camera.fov *
             Math.PI) /
           180
         : 0
-    camera.quaternion.slerp(
-      offsetAngle ? framing.copy(target).multiply(rise.setFromAxisAngle(rightAxis, offsetAngle)) : target,
-      k,
-    )
+    framing.copy(target)
+    if (offsetAngle) framing.multiply(rise.setFromAxisAngle(rightAxis, offsetAngle))
+    if (meeting && !opts.panel)
+      framing.multiply(
+        rise.setFromAxisAngle(
+          up,
+          Math.min(
+            0.18,
+            (innerWidth < 761 ? 0.185 : 0.079) * ratio * 2 * Math.tan((camera.fov * Math.PI) / 360),
+          ),
+        ),
+      )
+    camera.quaternion.slerp(framing, k)
     camera.updateMatrixWorld()
     const h = canvas.clientHeight
     const s = h / (2 * Math.tan((camera.fov * Math.PI) / 360))
@@ -824,6 +836,7 @@ export function world(
         opts.reduced ? 0 : my,
         velocity.length(),
         roll,
+        visitor,
       )
       ships.walk(
         roster.selected,
@@ -839,6 +852,7 @@ export function world(
       ships.project(roster.selected, camera, t, opts.reduced ? 0 : dt, !!opts.voice, !!opts.dialogue, mx, my)
       if (opts.partner && opts.dialogue) ships.link(roster, opts.partner, camera, t, spin)
       if (opts.site && !opts.dialogue) ships.escort(roster.selected, camera, t)
+      ships.report(roster, camera, t, opts.reduced ? 0 : dt, visitor ? speech : null)
       if (speech && !opts.panel) {
         const v = ships.head(speech.dataset.agent || '', camera, true)
         const off = !v || Math.abs(v.z) > 1 || Math.abs(v.x) > 1.08 || Math.abs(v.y) > 1.1
@@ -847,7 +861,7 @@ export function world(
         const dx = off ? innerWidth * 0.5 : (v.x + 1) * innerWidth * 0.5
         const x = T.MathUtils.clamp(dx, half, innerWidth - half)
         let anchorY = off ? 0 : (1 - v.y) * innerHeight * 0.5 - 5
-        if (pair && flight && innerWidth < 760) {
+        if (!visitor && pair && flight && innerWidth < 760) {
           const actor = ships.head(roster.selected, camera)
           if (actor) anchorY = Math.min(anchorY, (1 - actor.y) * innerHeight * 0.5 - 9)
         }

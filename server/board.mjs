@@ -35,9 +35,13 @@ export class Board {
     emit = () => {},
     audit = () => {},
     receipts = [],
+    compactSession,
     readonly = false,
   } = {}) {
     this.cronWrite = cronWrite
+    this.compactSession = compactSession
+    this.compacting = new Set()
+    this.sending = new Map()
     this.library = library
     this.emit = emit
     this.audit = audit
@@ -84,6 +88,7 @@ export class Board {
       if (event === 'agent' && p?.stream === 'tool') {
         const id = p.sessionKey ? idOf(p.sessionKey) : this.runs.get(p.runId)
         const tool = eventTool(p)
+        if (tool && id) this.orders.tool(id, p.runId, tool)
         if (tool && id && this.sessions.has(id)) this.emit('chat', { id, state: 'tool', run: p.runId, tool })
       }
       if (event === 'chat' && p?.sessionKey) {
@@ -197,6 +202,14 @@ export class Board {
           main: !!s.isMain,
           background: !!s.isBackground,
           runtime: s.runtimeMs,
+          started:
+            s.hasActiveRun || s.status === 'running'
+              ? Number.isFinite(s.startedAt)
+                ? s.startedAt
+                : Number.isFinite(s.runtimeMs)
+                  ? Date.now() - s.runtimeMs
+                  : undefined
+              : undefined,
           id,
           agent: s.agentId || s.key.split(':')[1],
           title:
@@ -325,7 +338,7 @@ export class Board {
     }
     check(this.online, '网关离线')
     const rpc = (...args) => this.client.request(...args)
-    if (action === 'orderMatches') return this.orders.search(b.query)
+    if (action === 'ordermatches') return this.orders.search(b.query)
     if (action === 'order') return this.orders.detail(this, b.ref)
     if (['agentpage', 'guide', 'dossier', 'arsenal', 'skills', 'skillfile'].includes(action))
       return profile(this, action, b)
@@ -369,7 +382,7 @@ export class Board {
       }
     }
     check(!this.readonly && this.scopes?.includes('operator.write'), '当前为只读模式')
-    check(['create', 'send', 'relay', 'abort', 'toggle', 'run'].includes(action), '不支持的操作')
+    check(['create', 'send', 'relay', 'abort', 'toggle', 'run', 'compact'].includes(action), '不支持的操作')
     check(typeof b.requestId === 'string' && /^[a-f0-9-]{36}$/.test(b.requestId))
     const k = action + b.requestId
     for (const [id, v] of this.recent) if (Date.now() - v.time > 300000) this.recent.delete(id)
@@ -404,6 +417,8 @@ export class Board {
         })
         result.id = id
       } else if (action === 'send' || action === 'relay') {
+        check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
+        this.sending.set(b.requestId, b.id)
         const original = b
         if (action === 'relay') b = { ...b, model: '', thinking: '', text: await prepareRelay(this, b, s) }
         check(s && !s.row.readOnly, '该会话不可写')
@@ -424,6 +439,7 @@ export class Board {
           this.emit('change', {})
         }
         await this.watch(s)
+        check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
         order = this.orders.begin(action, original, s)
         this.runs.set(b.requestId, b.id)
         if (this.runs.size > 200) this.runs.delete(this.runs.keys().next().value)
@@ -442,6 +458,57 @@ export class Board {
         if (['accepted', 'active'].includes(order.state)) {
           s.run = result.run
           this.runs.set(result.run, b.id)
+        }
+      } else if (action === 'compact') {
+        check(
+          this.compactSession &&
+            s?.sid &&
+            s.row.agent === b.agent &&
+            !s.row.readOnly &&
+            !s.background &&
+            b.confirm === true,
+          '请确认可写会话和所属角色',
+        )
+        check(
+          !Array.from(this.sending.values()).includes(b.id) &&
+            !s.run &&
+            s.row.status !== 'running' &&
+            !this.compacting.has(b.id),
+          '会话忙碌，请等待当前任务结束',
+        )
+        this.compacting.add(b.id)
+        try {
+          // Check a fresh gateway entry before calling the management method.
+          const page = await rpc('sessions.list', {
+            agentId: s.row.agent,
+            limit: 100,
+            offset: 0,
+            sortBy: 'updatedAt',
+          })
+          const fresh = page.sessions.find((row) => row.key === s.key)
+          check(
+            fresh?.sessionId === s.sid &&
+              this.sessions.get(b.id)?.sid === s.sid &&
+              !fresh.archived &&
+              !fresh.sendDisabledReason &&
+              !fresh.isBackground,
+            '会话已切换或不在近期列表，请刷新后核对',
+          )
+          check(
+            !fresh.hasActiveRun &&
+              !fresh.activeRunIds?.length &&
+              fresh.status !== 'running' &&
+              !this.sessions.get(b.id)?.run,
+            '会话忙碌，请等待当前任务结束',
+          )
+          const r = await this.compactSession(s.key)
+          result.compacted = r.compacted === true
+          result.pending = r.result?.details?.pending === true
+          if (!result.compacted && !result.pending)
+            result.reason = clean(r.reason, 160) || '当前上下文无需压缩'
+          if (r.ok === false && !result.pending) throw Error(result.reason || '网关未完成压缩')
+        } finally {
+          this.compacting.delete(b.id)
         }
       } else if (action === 'abort') {
         check(s && b.confirm === true, '需要确认停止')
@@ -483,6 +550,8 @@ export class Board {
       }
       this.audit({ ...meta, result: 'failed' })
       throw error
+    } finally {
+      if (action === 'send' || action === 'relay') this.sending.delete(b.requestId)
     }
   }
 }

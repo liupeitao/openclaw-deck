@@ -1,0 +1,423 @@
+/* Live task HUD. The timeline denotes lifecycle phases, never estimated percentages. */
+main:has(.questDock):not(.free) .starboard {
+  display: none;
+}
+main:not(.hidden) .questDock.hud {
+  display: flex;
+  position: absolute;
+  left: auto;
+  right: var(--gutter);
+  top: 45%;
+  width: clamp(244px, 22vw, 356px);
+  max-height: 58vh;
+  transform: translateY(-50%);
+  z-index: 4;
+  border: 1px solid #6ccaf05e;
+  background: linear-gradient(125deg, #0e2943f9, #07172cf2 65%);
+  box-shadow:
+    0 10px 45px #01081777,
+    inset 0 2px #aee4ff1c;
+  pointer-events: auto;
+}
+main.free:not(.hidden) .questDock.hud {
+  right: 1.75vw;
+  top: clamp(145px, 19vh, 200px);
+  transform: none;
+  max-height: 54vh;
+}
+.questDock.hud:before,
+.questDock.hud:after {
+  border-color: #7ef0e0;
+}
+.questHead,
+.missionStats,
+.missionStats button,
+.phaseGuide,
+.missionInfo b,
+.missionRow,
+.missionPhase,
+.milestones,
+.missionInfo time,
+.loot,
+.loot button,
+.threadTools,
+.threadTools button,
+.slashList button {
+  display: flex;
+  align-items: center;
+}
+.questHead {
+  gap: 7px;
+  justify-content: flex-start;
+  padding: 13px;
+  font-size: 12px;
+  border-bottom: 1px solid #9de3ff22;
+  color: #aac6e3;
+}
+.questHead b {
+  font-size: 15px;
+  color: #e0f6ff;
+  letter-spacing: 0.04em;
+}
+.questHead svg,
+.missionStats button {
+  color: #86eaff;
+}
+.questHead strong,
+.missionStats span {
+  color: #72ffcd;
+  white-space: nowrap;
+}
+.questHead kbd {
+  margin-left: auto;
+  font-size: 11px;
+  padding: 2px 6px;
+}
+.missionRows {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.missionRow {
+  --stage: #70dcff;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  padding: 13px 15px;
+  border-bottom: 1px solid #8cc9ef21;
+  border-radius: 4px;
+  justify-content: flex-start;
+}
+.missionRow.landed {
+  --stage: #67f8c5;
+  background: linear-gradient(90deg, #35efaf14, transparent);
+}
+.missionRow.trouble {
+  --stage: #ff9a79;
+}
+.missionRow:hover,
+.questHead:hover,
+.threadTools button:hover,
+.loot button:hover {
+  background: #144262 !important;
+}
+.missionInfo {
+  min-width: 0;
+  flex: 1;
+}
+.missionInfo b {
+  font-size: 14px;
+  gap: 8px;
+  line-height: 1.4;
+  color: #edfaff;
+}
+.missionInfo time {
+  font-weight: 500;
+  gap: 5px;
+  font-size: 11px;
+  color: #a6c1dc;
+  margin-left: auto;
+  white-space: nowrap;
+}
+.missionInfo .missionTitle {
+  display: block;
+  color: #c7d8ed;
+  font-size: 13px;
+  line-height: 1.6;
+  margin: 3px 0;
+}
+.missionPhase {
+  font-size: 12px;
+  color: var(--stage);
+  gap: 10px;
+}
+.missionPhase em {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: 11px;
+  color: #adc9dd;
+  line-height: 1.25;
+  font-style: normal;
+}
+.milestones {
+  gap: 4px;
+  margin-top: 8px;
+}
+.milestones i {
+  height: 3px;
+  border-radius: 1px;
+  background: #5784a842;
+  flex: 1;
+  transform: skewX(-23deg);
+}
+.milestones i.lit {
+  background: var(--stage);
+  box-shadow: 0 0 7px color-mix(in srgb, var(--stage) 40%, transparent);
+}
+.moreQuests {
+  font-size: 12px;
+  gap: 5px;
+  padding: 7px;
+  color: #9ce2fa;
+}
+.missions .inner {
+  height: min(78vh, 730px);
+}
+.missions .missionRows {
+  flex: 1;
+  padding: 0 10px;
+}
+.missions .missionInfo .missionTitle {
+  font-size: 15px;
+}
+.missions .missionRow {
+  padding: 18px;
+}
+.missionStats {
+  gap: 18px;
+  padding: 14px 22px;
+  background: #05203d8a;
+  color: #a5eaff;
+}
+.missionStats button {
+  margin-left: auto;
+  gap: 5px;
+  font-size: 13px;
+}
+.phaseGuide {
+  justify-content: center;
+  letter-spacing: 0.03em;
+  padding: 12px 0;
+  color: #9abbd9;
+  border-top: 1px solid #81ccff26;
+  font-size: 12px;
+}
+.fieldBalloon.returnSignal {
+  width: min(340px, calc(100vw - 28px));
+  background: linear-gradient(130deg, #123c47fc, #061a30fc 63%);
+  border-color: #77efd3aa;
+  box-shadow:
+    0 12px 32px #010e269c,
+    0 0 24px #18ffca1c,
+    inset 0 2px #a2fae718;
+  transition: opacity 0.24s;
+}
+.returnSignal:not([data-landed]) {
+  opacity: 0;
+  pointer-events: none;
+}
+.returnSignal .floatName {
+  color: #7dffd6;
+}
+.returnSignal .floatName small {
+  font-weight: bold;
+  letter-spacing: 0.05em;
+}
+.returnSignal.warning .floatName,
+.returnSignal.warning .floatName b {
+  color: #ffb48c;
+}
+.returnSignal.warning {
+  border-color: #fcaa89aa;
+}
+.returnSignal .floatCopy strong {
+  -webkit-line-clamp: 3;
+}
+.loot {
+  gap: 6px;
+  padding: 0 3px 10px;
+}
+.loot button {
+  min-width: 0;
+  padding: 5px 8px;
+  gap: 4px;
+  text-align: left;
+  background: #55c7e716;
+  border: 1px solid #83e3ff52;
+  color: #8ee5ff;
+  font-size: 12px;
+  border-radius: 6px;
+}
+.loot svg {
+  flex-shrink: 0;
+}
+main:has(.returnSignal) .port {
+  opacity: 0.8;
+}
+main:has(.returnSignal) .port:hover {
+  opacity: 1;
+}
+.orderBrief .reportContent {
+  line-height: 1.75;
+  font-size: 15px;
+  color: #dcecff;
+  overflow-wrap: anywhere;
+}
+.orderBrief .reportContent p {
+  white-space: normal;
+  margin: 0.6em 0;
+}
+.orderBrief .reportContent h4 {
+  color: inherit;
+  margin-top: 1em;
+  font-size: 1em;
+}
+.reportContent pre {
+  overflow: auto;
+}
+.reportContent table {
+  display: block;
+  max-width: 100%;
+  overflow: auto;
+}
+.threadTools,
+.slashList {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  z-index: 7;
+  color: #bcdef6;
+  background: #081c31f7;
+  border: 1px solid #84d9ff59;
+  box-shadow: 0 8px 26px #020d2099;
+  border-radius: 11px;
+  padding: 5px;
+}
+.threadTools {
+  left: 0;
+  gap: 4px;
+}
+.threadTools button {
+  gap: 5px;
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+.threadTools button:first-child {
+  color: #86ffe3;
+}
+.threadTools kbd {
+  font-size: 11px;
+}
+.slashList {
+  left: 0;
+  width: min(100%, 555px);
+  max-height: 45vh;
+  overflow: auto;
+}
+.slashList button {
+  width: 100%;
+  padding: 10px;
+  justify-content: flex-start;
+  border-radius: 7px;
+  gap: 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.slashList b {
+  color: #8fe8ff;
+  min-width: 79px;
+  text-align: left;
+  font: 500 13px var(--mono);
+}
+.slashList small {
+  font-size: 12px;
+  color: #99b2ce;
+}
+.slashList .chosen,
+.slashList button:hover {
+  background: #184765 !important;
+}
+.slashList .chosen b {
+  color: #98ffde;
+}
+.slashList svg:last-child {
+  margin-left: auto;
+  color: #84ffdf;
+}
+@media (min-width: 761px) and (max-width: 1100px) {
+  main:has(.returnSignal) .port {
+    visibility: hidden;
+  }
+  main:not(.hidden) .questDock.hud {
+    right: 1.5vw;
+  }
+  .missionRow {
+    padding: 10px 9px;
+    gap: 7px;
+  }
+  .questHead kbd {
+    display: none;
+  }
+  .questHead {
+    gap: 6px;
+  }
+}
+@media (max-width: 900px), (max-height: 620px) {
+  main:not(.hidden) .questDock.hud,
+  main.free:not(.hidden) .questDock.hud {
+    top: auto;
+    bottom: calc(2.5vh + 77px);
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    width: max-content;
+    max-width: 95vw;
+  }
+  main:not(.hidden) .questDock.hud {
+    bottom: calc(4vh + 110px);
+  }
+  .questDock .missionRows,
+  .questDock .moreQuests {
+    display: none;
+  }
+  .questHead {
+    padding: 7px 12px;
+    border: 0;
+  }
+  .questHead b {
+    font-size: 13px;
+  }
+  main:has(.questDock) .lastOrder,
+  main:has(.bottom input:focus) .questDock {
+    visibility: hidden;
+  }
+}
+@media (max-width: 760px) {
+  main:not(.hidden) .questDock.hud,
+  main.free:not(.hidden) .questDock.hud {
+    bottom: calc(149px + env(safe-area-inset-bottom));
+  }
+  main:not(.hidden) .questDock.hud {
+    bottom: calc(184px + env(safe-area-inset-bottom));
+  }
+  .missionStats {
+    gap: 8px;
+    font-size: 12px;
+    padding: 14px;
+  }
+  .missionStats button {
+    font-size: 12px;
+  }
+  .returnSignal .floatCopy strong {
+    -webkit-line-clamp: 2;
+  }
+  .fieldBalloon.returnSignal {
+    width: min(310px, calc(100vw - 24px));
+  }
+  .slashList button {
+    gap: 8px;
+  }
+  .slashList small {
+    font-size: 11px;
+  }
+  .threadTools {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+}
+@media (max-height: 610px) {
+  main:has(.returnSignal) .questDock.hud {
+    display: none;
+  }
+}

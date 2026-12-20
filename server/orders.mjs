@@ -65,12 +65,26 @@ export class Orders {
       signature: row.signature,
     }
   }
-  event(id, run, state, answer, error) {
+  byRun(id, run) {
     if (!run) return
     const row = this.rows.get(run) || Array.from(this.rows.values()).find((r) => r.run === run)
+    return row?.id === id ? row : undefined
+  }
+  tool(id, run, tool) {
+    const row = this.byRun(id, run)
+    if (!row || done.has(row.state) || row.endedAt) return
+    row.state = 'active'
+    row.tools ??= new Map()
+    row.tools.set(tool.id, { name: tool.name, phase: tool.phase })
+    if (row.tools.size > 200) row.tools.delete(row.tools.keys().next().value)
+  }
+  event(id, run, state, answer, error) {
+    if (!run) return
+    const row = this.byRun(id, run)
     if (!row || row.id !== id || done.has(row.state)) return
-    if (state === 'delta') row.state = 'active'
+    if (state === 'delta' && !row.endedAt) row.state = 'active'
     if (done.has(state)) {
+      row.endedAt ??= Date.now()
       row.state = state
       if (answer) row.answer = answer.slice(0, 60000)
       if (error) row.error = error
@@ -102,6 +116,14 @@ export class Orders {
         run,
         agent: row.agent || s?.row.agent || '',
         state: label,
+        endedAt: row.endedAt,
+        toolCount: row.tools?.size,
+        currentTool:
+          !row.endedAt && row.tools
+            ? Array.from(row.tools.values())
+                .reverse()
+                .find((t) => t.phase === 'running')?.name
+            : undefined,
         text: text?.slice(0, 360),
         long: text?.length > 360,
         title: s?.row.title,
@@ -206,7 +228,10 @@ export class Orders {
     const settled = !running && (s.row.status === 'done' || !s.run || s.run !== row.run)
     if (reply && !row.answer && (row.state === 'final' || settled)) {
       row.answer = reply
-      if (!done.has(row.state) && settled) row.state = 'replied'
+      if (!done.has(row.state) && settled) {
+        row.state = 'replied'
+        if (row.run) row.endedAt ??= Date.now()
+      }
     }
     return { ...result(), session, notice, turn: { time: m.time, text: m.text } }
   }

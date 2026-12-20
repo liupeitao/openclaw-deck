@@ -7,6 +7,7 @@ import type { ToolCall, Model } from './api'
 import { ArrowUp, Copy, Download, LoaderCircle, Pin, PinOff, RefreshCw, Square } from 'lucide-react'
 import { api, fmt, requestId, time, type Agent, type Session, type Live, type Msg } from './api'
 import { Modal, Empty } from './ui'
+import { useSlash, sessionCommand } from './slash'
 
 function download(text: string, name: string) {
   const href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
@@ -46,6 +47,9 @@ export function Chat({
   confirmAction,
   sent,
   outbox,
+  compact,
+  fresh,
+  tasks,
 }: {
   dossier: (page: 'bio' | 'sessions') => void
   relay?: () => void
@@ -66,6 +70,9 @@ export function Chat({
   watch: (live: Live) => void
   confirmAction: (title: string, detail: string, fn: () => Promise<void>) => void
   sent: (session: Session, text: string, run: string, ref: string) => void
+  compact: (s?: Session, onDone?: () => void) => void
+  fresh: (draft: string) => void
+  tasks: () => void
   outbox: () => void
 }) {
   const { agent, session: s } = thread
@@ -270,9 +277,28 @@ export function Chat({
     setText(value)
     drafts.set(draftKey, value)
   }
+  function chatCommand(id: string, draft = '') {
+    if (posting || restricted) return
+    if (draft && !['new', 'reset', 'continue'].includes(id)) {
+      notify('此命令不接受附加内容')
+      return
+    }
+    edit('')
+    if (id === 'compact') compact(s, () => setReload((n) => n + 1))
+    else if (id === 'tasks') tasks()
+    else if (id === 'continue') {
+      if (s) {
+        edit(draft)
+        input.current?.focus()
+      } else dossier('sessions')
+    } else fresh(draft)
+  }
+  const slash = useSlash(text, chatCommand, () => edit(''))
   async function send() {
     const message = text.trim()
-    if (!message || busy || posting || restricted) return
+    const cmd = sessionCommand(message)
+    if (cmd) return chatCommand(cmd.id, cmd.draft)
+    if (!message || message === '/' || busy || posting || restricted) return
     setPosting(true)
     setError('')
     let session = s
@@ -659,6 +685,7 @@ export function Chat({
             </button>
           </div>
           {model && s && <div className="switchHint">发送时将此会话切换至 {model}，会话后续沿用该模型。</div>}
+          {slash.list}
           <div className="composer">
             <textarea
               ref={input}
@@ -670,6 +697,7 @@ export function Chat({
               value={text}
               onChange={(e) => edit(e.target.value)}
               onKeyDown={(e) => {
+                if (slash.key(e)) return
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   send()

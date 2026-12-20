@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import { connect, cronWrite } from '../server/gateway.mjs'
+import { connect, cronWrite, compactSession } from '../server/gateway.mjs'
 import { Board } from '../server/board.mjs'
 import { testPdf } from './fixture.mjs'
 const root = mkdtempSync(join(tmpdir(), 'deck-test-'))
@@ -149,6 +149,7 @@ for (const stream of [child.stderr, child.stdout])
 const events = []
 const b = new Board({
   cronWrite,
+  compactSession,
   emit: (name, event) => {
     if (name === 'chat') {
       lastChat = event
@@ -235,6 +236,15 @@ try {
   console.log('model on create', created?.modelId, created?.thinking)
   assert.ok(created?.modelId.includes('local-alt'))
   assert.equal(created?.thinking, 'high')
+  const outcome = await b.handle('compact', {
+    id: newSession.id,
+    agent: data.defaultId,
+    confirm: true,
+    requestId: randomUUID(),
+  })
+  assert.equal(outcome.compacted, false)
+  assert.ok(outcome.reason)
+  console.log('verified empty transcript compaction response')
   let admin
   const job = await new Promise((resolve, reject) => {
     connect({

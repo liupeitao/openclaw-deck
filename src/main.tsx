@@ -69,11 +69,15 @@ import './style.css'
 import './speech.css'
 import './district.css'
 import './reader.css'
-import { Orders, who, labels, stateOf, type Turn } from './orders'
+import { Orders, who, labels, stateOf, type Order, type Turn } from './orders'
 import { useField, FieldBubble } from './field'
 import './orders.css'
+import { Tracker, ReturnSignal, useMissions } from './missions'
+import { useSlash, sessionCommand } from './slash'
+import './missions.css'
 
 type Panel =
+  | 'missions'
   | 'orders'
   | 'vault'
   | 'atlas'
@@ -93,6 +97,7 @@ type Panel =
   | null
 type Confirm = { title: string; detail: string; fn: () => Promise<void> }
 const commands = [
+  { id: 'missions', name: '任务追踪 · 查看进度与汇报', icon: Radio, key: 'u' },
   { id: 'orders', name: '已发指令 · 查看原文和回复', icon: SendHorizontal, key: 'l' },
   { id: 'atlas', name: '星港地图 · 自动导航', icon: MapIcon, key: 'm' },
   { id: 'crew', name: '协作小队 · 编队跟随', icon: Waypoints, key: 'g' },
@@ -106,6 +111,9 @@ const commands = [
 ] as const
 const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
 const shortcutRows = [
+  ['U / T', '任务追踪 / 查看飞回角色的汇报'],
+  ['Shift X', '向附近角色发起新会话'],
+  ['/', '输入框里打开会话命令，选择新建、续聊或压缩'],
   ['L', '已发指令 · 搜索原文，↑ ↓ 选择，Enter 定位到会话'],
   ['X / T', '现场搭话 / 展开头顶对话'],
   ['Ctrl Enter', '从甲板直接发送并打开完整对话'],
@@ -140,13 +148,14 @@ const shortcutRows = [
   ['Esc', '关闭当前窗口或退出漫游'],
 ]
 const settingsKey = 'oc.deck:preferences'
-type Prefs = { quality: number; reduced: boolean; audio: boolean; privateMode: boolean }
+type Prefs = { quality: number; reduced: boolean; audio: boolean; privateMode: boolean; returns: boolean }
 function preferences() {
   const init: Prefs = {
     quality: 1.2,
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     audio: false,
     privateMode: false,
+    returns: true,
   }
   try {
     return { ...init, ...JSON.parse(localStorage.getItem(settingsKey) || '{}') }
@@ -192,6 +201,10 @@ function App() {
   const ordersFromVault = useRef(false),
     backToOrders = useRef(false),
     floatingRef = useRef<HTMLDivElement>(null)
+  const [typing, typingNow] = useState(false),
+    [readingReport, reading] = useState<Order>()
+  const reportRef = useRef<HTMLDivElement>(null),
+    replyRef = useRef<HTMLButtonElement>(null)
   const [confirm, ask] = useState<Confirm>(),
     [confirming, lock] = useState(false),
     [entries, setEntries] = useState<Entry[]>()
@@ -274,7 +287,7 @@ function App() {
           )?.id
         : undefined,
     companion: () => bubble.current,
-    field: () => floatingRef.current,
+    field: () => reportRef.current || floatingRef.current,
     site: panel === 'facility' ? site : undefined,
     arrive,
     fromSite,
@@ -301,7 +314,7 @@ function App() {
     busy: active,
     quality: prefs.quality,
     reduced: prefs.reduced,
-    panel: !!panel,
+    panel: !!panel || !!readingReport || !!confirm,
   })
   function preference(update: Partial<Prefs>) {
     const next = { ...prefs, ...update }
@@ -377,6 +390,7 @@ function App() {
   }
   const latest = orders[0]
   const field = useField(live, orders, watch, refresh)
+  const missions = useMissions(orders, live, sessions, refresh)
   const recipient = field.route?.agent || selected
   const draftId = recipient?.id || ''
   const text = barDrafts[draftId] || ''
@@ -386,11 +400,84 @@ function App() {
   const neighbor =
     flight && !flight.trial ? agents.find((a) => a.id === flight.near && a.id !== selected?.id) : undefined
   const bubbleAgent = field.route?.agent || neighbor
-  function sayTo(agent = bubbleAgent || selected) {
+  const nearField =
+    field.route &&
+    (!!field.route.visitor || field.route.agent.id === neighbor?.id || field.route.agent.id === selected?.id)
+  // Keep short face-to-face exchanges in the chat balloon. A longer job deserves its own receipt.
+  const shortExchange = (r: Order) =>
+    !prefs.privateMode &&
+    nearField &&
+    field.route?.ref === r.ref &&
+    r.state !== 'error' &&
+    !r.toolCount &&
+    r.endedAt! - r.at < 12000 &&
+    !field.hasFile &&
+    field.answer.length <= 115
+  const currentReport = missions.pending.find(
+    (r) => agents.some((a) => a.id === r.agent) && !shortExchange(r),
+  )
+  const canReport =
+    prefs.returns &&
+    missions.visible &&
+    !hidden &&
+    !flat &&
+    !panel &&
+    !confirm &&
+    !flight?.trial &&
+    !flight?.target &&
+    !typing &&
+    !field.posting
+  const returning = readingReport || (canReport ? currentReport : undefined)
+  const trackOn = !!(missions.pending.length || missions.running.length || missions.external.length > 1)
+  useEffect(() => {
+    if (!missions.visible || hidden || prefs.privateMode || readingReport) return
+    for (const r of missions.pending) {
+      if (
+        (!panel && !returning && shortExchange(r) && !!field.answer) ||
+        (panel === 'chat' &&
+          thread?.session?.id === r.id &&
+          !thread.turn &&
+          orders.find((o) => o.id === r.id)?.ref === r.ref)
+      )
+        missions.ack(r.ref)
+    }
+  }, [
+    missions.pending,
+    missions.visible,
+    hidden,
+    panel,
+    thread,
+    nearField,
+    field.route?.ref,
+    prefs.privateMode,
+    readingReport,
+    field.hasFile,
+    field.answer,
+    returning,
+  ])
+  function replyToReport(session?: Session, fresh = false) {
+    if (!returning) return
+    const agent = agents.find((a) => a.id === returning.agent)
+    if (
+      !agent ||
+      !online ||
+      !data.write ||
+      !returning.run ||
+      (!fresh && (!session || session.readOnly || session.id !== returning.id || session.agent !== agent.id))
+    )
+      return showOrders(returning.ref)
+    if (!fresh && session)
+      field.seen(agent, session, returning.text || session.title, returning.run, returning.ref, returning.ref)
+    else field.target(agent, true, returning.ref)
+    missions.ack(returning.ref)
+    quick.current?.focus({ preventScroll: true })
+  }
+  function sayTo(agent = bubbleAgent || selected, fresh = false) {
     if (!agent || !online || !data.write || field.posting) return
-    field.target(agent)
+    field.target(agent, fresh)
     hide(false)
-    requestAnimationFrame(() => quick.current?.focus())
+    if (hidden) requestAnimationFrame(() => quick.current?.focus())
+    else quick.current?.focus({ preventScroll: true })
   }
   function showOrders(ref = '', actor = '') {
     ordersFromVault.current = panel === 'vault'
@@ -525,10 +612,81 @@ function App() {
     if (field.session) resume(field.session)
     else start(recipient)
   }
+  function compact(s?: Session, onDone?: () => void) {
+    if (!s) {
+      notify('请先选择已有会话')
+      return
+    }
+    const current = sessions.find((x) => x.id === s.id) || s
+    if (!data.write || !online || current.readOnly || current.background) {
+      notify('请选择可写的普通会话')
+      return
+    }
+    if (current.status === 'running' || ['delta', 'sending'].includes(live[s.id]?.state)) {
+      notify('请等当前任务结束后再压缩')
+      return
+    }
+    confirmAction(
+      '压缩上下文',
+      s.agent +
+        ' · ' +
+        (prefs.privateMode ? s.id.slice(0, 8) : current.title) +
+        '。将请求本机网关的管理权限，由模型摘要较早的上下文。可能产生费用、丢失细节，部分旧消息可能无法再定位。',
+      async () => {
+        const outcome = await api('compact', {
+          id: s.id,
+          agent: s.agent,
+          confirm: true,
+          requestId: crypto.randomUUID(),
+        })
+        notify(
+          outcome.compacted
+            ? '已压缩当前会话上下文'
+            : outcome.pending
+              ? '网关正在压缩上下文'
+              : '未压缩 · ' + outcome.reason,
+        )
+        refresh()
+        onDone?.()
+      },
+    )
+  }
+  function barCommand(id: string, draft = '') {
+    if (!recipient || field.posting) return
+    if (draft && !['new', 'reset', 'continue'].includes(id)) {
+      notify('此命令不接受附加内容')
+      return
+    }
+    setText(draft)
+    if (id === 'tasks') {
+      quick.current?.blur()
+      open('missions')
+      return
+    }
+    if (id === 'compact') {
+      quick.current?.blur()
+      compact(field.session)
+      return
+    }
+    if (id === 'continue' && !field.previous(recipient.id)?.session) {
+      notify('还没有现场会话，请先从会话记录选择')
+      quick.current?.blur()
+      dossier(recipient, 'sessions')
+      return
+    }
+    sayTo(recipient, id !== 'continue')
+  }
+  const slash = useSlash(text, barCommand, () => setText(''))
   function send(full = false) {
     if (field.posting) return
     const message = text.trim()
     if (!message) return expandField()
+    const command = sessionCommand(message)
+    if (command) return barCommand(command.id, command.draft)
+    if (message === '/') {
+      quick.current?.focus()
+      return
+    }
     if (!online || !data.write || !recipient) {
       notify('当前无法发送')
       return
@@ -561,6 +719,7 @@ function App() {
     setPicked(id)
   }
   function interact(id: string) {
+    if (returning?.agent === id) return showOrders(returning.ref)
     const a = agents.find((a) => a.id === id)
     if (!a) return
     if (field.posting) return
@@ -718,11 +877,12 @@ function App() {
     lock(true)
     try {
       await confirm.fn()
-      notify(
-        confirm.title === '派发协作任务'
-          ? '已提交小队任务 · 按 L 查看每位成员的指令和回复'
-          : '网关已接受操作',
-      )
+      if (confirm.title !== '压缩上下文')
+        notify(
+          confirm.title === '派发协作任务'
+            ? '已提交小队任务 · 按 L 查看每位成员的指令和回复'
+            : '网关已接受操作',
+        )
       ask(undefined)
     } catch (e) {
       notify((e as Error).message)
@@ -757,7 +917,7 @@ function App() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (e.isComposing || e.altKey || e.repeat || panel) return
+      if (e.isComposing || e.altKey || e.repeat || panel || readingReport || confirm) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         open('quick')
@@ -767,6 +927,7 @@ function App() {
       if (e.key === 'Escape') {
         if (document.activeElement === quick.current) quick.current?.blur()
         else if (hidden) hide(false)
+        else if (returning) missions.ack(returning.ref)
         else if (field.route) field.clear()
         else home()
         return
@@ -791,7 +952,18 @@ function App() {
       }
       if (e.code === 'KeyX' && !flat && !flight?.trial) {
         e.preventDefault()
-        sayTo()
+        if (returning) {
+          if (e.shiftKey) replyToReport(undefined, true)
+          else if (replyRef.current) replyRef.current.click()
+          else showOrders(returning.ref)
+          return
+        }
+        sayTo(field.route?.visitor ? bubbleAgent : neighbor || bubbleAgent || selected, e.shiftKey)
+        return
+      }
+      if (e.code === 'KeyT' && returning) {
+        e.preventDefault()
+        showOrders(returning.ref)
         return
       }
       if (e.code === 'KeyT' && field.route) {
@@ -909,7 +1081,7 @@ function App() {
       <canvas ref={cv} aria-label="三维甲板，拖动旋转，WASD 移动，R 复位" />
       {flat && <img className="backup" alt="" src="/deck.webp" />}
       <div className="shade" />
-      {floating && followed && !bubbleAgent && (
+      {floating && followed && !bubbleAgent && !returning && (
         <div className="companion" ref={bubble}>
           <button className="bubbleCopy" onClick={() => resume(followed.session)} title="展开随行会话 · T">
             <span>
@@ -1146,10 +1318,40 @@ function App() {
           </button>
         </div>
       )}
-      {!panel && !hidden && !flat && !flight?.trial && bubbleAgent && (
+      {(panel === 'missions' || (!panel && !hidden && !flight?.trial && trackOn)) && (
+        <Tracker
+          tasks={missions}
+          agents={agents}
+          live={live}
+          privateMode={prefs.privateMode}
+          expanded={panel === 'missions'}
+          open={() => open('missions')}
+          close={close}
+          history={() => showOrders()}
+          inspect={showOrders}
+          resume={resume}
+        />
+      )}
+      {returning && (
+        <ReturnSignal
+          key={returning.ref}
+          row={returning}
+          anchor={reportRef}
+          replyRef={replyRef}
+          reply={online && data.write ? replyToReport : undefined}
+          agents={agents}
+          privateMode={prefs.privateMode}
+          preview={(active) => reading(active ? returning : undefined)}
+          open={() => showOrders(returning.ref)}
+          dismiss={() => missions.ack(returning.ref)}
+          waiting={missions.pending.length}
+        />
+      )}
+      {!returning && !panel && !hidden && !flat && !flight?.trial && bubbleAgent && (
         <div
           ref={floatingRef}
           data-agent={bubbleAgent.id}
+          data-report={field.route?.visitor}
           className={
             'fieldBalloon ' +
             (neighbor?.id === bubbleAgent.id ? 'near ' : '') +
@@ -1175,6 +1377,7 @@ function App() {
       )}
       {panel === 'orders' && (
         <Orders
+          acknowledge={missions.ack}
           filter={orderFilter}
           scope={filterOrders}
           agent={orderAgent}
@@ -1266,7 +1469,39 @@ function App() {
         />
       )}
       <div className="bottom">
-        {latest && !flight?.trial && !field.route && (
+        {typing && !panel && slash.list}
+        {typing && !panel && field.route && !slash.list && !text && (
+          <div className="threadTools">
+            <button onMouseDown={(e) => e.preventDefault()} onClick={() => barCommand('new')}>
+              <Plus size={14} />
+              新会话
+            </button>
+            {!field.session && field.previous(recipient.id)?.session && (
+              <button onMouseDown={(e) => e.preventDefault()} onClick={() => barCommand('continue')}>
+                继续上次
+              </button>
+            )}
+            {field.session && (
+              <button
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => barCommand('compact')}
+                disabled={field.busy}
+              >
+                压缩上下文
+              </button>
+            )}
+            <button
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setText('/')
+                quick.current?.focus()
+              }}
+            >
+              <kbd>/</kbd>命令
+            </button>
+          </div>
+        )}
+        {latest && !flight?.trial && !field.route && !typing && !returning && (
           <button className="lastOrder" onClick={() => showOrders(latest.ref)} title="查看已发指令 · L">
             <SendHorizontal size={14} />
             <b className="crop">{who(latest, agents)}</b>
@@ -1306,15 +1541,14 @@ function App() {
           <input
             aria-label={'给 ' + (recipient?.name || '智能体') + ' 发送指令'}
             ref={quick}
+            onFocus={() => typingNow(true)}
+            onBlur={() => typingNow(false)}
             value={text}
             readOnly={field.posting || (online && !data.write)}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return
-              if (!text && e.key === '/') {
-                e.preventDefault()
-                open('quick')
-              }
+              if (slash.key(e)) return
               if (e.key === 'Enter') {
                 e.preventDefault()
                 send(e.ctrlKey || e.metaKey)
@@ -1348,7 +1582,13 @@ function App() {
                   ? '展开会话'
                   : '打开新会话'
             }
-            disabled={!online || !recipient || !data.write || field.posting || (!!text.trim() && field.busy)}
+            disabled={
+              !online ||
+              !recipient ||
+              !data.write ||
+              field.posting ||
+              (!!text.trim() && field.busy && !sessionCommand(text))
+            }
             onClick={() => send()}
           >
             <ArrowRight size={22} strokeWidth={2.5} />
@@ -1516,6 +1756,15 @@ function App() {
       )}
       {panel === 'chat' && thread && (
         <Chat
+          compact={compact}
+          tasks={() => open('missions')}
+          fresh={(draft) => {
+            if (!thread) return
+            const k = 'fresh:' + thread.agent.id
+            drafts.set(k, draft)
+            setThread({ agent: thread.agent, draft: k })
+            open('chat')
+          }}
           sent={(s, txt, run, ref) => {
             if (!backToOrders.current) chooseOrder(ref)
             if ((flight?.near === s.agent || field.route?.agent.id === s.agent) && !backToOrders.current)
@@ -1590,7 +1839,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 4.2 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 4.3 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -1623,6 +1872,9 @@ function App() {
                 <option value={2}>超清</option>
               </select>
             </label>
+            <CheckBox checked={prefs.returns} change={(returns) => preference({ returns })}>
+              任务结束后飞回汇报
+            </CheckBox>
             <CheckBox checked={prefs.reduced} change={(reduced) => preference({ reduced })}>
               减少动态效果
             </CheckBox>
@@ -1656,6 +1908,7 @@ function App() {
                       {
                         create: '新建会话',
                         send: '发送',
+                        compact: '压缩上下文',
                         relay: '转达',
                         abort: '停止',
                         toggle: '切换任务',

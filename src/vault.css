@@ -976,3 +976,58 @@ main.hidden .radioNear {
   margin-right: auto;
   max-width: 55%;
 }
+.mcpPeek {
+  max-height: calc(100dvh - 32px);
+  overflow: hidden;
+}
+.mcpPeek strong {
+  white-space: normal;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.mcpPeek code,
+.toolProfile code {
+  display: block;
+  font: 12px var(--mono);
+  color: #c6a9ff;
+  margin: 8px 0 12px;
+  overflow-wrap: anywhere;
+}
+.mcpPeek code {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mcpPeek p {
+  -webkit-line-clamp: 5;
+}
+.toolProfile .inner {
+  height: auto;
+}
+.toolProfile .scroll {
+  padding: 24px;
+  min-height: 0;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.toolProfile small {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #c4acff;
+}
+.toolProfile h3 {
+  margin: 12px 0 3px;
+  font-size: 23px;
+}
+.toolProfile p {
+  white-space: pre-wrap;
+  line-height: 1.75;
+  font-size: 15px;
+}
+.toolProfile footer {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
+  color: var(--dim);
+}
