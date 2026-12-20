@@ -255,17 +255,14 @@ export function Orders({
       resume(detail.session, detail.turn)
     }
   }
-  useEffect(() => {
-    function key(e: KeyboardEvent) {
-      if (e.isComposing) return
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault()
-        searchBox.current?.select()
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [])
+  function navigate(e: React.KeyboardEvent) {
+    if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey) return
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    searchBox.current?.focus({ preventScroll: true })
+    const n = visible.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)
+    if (visible[n]) choose(visible[n].ref)
+  }
   const NameIcon =
     row?.kind === 'crew' ? Users : row?.kind === 'relay' ? Link2 : row?.kind === 'field' ? Radio : Send
   return (
@@ -275,13 +272,14 @@ export function Orders({
           <Search size={17} />
           <input
             ref={searchBox}
+            data-search=""
             aria-label="搜索已发指令"
             autoFocus
             value={query}
             onChange={(e) => search(e.target.value)}
             placeholder={privateMode ? '按角色或指令编号搜索' : '搜索指令原文、角色或编号'}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (e.key === 'Escape' && query) {
                 e.preventDefault()
                 search('')
@@ -290,10 +288,7 @@ export function Orders({
                 e.preventDefault()
                 openTurn()
               }
-              if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
-              e.preventDefault()
-              const n = visible.indexOf(row) + (e.key === 'ArrowDown' ? 1 : -1)
-              if (visible[n]) choose(visible[n].ref)
+              navigate(e)
             }}
           />
           {query && (
@@ -349,7 +344,13 @@ export function Orders({
       )}
       {row ? (
         <div className="orderSplit">
-          <div className="orderList scroll" ref={list} role="listbox" aria-label="已发指令列表">
+          <div
+            className="orderList scroll"
+            ref={list}
+            onKeyDown={navigate}
+            role="listbox"
+            aria-label="已发指令列表"
+          >
             {visible.map((r) => {
               const idx = agents.findIndex((a) => a.id === r.agent)
               const st = stateOf(r, live[r.id])

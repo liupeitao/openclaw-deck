@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react'
 import { time, status, failed, type Session, type Job, type Agent } from './api'
+import { useSearchRouting } from './search'
 import { skins as palette } from './atlas'
 const sprites = [
   ['  X    X  ', '   XXXX   ', 'X XXXXXX X', 'XXXXXXXXXX', 'X XX..XX X', '  XXXXXX  ', '  XX  XX  '],
@@ -167,9 +168,21 @@ export function SearchBox({
   return (
     <label className="search">
       <Search size={17} />
-      <input autoFocus value={value} onChange={(e) => change(e.target.value)} placeholder={hint} />
+      <input
+        data-search=""
+        autoFocus
+        value={value}
+        onChange={(e) => change(e.target.value)}
+        placeholder={hint}
+      />
       {value && (
-        <button aria-label="清空搜索" onClick={() => change('')}>
+        <button
+          aria-label="清空搜索"
+          onClick={(event) => {
+            event.currentTarget.closest('label')?.querySelector('input')?.focus()
+            change('')
+          }}
+        >
           <X size={15} />
         </button>
       )}
@@ -219,12 +232,11 @@ export function Modal({
   variant?: string
 }) {
   const node = useRef<HTMLDialogElement>(null)
+  useSearchRouting(node)
   useEffect(() => {
     const d = node.current!
     d.showModal()
-    const input = d.querySelector<HTMLInputElement>(
-      '.search input,.orderSearch input,textarea:not(:disabled)',
-    )
+    const input = d.querySelector<HTMLInputElement>('input[data-search],textarea:not(:disabled)')
     input?.focus({ preventScroll: true })
     if (input?.matches('.search input')) {
       const list = d.querySelector<HTMLElement>('.list')
@@ -265,15 +277,13 @@ export function Modal({
         }
         const shortcut = (e: KeyboardEvent) => {
           if (e.isComposing || e.keyCode === 229) return
-          if ((e.ctrlKey || e.metaKey) && ['k', 'f'].includes(e.key.toLowerCase())) {
-            e.preventDefault()
-            e.stopPropagation()
-            input.focus()
-            input.select()
-            return
-          }
-          if (e.target !== input || e.altKey) return
-          const index = [...list.querySelectorAll(selector)].indexOf(active!)
+          if (e.altKey || e.ctrlKey || e.metaKey) return
+          const moving = ['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp'].includes(e.key)
+          if (!moving && e.key !== 'Enter') return
+          const row = (e.target as HTMLElement)?.closest<HTMLButtonElement>(selector)
+          if (e.target !== input && !(moving && row && list.contains(row))) return
+          const index = [...list.querySelectorAll(selector)].indexOf(row || active!)
+          if (row) input.focus({ preventScroll: true })
           switch (e.key) {
             case 'ArrowDown':
               highlight(index + 1)
@@ -288,7 +298,6 @@ export function Modal({
               highlight(Math.max(index - 7, 0))
               break
             case 'Enter':
-              if (e.ctrlKey || e.altKey || e.metaKey) return
               if (!e.repeat) active?.click()
               break
             default:

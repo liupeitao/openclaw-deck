@@ -403,6 +403,7 @@ export function Vault(p: Props) {
     else input.current?.focus()
   }, [manual])
   const input = useRef<HTMLInputElement>(null)
+  const [cursor, setCursor] = useState('')
   const lookup = tab === 'sessions'
   const gearPage = tab === 'skills' || tab === 'mcp'
   const list = useData<Records>(
@@ -501,7 +502,10 @@ export function Vault(p: Props) {
     window.addEventListener('resize', reset)
     return () => window.removeEventListener('resize', reset)
   }, [])
-  useEffect(() => place(undefined), [tab, sourceId, query, provider, filter])
+  useEffect(() => {
+    place(undefined)
+    setCursor('')
+  }, [tab, sourceId, query, provider, filter, offset])
   const switchTab = (page: Page) => {
     if (page === tab) return
     const state = page === 'sessions' ? recent.get(id) : undefined
@@ -520,21 +524,25 @@ export function Vault(p: Props) {
   }, [tab])
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (file || manual || e.isComposing) return
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && input.current) {
-        e.preventDefault()
-        input.current.focus()
-        input.current.select()
+      if (
+        file ||
+        manual ||
+        e.isComposing ||
+        e.keyCode === 229 ||
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.ctrlKey
+      )
         return
-      }
-      if ((e.target as HTMLElement)?.closest('select,input,textarea')) return
-      if (e.code === 'KeyL' && !e.altKey && !e.ctrlKey && !e.metaKey) {
-        e.preventDefault()
-        openOrders()
-        return
-      }
-      if (e.key === '[' || e.key === ']') shift(e.key === '[' ? -1 : 1)
-      if (!e.altKey && !e.ctrlKey && /^[1-6]$/.test(e.key)) switchTab(pages[Number(e.key) - 1][0])
+      const target = e.target as HTMLElement
+      if (target.closest('select,textarea,[contenteditable]')) return
+      // Printable keys belong to search. Alt keeps the panel shortcuts available while editing.
+      if (input.current && !e.altKey) return
+      if (e.code === 'KeyL') openOrders()
+      else if (e.key === '[' || e.key === ']') shift(e.key === '[' ? -1 : 1)
+      else if (/^[1-6]$/.test(e.key)) switchTab(pages[Number(e.key) - 1][0])
+      else return
+      e.preventDefault()
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
@@ -570,7 +578,12 @@ export function Vault(p: Props) {
     const task = live[s.id]?.tools?.filter((v) => v.phase === 'running').at(-1)
     return (
       <div className="entryRow" key={s.id}>
-        <button className="row" data-record={s.id} onClick={() => resume(s)}>
+        <button
+          id={'record-' + s.id}
+          className={'row' + (cursor === 'record-' + s.id ? ' keyActive' : '')}
+          data-record={s.id}
+          onClick={() => resume(s)}
+        >
           <span className={'disc ' + (work ? 'working' : err ? 'broken' : '')}>
             {work ? <Activity /> : err ? <CircleAlert /> : <MessageCircle />}
           </span>
@@ -599,11 +612,15 @@ export function Vault(p: Props) {
     if (!list.data) return <Wait error={list.error} />
     if (!data.length) return <Empty>{tab === 'runs' ? '当前没有运行中的会话' : '暂无匹配会话'}</Empty>
     if (brief || tab === 'runs') return data.map(session)
+    const titleHits = query.trim() && !privateMode ? data.filter((s) => matches(query, label(s, false))) : []
+    const hits = new Set(titleHits.map((s) => s.id))
+    const others = data.filter((s) => !hits.has(s.id))
     const liveIds = new Set(active.map((s) => s.id))
     const groups = [
-      ['运行中', active],
-      ['异常', data.filter((s) => !liveIds.has(s.id) && failed(s.status))],
-      ['会话记录', data.filter((s) => !liveIds.has(s.id) && !failed(s.status))],
+      ['标题匹配', titleHits],
+      ['运行中', active.filter((s) => !hits.has(s.id))],
+      ['异常', others.filter((s) => !liveIds.has(s.id) && failed(s.status))],
+      ['会话记录', others.filter((s) => !liveIds.has(s.id) && !failed(s.status))],
     ] as const
     return groups.map(([title, items]) =>
       items.length ? (
@@ -630,34 +647,79 @@ export function Vault(p: Props) {
         </button>
       </div>
     ) : null
+  function navigate(e: React.KeyboardEvent<HTMLElement>) {
+    if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey)
+      return
+    const box = input.current
+    const focused = (e.target as HTMLElement).closest<HTMLButtonElement>('.entryRow .row,.skillCell')
+    const editing = box && e.target === box
+    if (!focused && !editing) return
+    if (e.key === 'Escape' && box && query) {
+      e.preventDefault()
+      search('')
+      go(0)
+      box.focus()
+      return
+    }
+    const grid = gearPage && !!(cursor || focused)
+    if (
+      !(editing && e.key === 'Enter') &&
+      !['ArrowDown', 'ArrowUp'].includes(e.key) &&
+      !(grid && ['ArrowLeft', 'ArrowRight'].includes(e.key))
+    )
+      return
+    const targets = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('.entryRow .row,.skillCell')]
+    const row = focused || targets.find((t) => t.id === cursor)
+    e.preventDefault()
+    if (e.key === 'Enter') {
+      if (!e.repeat) (row || targets[0])?.click()
+      return
+    }
+    const cols = grid && row ? targets.filter((t) => t.offsetTop === row.offsetTop).length : 1
+    const delta =
+      e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' ? cols : -cols
+    const idx = row ? targets.indexOf(row) + delta : delta < 0 ? targets.length - 1 : 0
+    if (!box) {
+      targets[idx]?.focus()
+      return
+    }
+    box.focus({ preventScroll: true })
+    if (idx < 0) {
+      setCursor('')
+      place(undefined)
+      return
+    }
+    const next = targets[idx]
+    if (!next) return
+    // Keep a real caret for IME composition while showing the active result in the list.
+    setCursor(next.id)
+    next.scrollIntoView({ block: 'nearest' })
+    if (gearPage && inventory[idx]) {
+      const item = inventory[idx]
+      if (item.source === 'mcp') hoverSkill(item, next)
+      else focus(entryKey(item))
+    }
+  }
   const searchBar = (
     <div className="vaultSearch">
       <label>
         <Search size={16} />
         <input
           ref={input}
+          data-search=""
+          role="searchbox"
+          aria-label={lookup ? '搜索该智能体的会话' : '查找名称、来源或能力'}
+          aria-controls="vault-results"
+          aria-activedescendant={cursor || undefined}
+          onBlur={() => {
+            setCursor('')
+            place(undefined)
+          }}
           value={query}
-          placeholder={lookup ? '搜索该智能体的会话' : '查找名称、来源或能力'}
+          placeholder={lookup ? '直接输入搜索会话 · ↑ ↓ 选择' : '查找名称、来源或能力'}
           onChange={(e) => {
             search(e.target.value)
             go(0)
-          }}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing) return
-            if (e.key === 'Escape' && query) {
-              e.preventDefault()
-              search('')
-              go(0)
-              return
-            }
-            const targets = Array.from(
-              document.querySelectorAll<HTMLButtonElement>('.vaultPane .entryRow .row,.vaultPane .skillCell'),
-            )
-            if (e.key === 'Enter' || e.key === 'ArrowDown') {
-              e.preventDefault()
-              if (e.key === 'Enter') targets[0]?.click()
-              else targets[0]?.focus()
-            }
           }}
         />
         {query && (
@@ -725,7 +787,10 @@ export function Vault(p: Props) {
       <div className="vaultDeck" style={{ '--suit': skins[i % skins.length] } as CSSProperties}>
         <section className="portrait">
           <div className="rosterPick">
-            <button title="上一个角色 [" onClick={() => shift(-1)}>
+            <button
+              title={lookup || gearPage ? '上一个角色 Alt+[' : '上一个角色 ['}
+              onClick={() => shift(-1)}
+            >
               <ChevronLeft />
             </button>
             <select
@@ -744,7 +809,7 @@ export function Vault(p: Props) {
                 </option>
               ))}
             </select>
-            <button title="下一个角色 ]" onClick={() => shift(1)}>
+            <button title={lookup || gearPage ? '下一个角色 Alt+]' : '下一个角色 ]'} onClick={() => shift(1)}>
               <ChevronRight />
             </button>
           </div>
@@ -770,25 +835,7 @@ export function Vault(p: Props) {
             </div>
           </div>
         </section>
-        <section
-          className="vaultPane"
-          onKeyDown={(e) => {
-            const row = (e.target as HTMLElement)?.closest<HTMLButtonElement>('.entryRow .row,.skillCell')
-            if (!row || !e.key.startsWith('Arrow')) return
-            const targets = [
-              ...e.currentTarget.querySelectorAll<HTMLButtonElement>('.entryRow .row,.skillCell'),
-            ]
-            const cols = row.classList.contains('skillCell')
-              ? targets.filter((n) => n.offsetTop === row.offsetTop).length
-              : 1
-            const delta =
-              e.key === 'ArrowLeft' ? -1 : e.key === 'ArrowRight' ? 1 : e.key === 'ArrowDown' ? cols : -cols
-            e.preventDefault()
-            const pos = targets.indexOf(row) + delta
-            if (pos < 0) input.current?.focus()
-            else targets[pos]?.focus()
-          }}
-        >
+        <section className="vaultPane" onKeyDown={navigate}>
           <div className="vaultTitle">
             <div className="fill">
               <small>OPENCLAW　/　{agent.id.toUpperCase()}</small>
@@ -798,7 +845,7 @@ export function Vault(p: Props) {
             </div>
             <button
               className="agentOrders"
-              title={'查看与 ' + agent.name + ' 相关的已发指令 · L'}
+              title={'查看与 ' + agent.name + ' 相关的已发指令 · ' + (lookup || gearPage ? 'Alt+L' : 'L')}
               onClick={openOrders}
             >
               <Send size={14} />
@@ -816,7 +863,7 @@ export function Vault(p: Props) {
               <button
                 key={key}
                 aria-pressed={tab === key}
-                title={title + ' · ' + (n + 1)}
+                title={title + ' · ' + (lookup || gearPage ? 'Alt+' : '') + (n + 1)}
                 onClick={() => switchTab(key)}
               >
                 <Icon />
@@ -894,7 +941,12 @@ export function Vault(p: Props) {
           {lookup && (
             <>
               {searchBar}
-              <div ref={listPane} className="scroll vaultBody" key={offset + filter + query}>
+              <div
+                ref={listPane}
+                id="vault-results"
+                className="scroll vaultBody"
+                key={offset + filter + query}
+              >
                 {listView(rows)}
               </div>
               {pager}
@@ -948,7 +1000,12 @@ export function Vault(p: Props) {
                 {inventory.length} 项<span className="fill" />
                 {inventory.filter((s) => s.enabled).length} 可用
               </div>
-              <div className="scroll vaultBody" key={filter + query + tab} onScroll={() => place(undefined)}>
+              <div
+                id="vault-results"
+                className="scroll vaultBody"
+                key={filter + query + tab}
+                onScroll={() => place(undefined)}
+              >
                 {skills.error && tab === 'skills' && <p className="warn">{skills.error}</p>}
                 {gear.error && <p className="warn">{gear.error}</p>}
                 {list.error && <p className="warn">{list.error}</p>}
@@ -959,6 +1016,10 @@ export function Vault(p: Props) {
                     return (
                       <button
                         key={t.source + t.id + n}
+                        id={'gear-' + n}
+                        onMouseMove={() => {
+                          if (cursor && cursor !== 'gear-' + n) setCursor('')
+                        }}
                         onFocus={(e) => {
                           if (t.source === 'mcp') hoverSkill(t, e.currentTarget)
                           else focus(entryKey(t))
@@ -978,7 +1039,7 @@ export function Vault(p: Props) {
                         aria-describedby={entry === t ? 'gearDetail' : undefined}
                         style={color && t.enabled ? ({ '--rarity': color } as CSSProperties) : undefined}
                         className={
-                          'skillCell ' +
+                          (cursor === 'gear-' + n ? 'skillCell keyActive ' : 'skillCell ') +
                           t.source +
                           (entry === t ? ' equipped' : '') +
                           (!t.enabled ? ' inactive' : '')

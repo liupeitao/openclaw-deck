@@ -1031,3 +1031,13 @@ main.hidden .radioNear {
   padding-top: 12px;
   color: var(--dim);
 }
+.vaultPane .entryRow .row.keyActive {
+  background: #193e59;
+  box-shadow: inset 4px 0 var(--cyan);
+}
+.vaultPane .entryRow .row.keyActive,
+.vaultPane .skillCell.keyActive {
+  transition: none;
+  outline: 2px solid var(--cyan);
+  outline-offset: -3px;
+}

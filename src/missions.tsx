@@ -10,10 +10,10 @@ import {
   ShieldAlert,
   X,
 } from 'lucide-react'
-import { api, type Live, type Session, type Agent } from './api'
+import { api, matches, type Live, type Session, type Agent } from './api'
 import { type Order, type Detail, stateOf, underway, who } from './orders'
 import { parseRef, attachments } from './links'
-import { Avatar, Modal, Empty } from './ui'
+import { Avatar, Modal, Empty, SearchBox } from './ui'
 import { FilePreview } from './content'
 import { bases } from './chat'
 
@@ -118,14 +118,29 @@ function MissionRows({
   inspect,
   resume,
   small = false,
-}: Props & { small?: boolean }) {
+  query = '',
+}: Props & { small?: boolean; query?: string }) {
   const [now, tick] = useState(Date.now)
   useEffect(() => {
     if (!tasks.active) return
     const i = setInterval(() => tick(Date.now()), 1000)
     return () => clearInterval(i)
   }, [tasks.active])
-  const entries = [...tasks.running, ...tasks.pending, ...tasks.external]
+  const entries = [...tasks.running, ...tasks.pending, ...tasks.external].filter((r) => {
+    if (!query.trim()) return true
+    const order = 'ref' in r ? r : undefined
+    const agent = agents.find((a) => a.id === r.agent)
+    const name = order ? who(order, agents) : agent?.name
+    return matches(
+      query,
+      r.agent,
+      name,
+      r.id.slice(0, 6),
+      order?.endedAt ? (order.state === 'error' ? '需关注 异常' : '汇报 待查看') : '执行中',
+      ...(privateMode ? [] : [order?.text, r.title, order?.currentTool]),
+    )
+  })
+  if (query && !entries.length) return <Empty>没有匹配的任务</Empty>
   return (
     <>
       {entries.slice(0, small ? 4 : undefined).map((r) => {
@@ -164,7 +179,9 @@ function MissionRows({
         return (
           <button
             key={order?.ref || r.id}
-            className={'missionRow ' + (end ? (warn ? 'trouble' : 'landed') : 'inflight')}
+            className={
+              (small ? 'missionRow ' : 'missionRow row ') + (end ? (warn ? 'trouble' : 'landed') : 'inflight')
+            }
             onClick={() => ('ref' in r ? inspect(r.ref) : resume(r))}
           >
             {actor ? <Avatar index={agents.indexOf(actor)} agent={actor} /> : <RadioTower size={20} />}
@@ -204,6 +221,10 @@ export function Tracker({
   ...props
 }: Props & { expanded: boolean; open: () => void; close: () => void; history: () => void }) {
   const { active, pending } = props.tasks
+  const [query, search] = useState('')
+  useEffect(() => {
+    if (!expanded) search('')
+  }, [expanded])
   if (expanded)
     return (
       <Modal title="任务追踪" variant="missions" onClose={close}>
@@ -214,9 +235,16 @@ export function Tracker({
             全部已发指令 <ArrowUpRight size={14} />
           </button>
         </div>
-        <div className="missionRows scroll">
+        <div className="tools">
+          <SearchBox
+            value={query}
+            change={search}
+            hint={props.privateMode ? '搜索角色、状态或会话编号' : '搜索任务、角色或状态'}
+          />
+        </div>
+        <div className="missionRows scroll list">
           {active || pending.length ? (
-            <MissionRows {...props} />
+            <MissionRows {...props} query={query} />
           ) : (
             <Empty>暂无执行中的任务或待查看的汇报</Empty>
           )}
