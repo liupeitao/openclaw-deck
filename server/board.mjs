@@ -1,3 +1,4 @@
+import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
 import { profile, prepareRelay } from './profile.mjs'
 import { Orders } from './orders.mjs'
 import { Library } from './library.mjs'
@@ -360,9 +361,27 @@ export class Board {
       if (b.id && !s) throw Error('请先刷新会话')
       return { models: await this.models(s?.row.agent || b.agent, s) }
     }
-    if (action === 'preview') {
+    if (action === 'preview' || action === 'artifacts') {
       check(s, '请选择已有会话')
-      return resolvePreview(this.library, this.client, s, this.profiles.get(s.row.agent)?.workspace, b)
+      if (b.generation) check(s.sid && b.generation === idOf(s.sid), '会话已切换，请重新打开')
+      const link = mediaLink(b.path) || b.path
+      const result =
+        action === 'artifacts'
+          ? { files: (await artifacts(this.client, s)).map(({ id, ...f }) => f) }
+          : /^deck-(media|artifact):[a-f0-9]{32}$/.test(link)
+            ? await readMedia(this.client, s, link, () =>
+                this.once('attachment:' + JSON.stringify([s.key, s.sid]), () =>
+                  rpc('chat.history', {
+                    sessionKey: s.key,
+                    limit: 100,
+                    toolResultMaxChars: 24000,
+                    maxBytes: 500000,
+                  }),
+                ),
+              )
+            : await resolvePreview(this.library, this.client, s, this.profiles.get(s.row.agent)?.workspace, b)
+      check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
+      return result
     }
     if (action === 'history') {
       check(s, '找不到会话，请刷新列表')
@@ -430,6 +449,8 @@ export class Board {
       } else if (action === 'send' || action === 'relay') {
         check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
         this.sending.set(b.requestId, b.id)
+        const uploads = action === 'send' ? prepareUploads(b.attachments) : undefined
+        if (b.generation) check(s?.sid && idOf(s.sid) === b.generation, '会话已切换，请重新打开')
         const original = b
         if (action === 'relay') b = { ...b, model: '', thinking: '', text: await prepareRelay(this, b, s) }
         check(s && !s.row.readOnly, '该会话不可写')
@@ -459,6 +480,7 @@ export class Board {
           sessionKey: s.key,
           expectedSessionId: s.sid,
           message: b.text.trim(),
+          ...(uploads?.length ? { attachments: uploads } : {}),
           deliver: false,
           idempotencyKey: b.requestId,
         })

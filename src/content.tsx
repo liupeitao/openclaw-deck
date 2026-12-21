@@ -1,4 +1,14 @@
-import { memo, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  memo,
+  lazy,
+  Suspense,
+  isValidElement,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import Markdown from 'react-markdown'
 import { fileLinks, inlineFile, parseRef, outputPaths } from './links'
 import gfm from 'remark-gfm'
@@ -25,10 +35,15 @@ import {
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { api, type ToolCall } from './api'
 import { Modal, Empty } from './ui'
+import { FileStrip } from './attachments'
+import { mimeFor } from '../server/formats.mjs'
+import { CodeBlock } from './codeblock'
+const Office = lazy(() => import('./office'))
 
 type Preview = { name: string; mime: string; base64: boolean; content: string }
 function PDF({ content }: { content: string }) {
   const ref = useRef<HTMLCanvasElement>(null)
+  const [doc, ready] = useState<import('pdfjs-dist').PDFDocumentProxy>()
   const [index, show] = useState(1),
     [total, set] = useState(0),
     [error, fail] = useState('')
@@ -48,14 +63,7 @@ function PDF({ content }: { content: string }) {
       const doc = await task.promise
       if (closed) return
       set(doc.numPages)
-      const page = await doc.getPage(index)
-      if (!ref.current || closed) return
-      const canvas = ref.current
-      const raw = page.getViewport({ scale: 1 })
-      const viewport = page.getViewport({ scale: Math.min(2, 1680 / raw.width, 2200 / raw.height) })
-      canvas.width = viewport.width
-      canvas.height = viewport.height
-      await page.render({ canvas, viewport }).promise
+      ready(doc)
     }
     load().catch((e) => {
       if (!closed) fail(e.message)
@@ -64,7 +72,31 @@ function PDF({ content }: { content: string }) {
       closed = true
       void task?.destroy()
     }
-  }, [index, content])
+  }, [content])
+  useEffect(() => {
+    if (!doc) return
+    let closed = false
+    let drawing: import('pdfjs-dist').RenderTask | undefined
+    ref.current?.closest('.fileview')?.scrollTo(0, 0)
+    async function draw(doc: import('pdfjs-dist').PDFDocumentProxy) {
+      const page = await doc.getPage(index)
+      if (!ref.current || closed) return
+      const canvas = ref.current
+      const raw = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: Math.min(2, 1680 / raw.width, 2200 / raw.height) })
+      canvas.width = viewport.width
+      canvas.height = viewport.height
+      drawing = page.render({ canvas, viewport })
+      await drawing.promise
+    }
+    draw(doc).catch((e) => {
+      if (!closed) fail(e.message)
+    })
+    return () => {
+      closed = true
+      drawing?.cancel()
+    }
+  }, [doc, index])
   return (
     <>
       <div className="pdfbar">
@@ -86,6 +118,8 @@ function PDF({ content }: { content: string }) {
 type ViewFile = Preview & {
   bundle?: boolean
   choices?: string[]
+  resolved?: string
+  labels?: Record<string, string>
   partial?: boolean
   local?: string
   notice?: string
@@ -130,6 +164,7 @@ const FileText = memo(function FileText({
 })
 export function FilePreview({
   id,
+  generation,
   path,
   close,
   local = false,
@@ -143,6 +178,7 @@ export function FilePreview({
   hints?: string[]
   guide?: string
   id?: string
+  generation?: string
   path: string
   close: () => void
   local?: boolean
@@ -155,6 +191,13 @@ export function FilePreview({
     [stack, visit] = useState([local ? encodeURI(path).replace(/#/g, '%23').replace(/\?/g, '%3F') : path])
   const { path: name, line } = parseRef(stack.at(-1)!)
   const pane = useRef<HTMLDivElement>(null)
+  const positions = useRef(new Map<string, number>())
+  useEffect(() => {
+    const el = pane.current
+    if (!el) return
+    el.focus({ preventScroll: true })
+    if (file && !line) el.scrollTop = positions.current.get(name) || 0
+  }, [name, file])
   const [zoom, magnify] = useState(100),
     [rotation, rotate] = useState(0),
     [source, toggle] = useState(false)
@@ -183,6 +226,7 @@ export function FilePreview({
         : {
             id,
             path: name,
+            generation,
             base,
             agent: guide,
             name,
@@ -198,10 +242,12 @@ export function FilePreview({
     return () => {
       rev.current++
     }
-  }, [id, name, local, base, guide, retry, skill?.ref, skill?.agent])
-  const literal = file?.local || name
+  }, [id, generation, name, local, base, guide, retry, skill?.ref, skill?.agent])
+  const managed = /^deck-(media|artifact):/.test(name)
+  const literal = file?.local || file?.resolved || (managed ? file?.name || '会话附件' : name)
   const next = useCallback(
     (path: string) => {
+      if (pane.current) positions.current.set(name, pane.current.scrollTop)
       const escaped = (s: string) => encodeURI(s).replace(/#/g, '%23').replace(/\?/g, '%3F')
       if (!/^(?:\/|[a-z]+:|~\/)/i.test(path)) {
         const dir = literal.split('/').slice(0, -1)
@@ -213,7 +259,7 @@ export function FilePreview({
       }
       visit((old) => [...old, path])
     },
-    [literal],
+    [literal, name],
   )
   const isImage = file?.mime?.startsWith('image/')
   const markdown = file && !file.base64 && !line && /\.(mdx?|markdown)$/i.test(file.name)
@@ -222,8 +268,13 @@ export function FilePreview({
   useEffect(() => {
     const el = pane.current
     if (!el) return
-    const entries = [...el.querySelectorAll<HTMLElement>(headings)].slice(0, 120)
-    index(entries.map((h) => h.innerText))
+    let entries: HTMLElement[] = []
+    function headingsChanged() {
+      entries = [...el!.querySelectorAll<HTMLElement>(headings)].slice(0, 120)
+      index(entries.map((h) => h.innerText))
+      track()
+    }
+    headingsChanged()
     function track() {
       if (!el) return
       const max = el.scrollHeight - el.clientHeight
@@ -236,22 +287,71 @@ export function FilePreview({
     }
     track()
     el.addEventListener('scroll', track, { passive: true })
-    return () => el.removeEventListener('scroll', track)
+    const resize = new ResizeObserver(headingsChanged)
+    if (el.firstElementChild) resize.observe(el.firstElementChild)
+    return () => {
+      resize.disconnect()
+      el.removeEventListener('scroll', track)
+    }
   }, [file, reading, zoom])
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.altKey && e.key === 'ArrowLeft' && stack.length > 1) {
-        e.preventDefault()
-        visit(stack.slice(0, -1))
+      const el = pane.current
+      const t = e.target as HTMLElement
+      if (
+        !el ||
+        e.defaultPrevented ||
+        e.metaKey ||
+        e.ctrlKey ||
+        e.isComposing ||
+        e.keyCode === 229 ||
+        t.closest('input,textarea,select,video,audio,[contenteditable=true]')
+      )
+        return
+      if (el.closest('dialog') !== [...document.querySelectorAll('dialog[open]')].at(-1)) return
+      if (e.altKey) {
+        if (e.key === 'ArrowLeft' && stack.length > 1) {
+          e.preventDefault()
+          visit(stack.slice(0, -1))
+        }
+        return
       }
-      if (!e.altKey && !e.ctrlKey && !e.metaKey && ['+', '=', '-', '0'].includes(e.key)) {
-        e.preventDefault()
-        magnify((z) => (e.key === '0' ? 100 : Math.max(60, Math.min(300, z + (e.key === '-' ? -10 : 10)))))
+      const key = e.key
+      if (['+', '=', '-', '0'].includes(key)) {
+        magnify((z) => (key === '0' ? 100 : Math.max(60, Math.min(300, z + (key === '-' ? -10 : 10)))))
+      } else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+        if (t.closest('pre,table')) return
+        const forward = key === 'ArrowRight'
+        const pdf = el.querySelector<HTMLButtonElement>(
+          '.pdfbar button:' + (forward ? 'last-child' : 'first-child'),
+        )
+        if (pdf) pdf.click()
+        else el.scrollBy({ left: forward ? 100 : -100 })
+      } else if (key === '[' || key === ']') {
+        const items = el.querySelectorAll<HTMLElement>(headings)
+        if (!items.length) return
+        items[Math.max(0, Math.min(items.length - 1, active + (key === '[' ? -1 : 1)))]?.scrollIntoView({
+          block: 'start',
+        })
+      } else {
+        const target = t.closest<HTMLElement>('pre')
+        const view = target && target.scrollHeight > target.clientHeight ? target : el
+        if (key === 'Home' || key === 'End') view.scrollTo(0, key === 'Home' ? 0 : view.scrollHeight)
+        else if (['j', 'k', 'ArrowDown', 'ArrowUp'].includes(key))
+          view.scrollBy(0, key === 'j' || key === 'ArrowDown' ? 65 : -65)
+        else if (['PageUp', 'PageDown', ' '].includes(key)) {
+          if (key === ' ' && t.closest('button,a,summary')) return
+          view.scrollBy(
+            0,
+            Math.round(view.clientHeight * 0.86) * (key === 'PageUp' || (key === ' ' && e.shiftKey) ? -1 : 1),
+          )
+        } else return
       }
+      e.preventDefault()
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [stack])
+  }, [stack, active])
   async function chosen(f?: File) {
     if (!f) return
     if (f.size > 12582912) {
@@ -260,8 +360,9 @@ export function FilePreview({
     }
     const version = ++rev.current
     try {
-      const mime = f.type
+      const mime = mimeFor(f.name) || f.type
       const binary =
+        /\.(docx?|pptx?|xlsx?)$/i.test(f.name) ||
         /^(image\/(png|jpeg|webp|gif|avif)|audio\/[\w.-]+|video\/[\w.-]+|application\/pdf)$/.test(mime)
       const content = binary
         ? await new Promise<string>((ok, no) => {
@@ -303,7 +404,11 @@ export function FilePreview({
             : '会话文件'
   return (
     <Modal
-      title={skill ? '技能手册  /  ' + skill.name : '文件预览  /  ' + (file?.name || name.split('/').pop())}
+      title={
+        skill
+          ? '技能手册  /  ' + skill.name
+          : '文件预览  /  ' + (file?.name || (managed ? '会话附件' : name.split('/').pop()))
+      }
       variant="preview"
       onClose={close}
     >
@@ -402,10 +507,12 @@ export function FilePreview({
                 <button
                   key={p}
                   className="readerChoice"
-                  onClick={() => next(encodeURI(p).replace(/#/g, '%23').replace(/\?/g, '%3F'))}
+                  onClick={() =>
+                    visit((old) => [...old, encodeURI(p).replace(/#/g, '%23').replace(/\?/g, '%3F')])
+                  }
                 >
                   <FileSearch size={16} />
-                  {p}
+                  {file.labels?.[p] || p}
                 </button>
               ))}
               {file.partial && <small>已达到目录查找上限，只列出部分结果。</small>}
@@ -441,6 +548,10 @@ export function FilePreview({
                 ) : file.base64 ? (
                   file.mime === 'application/pdf' ? (
                     <PDF content={file.content} />
+                  ) : /\.(docx|xlsx|pptx)$/i.test(file.name) ? (
+                    <Suspense fallback={<Empty loading>正在准备文档阅读器</Empty>}>
+                      <Office name={file.name} content={file.content} />
+                    </Suspense>
                   ) : isImage ? (
                     <img
                       src={url}
@@ -450,7 +561,13 @@ export function FilePreview({
                       onError={() => fail('图片解码失败，请使用本机查看器')}
                     />
                   ) : file.mime.startsWith('video/') ? (
-                    <video src={url} controls />
+                    <video
+                      preload="metadata"
+                      playsInline
+                      src={url}
+                      controls
+                      onError={() => say('浏览器无法解码此视频，可用右上角另存原文件。')}
+                    />
                   ) : file.mime.startsWith('audio/') ? (
                     <audio src={url} controls />
                   ) : (
@@ -475,7 +592,11 @@ export function FilePreview({
                     />
                   </div>
                 ) : (
-                  <FileText text={file.content} line={line} numbered={/\.[cm]?js$/i.test(file.name)} />
+                  <FileText
+                    text={file.content}
+                    line={line}
+                    numbered={/\.([cm]?jsx?|tsx?|py|go|rs|sh|sql|java|cpp|json|ya?ml|css)$/i.test(file.name)}
+                  />
                 )}
               </div>
             </>
@@ -489,6 +610,10 @@ export function FilePreview({
         {ready && (
           <>
             <small>{progress}%</small>
+            <small className="readingKeys">
+              J K 滚动　PgUp PgDn 翻屏　
+              {file.mime === 'application/pdf' ? '← → 换页' : outline.length ? '[ ] 章节' : ''}
+            </small>
             {markdown && (
               <button
                 onClick={() => {
@@ -530,28 +655,20 @@ export function FilePreview({
 }
 
 function CopyPre({ children }: { children: ReactNode }) {
-  const ref = useRef<HTMLPreElement>(null)
-  const [label, set] = useState('复制代码')
-  return (
-    <div className="codeblock">
-      <button
-        className="ico"
-        title={label}
-        onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(ref.current?.innerText || '')
-            set('已复制')
-          } catch {
-            set('复制失败')
-          }
-          setTimeout(() => set('复制代码'), 2000)
-        }}
-      >
-        {label === '已复制' ? <Check /> : <Copy />}
-      </button>
-      <pre ref={ref}>{children}</pre>
-    </div>
-  )
+  const props = isValidElement<{ className?: string; children?: string }>(children)
+    ? children.props
+    : undefined
+  const lang = props?.className?.match(/language-([a-z0-9_+#.-]+)/i)?.[1] || ''
+  return <CodeBlock text={String(props?.children ?? children)} language={lang} />
+}
+function readable(text: string) {
+  const value = text.trim()
+  if (value.startsWith('{') || value.startsWith('[')) {
+    try {
+      return { text: JSON.stringify(JSON.parse(value), null, 2), lang: 'json' }
+    } catch {}
+  }
+  return { text, lang: /^diff --git|^@@ /m.test(text) ? 'diff' : '' }
 }
 export const Rich = memo(function Rich({
   text,
@@ -568,7 +685,8 @@ export const Rich = memo(function Rich({
           <ExternalLink size={12} />
         </a>
       )
-    if (!preview || !href || /^(?!file:|sandbox:)[a-z]+:|^\/\/|^#/i.test(href)) return <span>{children}</span>
+    if (!preview || !href || /^(?!file:|sandbox:|media:)[a-z]+:|^\/\/|^#/i.test(href))
+      return <span>{children}</span>
     return (
       <button
         className="fileLink"
@@ -593,8 +711,19 @@ export const Rich = memo(function Rich({
       remarkPlugins={[gfm, fileLinks]}
       urlTransform={(url) => url}
       components={{
-        a: ({ href, children }) => link(href || '', children),
+        a: ({ href, children, node }) => {
+          // A file name in backticks can itself be the label of a Markdown link.
+          // Preserve the outer destination and avoid nesting a second button.
+          const label = node?.children.length === 1 ? node.children[0] : undefined
+          const text = label?.type === 'element' && label.tagName === 'code' ? label.children[0] : undefined
+          return link(href || '', text?.type === 'text' ? text.value : children)
+        },
         img: ({ src, alt }) => link(typeof src === 'string' ? src : '', alt || '查看图片'),
+        table: ({ children }) => (
+          <div tabIndex={0} className="mdTable">
+            <table>{children}</table>
+          </div>
+        ),
         pre: ({ children }) => <CopyPre>{children}</CopyPre>,
         code: ({ children, className }) => {
           const code = String(children)
@@ -615,30 +744,49 @@ export function ToolGroup({
   calls: ToolCall[]
   preview?: (path: string, hints?: string[]) => void
 }) {
+  const [opened, open] = useState(false)
   const [pos, select] = useState<number | null>(null)
   const running = calls.filter((t) => t.phase === 'running').length
   const errors = calls.filter((t) => t.phase === 'error').length
-  const index = Math.min(pos ?? calls.length - 1, calls.length - 1)
+  const firstError = calls.findIndex((t) => t.phase === 'error')
+  const index = Math.min(
+    pos ?? (firstError !== -1 && !running ? firstError : calls.length - 1),
+    calls.length - 1,
+  )
   const call = calls[index]
   const active = call.phase === 'running'
+  const output = readable(!opened ? '' : call.output || (active ? '等待工具返回…' : '网关未提供输出'))
+  const args = readable(opened ? call.args : '')
+  let summary = ''
+  try {
+    const a = JSON.parse(call.args)
+    summary = String(a?.command || a?.path || a?.file_path || a?.url || a?.query || '')
+      .replace(/\s+/g, ' ')
+      .slice(0, 140)
+  } catch {}
   const names = Array.from(new Set(calls.map((c) => c.name || '工具')))
-  const resources = Array.from(
-    new Set([
-      ...outputPaths(call.output),
-      ...calls.flatMap((t) => {
-        try {
-          const a = JSON.parse(t.args)
-          return [a?.path, a?.file_path, a?.filePath].filter(
-            (p): p is string => typeof p === 'string' && inlineFile.test(p),
-          )
-        } catch {
-          return []
-        }
-      }),
-    ]),
-  )
+  const resources = !opened
+    ? []
+    : Array.from(
+        new Set([
+          ...outputPaths(call.output),
+          ...calls.flatMap((t) => {
+            try {
+              const a = JSON.parse(t.args)
+              return [a?.path, a?.file_path, a?.filePath].filter(
+                (p): p is string => typeof p === 'string' && inlineFile.test(p),
+              )
+            } catch {
+              return []
+            }
+          }),
+        ]),
+      )
   return (
-    <details className={'toolcall trace ' + (running ? 'running' : errors ? 'error' : 'done')}>
+    <details
+      onToggle={(e) => open(e.currentTarget.open)}
+      className={'toolcall trace ' + (running ? 'running' : errors ? 'error' : 'done')}
+    >
       <summary>
         {running ? (
           <LoaderCircle className="spin" size={15} />
@@ -653,12 +801,13 @@ export function ToolGroup({
         <span className="fill crop">
           {names.slice(0, 3).join('  /  ')}
           {names.length > 3 ? ' …' : ''}
+          {summary ? '　·　' + summary : ''}
         </span>
         {errors > 0 && <em>{errors} 次异常</em>}
         <ChevronRight size={14} />
       </summary>
       <div className="traceBody">
-        <div className="tracePick">
+        <div className="tracePick" style={calls.length <= 1 ? { display: 'none' } : undefined}>
           <button title="上一次调用" disabled={!index} onClick={() => select(index - 1)}>
             <ChevronLeft size={16} />
           </button>
@@ -683,13 +832,30 @@ export function ToolGroup({
             <ChevronRight size={16} />
           </button>
         </div>
+        <div className="traceContext">
+          <b>{call.name}</b>
+          <span className="crop fill" title={summary}>
+            {summary}
+          </span>
+          {errors > 0 && <button onClick={() => select(firstError)}>定位异常</button>}
+          <small>
+            {call.phase === 'error'
+              ? '异常'
+              : active
+                ? '运行中'
+                : call.phase === 'recorded'
+                  ? '已记录'
+                  : '完成'}
+          </small>
+        </div>
         {!!call.args && (
           <details className="traceArgs">
             <summary>查看输入参数</summary>
-            <CopyPre>{call.args}</CopyPre>
+            <CodeBlock language={args.lang} text={args.text} output visible={opened} />
           </details>
         )}
-        <CopyPre>{call.output || (active ? '等待工具返回…' : '网关未提供输出')}</CopyPre>
+        <CodeBlock language={output.lang} text={output.text} output visible={opened} />
+        <FileStrip files={call.files} preview={preview} />
         {preview && resources.length > 0 && (
           <div className="toolFiles">
             {resources.slice(0, 10).map((p) => (

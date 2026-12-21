@@ -1,3 +1,6 @@
+import { accept, checkFiles } from '../server/formats.mjs'
+import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachments'
+import { Paperclip, FolderOpen } from 'lucide-react'
 import { lists } from './cache'
 import { useHistory } from './history'
 import { useCallback, useEffect, useRef, useState } from 'react'
@@ -203,9 +206,44 @@ export function Chat({
     )
   }
   const restricted = !write || !!s?.readOnly
+  const pickerFile = useRef<HTMLInputElement>(null)
+  const [uploads, attach] = useState<File[]>([])
+  const [shelf, listFiles] = useState(false)
+  const [dropping, drag] = useState(false)
+  const sessionStamp = s && s.id + ':' + (s.generation || '')
+  const priorSession = useRef(sessionStamp)
+  useEffect(() => {
+    if (priorSession.current && priorSession.current !== sessionStamp) {
+      attach([])
+      listFiles(false)
+      setFile('')
+    }
+    priorSession.current = sessionStamp
+  }, [sessionStamp])
+  function addFiles(files: FileList | null) {
+    if (restricted || posting || !files?.length) return
+    const next = [...uploads, ...Array.from(files)]
+    try {
+      checkFiles(next)
+      attach(next)
+      lastReq.current.key = ''
+      setError('')
+      input.current?.focus()
+    } catch (e) {
+      setError((e as Error).message)
+    }
+  }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (picker || file || posting || e.isComposing || document.querySelector('dialog.confirm[open]')) return
+      if (
+        picker ||
+        file ||
+        shelf ||
+        posting ||
+        e.isComposing ||
+        document.querySelector('dialog.confirm[open]')
+      )
+        return
       if (e.altKey && e.code === 'ArrowUp') {
         e.preventDefault()
         move(-1)
@@ -217,6 +255,16 @@ export function Chat({
         return
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.code === 'KeyU' && !restricted) {
+          e.preventDefault()
+          pickerFile.current?.click()
+          return
+        }
+        if (e.code === 'KeyB' && s) {
+          e.preventDefault()
+          listFiles(true)
+          return
+        }
         const kind = ({ KeyA: 'agent', KeyM: 'model', KeyT: 'thinking' } as Record<string, Pick>)[e.code]
         if (kind) {
           e.preventDefault()
@@ -251,7 +299,7 @@ export function Chat({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [picker, file, posting, busy, restricted, s?.locked, levels.length, turn, messages, travel])
+  }, [picker, file, shelf, posting, busy, restricted, s?.locked, levels.length, turn, messages, travel])
   const initiated = useRef(false)
   useEffect(() => {
     if (thread.submit && !initiated.current) {
@@ -265,6 +313,10 @@ export function Chat({
   }
   function chatCommand(id: string, draft = '') {
     if (posting || restricted) return
+    if (uploads.length) {
+      setError('请先发送或移除待发送附件，再执行会话命令。')
+      return
+    }
     if (draft && !['new', 'reset', 'continue'].includes(id)) {
       notify('此命令不接受附加内容')
       return
@@ -281,7 +333,7 @@ export function Chat({
   }
   const slash = useSlash(text, chatCommand, () => edit(''))
   async function send() {
-    const message = text.trim()
+    const message = text.trim() || (uploads.length ? '请查看所附文件。' : '')
     const cmd = sessionCommand(message)
     if (cmd) return chatCommand(cmd.id, cmd.draft)
     if (!message || message === '/' || busy || posting || restricted) return
@@ -289,6 +341,7 @@ export function Chat({
     setError('')
     let session = s
     try {
+      const payload = await Promise.all(uploads.map(readUpload))
       if (!session) {
         creating.current ||= requestId()
         const res = await api('create', { agent: agent.id, model, thinking, requestId: creating.current })
@@ -316,6 +369,8 @@ export function Chat({
       const result = await api('send', {
         id,
         text: message,
+        generation: session.generation,
+        ...(payload.length ? { attachments: payload } : {}),
         model: s ? model : '',
         thinking: s ? thinking : '',
         requestId: lastReq.current.id,
@@ -327,6 +382,7 @@ export function Chat({
       sticky.current = true
       setFollow(true)
       drafts.delete(id)
+      attach([])
       setText('')
       addMessage({ text: message, role: 'user', time: Date.now() })
       watch({ id, state: 'sending', run: result.run, text: '' })
@@ -467,7 +523,23 @@ export function Chat({
           </span>
         </div>
       </div>
-      <section className="speechZone">
+      <section
+        className={'speechZone' + (dropping ? ' dropping' : '')}
+        onDragOver={(e) => {
+          if (e.dataTransfer.types.includes('Files')) {
+            e.preventDefault()
+            if (!restricted && !posting) drag(true)
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) drag(false)
+        }}
+        onDrop={(e) => {
+          e.preventDefault()
+          drag(false)
+          addFiles(e.dataTransfer.files)
+        }}
+      >
         <div className="speech">
           <div className="speechTitle">
             <h2 className="crop fill" title={stateLabel}>
@@ -591,6 +663,7 @@ export function Chat({
                       </button>
                     </div>
                     <Rich text={m.text} preview={s ? preview : undefined} />
+                    <FileStrip files={m.files} session={s} preview={s ? preview : undefined} />
                   </div>
                 )
               ),
@@ -666,6 +739,28 @@ export function Chat({
               {baseDir}
             </span>
           )}
+          <input
+            ref={pickerFile}
+            hidden
+            type="file"
+            multiple
+            accept={accept}
+            onChange={(e) => {
+              addFiles(e.currentTarget.files)
+              e.currentTarget.value = ''
+            }}
+          />
+          {!!uploads.length && (
+            <DraftFiles
+              files={uploads}
+              locked={posting}
+              remove={(i) => {
+                attach(uploads.filter((_, k) => k !== i))
+                lastReq.current.key = ''
+                setError('')
+              }}
+            />
+          )}
           <div className="chatControls">
             <button onClick={() => showPicker('agent')} title="切换智能体 · Alt A" disabled={posting}>
               <UserRound />
@@ -692,6 +787,26 @@ export function Chat({
               </span>
               <ChevronDown />
             </button>
+            <button
+              className="uploadBtn"
+              aria-label="添加附件"
+              title="添加附件 · Alt U · 也可粘贴或拖入 · 最多 8 个，共 16 MiB"
+              disabled={restricted || posting}
+              onClick={() => pickerFile.current?.click()}
+            >
+              <Paperclip />
+              <span>附件</span>
+            </button>
+            {s && (
+              <button
+                className="shelfBtn"
+                title="会话附件 · Alt B"
+                aria-label="会话附件"
+                onClick={() => listFiles(true)}
+              >
+                <FolderOpen />
+              </button>
+            )}
           </div>
           {model && s && <div className="switchHint">发送时将此会话切换至 {model}，会话后续沿用该模型。</div>}
           {slash.list}
@@ -704,6 +819,12 @@ export function Chat({
               rows={2}
               maxLength={32000}
               value={text}
+              onPaste={(e) => {
+                if (e.clipboardData.files.length) {
+                  e.preventDefault()
+                  addFiles(e.clipboardData.files)
+                }
+              }}
               onChange={(e) => edit(e.target.value)}
               onKeyDown={(e) => {
                 if (slash.key(e)) return
@@ -721,7 +842,7 @@ export function Chat({
               <button
                 className="send"
                 title="发送"
-                disabled={restricted || !text.trim() || posting}
+                disabled={restricted || (!text.trim() && !uploads.length) || posting}
                 onClick={send}
               >
                 {posting ? <LoaderCircle className="spin" /> : <ArrowUp size={21} />}
@@ -730,6 +851,9 @@ export function Chat({
           </div>
         </div>
       </section>
+      {shelf && s && (
+        <AttachmentShelf session={s} rows={messages} preview={preview} close={() => listFiles(false)} />
+      )}
       {picker && (
         <Chooser
           kind={picker}
@@ -745,7 +869,14 @@ export function Chat({
         />
       )}
       {file && s && (
-        <FilePreview hints={hints.current} path={file} base={baseDir} id={s.id} close={() => preview('')} />
+        <FilePreview
+          hints={hints.current}
+          path={file}
+          base={baseDir}
+          id={s.id}
+          generation={s.generation}
+          close={() => preview('')}
+        />
       )}
     </Modal>
   )

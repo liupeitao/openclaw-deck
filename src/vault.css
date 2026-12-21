@@ -1074,3 +1074,33 @@ main.hidden .radioNear {
     padding: 10px 13px;
   }
 }
+.vaultTitle .speedRead {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: auto;
+  font:
+    500 12px 'IBM Plex Mono',
+    monospace;
+  color: #88efcf;
+  white-space: nowrap;
+  padding: 6px;
+}
+.speedDetails {
+  background: #0b2134;
+  border-block: 1px solid #82d5ff21;
+  padding: 8px 18px;
+  font:
+    12px/1.7 'IBM Plex Mono',
+    monospace;
+  color: #acd6ea;
+}
+@media (max-width: 620px) {
+  .vaultTitle .speedRead {
+    font-size: 11px;
+    padding: 2px;
+  }
+  .speedRead svg {
+    display: none;
+  }
+}

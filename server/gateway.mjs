@@ -28,7 +28,7 @@ export async function connect(handlers, readonly = false) {
     clientName: 'cli',
     mode: 'cli',
     clientDisplayName: 'OpenClaw Deck',
-    clientVersion: '4.3.3',
+    clientVersion: '4.4.0',
     caps: ['tool-events'],
     role: 'operator',
     scopes: readonly ? ['operator.read'] : ['operator.read', 'operator.write', 'operator.cron'],
@@ -49,7 +49,7 @@ export async function connect(handlers, readonly = false) {
     let bytes = 0
     for await (const chunk of response.body) {
       bytes += chunk.length
-      if (bytes > max) throw Error('文件超过 4 MB 预览限制')
+      if (bytes > max) throw Error('文件超过预览限制')
       chunks.push(chunk)
     }
     return Buffer.concat(chunks)

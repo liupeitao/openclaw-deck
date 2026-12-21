@@ -9,7 +9,7 @@ const run = promisify(execFile)
 const denied =
   /^(?:\.|node_modules$|__pycache__$|credentials?(?:\.|$)|secrets?(?:\.|$)|passwords?(?:\.|$)|id_(?:rsa|ed25519|ecdsa|dsa)|openclaw\.json$|(?:access|auth|api)[_-]?(?:token|key)\b)|\.(?:key|pem|pfx|p12|kdbx|keystore|gpg|env|sqlite\d?|db|ovpn|jks)$/i
 const supported =
-  /\.(mdx?|markdown|txt|log|html?|json[l5]?|toml|xml|ya?ml|csv|tsv|tsx?|[cm]?jsx?|png|jpe?g|gif|webp|avif|pdf|py|rs|go|sh|css|scss|less|zig|java|cpp|h|c|hpp|kt|sql|vue|svelte|rb|php|swift|dart|gd|tscn|lua|tex|ini|svg|rtf|ipynb|docx?|pptx?|xlsx?|od[tsp]|mp3|wav|ogg|mp4|webm|mov)$/i
+  /\.(mdx?|markdown|txt|log|html?|json[l5]?|toml|xml|ya?ml|csv|tsv|tsx?|[cm]?jsx?|png|jpe?g|gif|webp|avif|pdf|py|rs|go|sh|css|scss|less|zig|java|cpp|h|c|hpp|kt|sql|vue|svelte|rb|php|swift|dart|gd|tscn|lua|tex|ini|svg|rtf|ipynb|docx?|pptx?|xlsx?|od[tsp]|mp3|wav|ogg|m4a|mp4|webm|mov)$/i
 const types = {
   png: 'image/png',
   jpg: 'image/jpeg',
@@ -19,6 +19,7 @@ const types = {
   avif: 'image/avif',
   pdf: 'application/pdf',
   mp3: 'audio/mpeg',
+  m4a: 'audio/mp4',
   wav: 'audio/wav',
   ogg: 'audio/ogg',
   webm: 'video/webm',
@@ -246,7 +247,13 @@ export class Library {
     items.sort((a, b) => b.updated - a.updated)
     return { items, partial: queue.length > 0 }
   }
-  async read(path) {
+  static async readUpload(base, name) {
+    if (!canList(name) || basename(name) !== name) bad()
+    const reader = new Library(base, '')
+    reader.bases = [base]
+    return reader.read(join(base, name), 24 * 1024 * 1024)
+  }
+  async read(path, maximum = cap) {
     const { full, stat, requested, bundle } = await this.entry(path, 'file')
     const name = basename(full),
       ext = extname(full).slice(1).toLowerCase()
@@ -259,7 +266,8 @@ export class Library {
       mime: 'text/plain',
       content: '',
     }
-    if (stat.size > cap) return { ...meta, notice: '大于 12 MiB，请在文件管理器中查看。' }
+    if (stat.size > maximum)
+      return { ...meta, notice: '大于 ' + maximum / 1048576 + ' MiB，请在文件管理器中查看。' }
     const handle = await open(full, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK)
     try {
       const current = await handle.stat()
@@ -271,7 +279,7 @@ export class Library {
         (await realpath('/proc/self/fd/' + handle.fd)) !== full
       )
         bad()
-      const buf = Buffer.alloc(Math.min(stat.size, cap))
+      const buf = Buffer.alloc(Math.min(stat.size, maximum))
       let off = 0
       while (off < buf.length) {
         const { bytesRead } = await handle.read(buf, off, buf.length - off, null)

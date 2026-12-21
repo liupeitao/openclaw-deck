@@ -1,0 +1,245 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  BookOpen,
+  Building2,
+  Command,
+  Contact,
+  MessageCircle,
+  Navigation,
+  Radar,
+  Search,
+  X,
+} from 'lucide-react'
+import { Modal, Empty } from './ui'
+const groups = [
+  [
+    '常用操作',
+    Command,
+    '场景里用单键打开功能。列表里直接输入即可搜索。',
+    [
+      ['?', '打开操作指南'],
+      ['/ · Ctrl K', '全局搜索与命令'],
+      ['1 · 2 · 3', '甲板、智能体、会话'],
+      ['4 · 5', '定时任务、实时动态'],
+      ['Ctrl F', '选中当前搜索词'],
+      ['↑ ↓ · Enter', '在列表中选择、打开'],
+      ['Tab · Shift Tab', '下一个、上一个控件'],
+      ['Esc', '逐层退出，返回上个窗口'],
+    ],
+  ],
+  [
+    '对话与附件',
+    MessageCircle,
+    '输入区保留编辑键。Alt 组合键控制对话功能。',
+    [
+      ['Enter · Shift Enter', '发送、换行'],
+      ['/', '输入框里打开会话命令'],
+      ['/new · /reset', '新会话，旧记录保留'],
+      ['/continue', '继续当前会话'],
+      ['/compact', '确认后压缩上下文'],
+      ['Alt A', '切换智能体'],
+      ['Alt M · Alt T', '切换模型、思考等级'],
+      ['Alt I · Alt L', '聚焦输入框、对话记录'],
+      ['Alt ↑ · Alt ↓', '上一轮、下一轮对话'],
+      ['Alt R', '立即刷新对话历史'],
+      ['Alt U', '选择附件，也可拖放文件'],
+      ['Ctrl V', '在输入框粘贴图片或文件'],
+      ['Alt B', '查找会话附件和产物'],
+      ['Alt W', '随行，漫游时按 T 展开'],
+    ],
+  ],
+  [
+    '文件阅读',
+    BookOpen,
+    '预览打开后即可滚动。聚焦视频、输入框或工作表选择器时保留原生按键。',
+    [
+      ['J · K', '向下、向上滚动'],
+      ['↓ · ↑', '向下、向上滚动'],
+      ['PgDn · PgUp', '下翻、上翻一屏'],
+      ['空格 · Shift 空格', '下翻、上翻一屏'],
+      ['Home · End', '回到开头、跳到末尾'],
+      ['[ · ]', '上一节、下一节'],
+      ['← · →', 'PDF 上一页、下一页，宽表横移'],
+      ['+ · − · 0', '放大、缩小、还原比例'],
+      ['Alt ←', '返回上份文件'],
+      ['Esc', '关闭预览，回到原位置'],
+    ],
+  ],
+  [
+    '智能体档案',
+    Contact,
+    'Alt 加数字按页面从左至右排列。输入转达内容时也能切换。',
+    [
+      ['I · J', '当前角色档案、会话列表'],
+      ['Alt 1 · 2 · 3', '档案、会话、执行'],
+      ['Alt 4 · 5 · 6', '技能、MCP、转达'],
+      ['Alt [ · Alt ]', '上一个、下一个角色'],
+      ['Alt L', '该角色已发指令'],
+      ['Alt S', '选择工具所属会话'],
+      ['Alt R', '强制更新当前清单'],
+      ['方向键 · Enter', '预览技能或 MCP，进入详情'],
+      ['Ctrl Enter', '核对转达草稿，再次确认发送'],
+    ],
+  ],
+  [
+    '任务与协作',
+    Radar,
+    '从甲板发起任务，在任务追踪里查看进度，已发指令里查看原文。',
+    [
+      ['U · /tasks', '任务追踪和待收汇报'],
+      ['L', '已发指令，搜索后回车定位原文'],
+      ['G', '协作小队与编队跟随'],
+      ['X · Shift X', '现场搭话、新开会话'],
+      ['Y', '委托当前智能体转达'],
+      ['T', '展开头顶对话、汇报或随行会话'],
+      ['Ctrl Enter', '从甲板发送并展开完整对话'],
+    ],
+  ],
+  [
+    '项目与目录',
+    Building2,
+    '进入目录后直接输入可筛选本层。用 Alt 加方向键在层级和历史间移动。',
+    [
+      ['P · O · N', '前往项目大厦、文件馆、节点站'],
+      ['F', '进入附近建筑或与智能体对话'],
+      ['Alt 1–3', '在三座建筑间切换'],
+      ['Alt ↑', '目录上一级'],
+      ['退格', '搜索为空时返回父目录'],
+      ['Alt ← · Alt Home', '回到上次位置、回到入口'],
+      ['Alt D', '选中目录完整路径'],
+      ['Ctrl Enter', '深搜当前目录下的文件名'],
+    ],
+  ],
+  [
+    '飞行与漫游',
+    Navigation,
+    '退出输入框后使用移动键。Esc 退出漫游或当前互动。',
+    [
+      ['W A S D', '行走或飞行'],
+      ['Q · E', '下降、上升'],
+      ['Shift', '移动时加速'],
+      ['方向键 · 拖动', '转动视角'],
+      ['滚轮', '推近或拉远'],
+      ['空格', '飞行刹停，步行跳跃'],
+      ['B · E', '进入步行街、重新起飞'],
+      ['M', '星港地图和自动导航'],
+      ['[ · ]', '切换智能体'],
+      ['V · C', '穿环计时、环城巡航'],
+      ['H', '隐藏或显示界面'],
+      ['R · Home', '回到初始视角'],
+    ],
+  ],
+] as const
+const norm = (s: string) => s.toLowerCase().replace(/[\s+·]/g, '')
+export function Help({ close }: { close: () => void }) {
+  const [tab, set] = useState(0),
+    [q, search] = useState('')
+  const input = useRef<HTMLInputElement>(null),
+    pane = useRef<HTMLDivElement>(null)
+  function change(i: number) {
+    set(i)
+    search('')
+    input.current?.focus()
+  }
+  const filter = norm(q)
+  const matches = groups
+    .map(([name, , , rows], i) => ({
+      name,
+      i,
+      rows: rows.filter((r) => (filter ? norm(name + r.join(' ')).includes(filter) : i === tab)),
+    }))
+    .filter((g) => g.rows.length)
+  useEffect(() => {
+    pane.current?.scrollTo(0, 0)
+  }, [tab, q])
+  return (
+    <Modal title="操作指南" variant="keyGuide" onClose={close}>
+      <section
+        onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return
+          if (e.key === 'Escape' && q) {
+            e.preventDefault()
+            search('')
+            return
+          }
+          if (e.altKey && /^Digit[1-7]$/.test(e.code)) {
+            e.preventDefault()
+            change(Number(e.code.slice(-1)) - 1)
+            return
+          }
+          if (e.altKey) return
+          if (!q && ['ArrowDown', 'ArrowUp'].includes(e.key)) {
+            e.preventDefault()
+            change((tab + groups.length + (e.key === 'ArrowDown' ? 1 : -1)) % groups.length)
+          } else if (['PageUp', 'PageDown', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
+            e.preventDefault()
+            pane.current?.scrollBy(
+              0,
+              (e.key.startsWith('Page') ? pane.current.clientHeight * 0.85 : 64) *
+                (e.key.endsWith('Down') ? 1 : -1),
+            )
+          }
+        }}
+      >
+        <div className="keyQuery">
+          <Search size={18} />
+          <input
+            ref={input}
+            autoFocus
+            data-search=""
+            aria-label="搜索快捷键"
+            placeholder="搜索功能或按键，如 Alt R"
+            value={q}
+            onChange={(e) => search(e.target.value)}
+          />
+          {q ? (
+            <button aria-label="清空搜索" onClick={() => change(tab)}>
+              <X size={15} />
+            </button>
+          ) : (
+            <kbd>Ctrl F</kbd>
+          )}
+        </div>
+        <div className="keyBody">
+          <div role="navigation" className="scroll keyNav" aria-label="快捷键分类">
+            {groups.map(([name, Icon], i) => (
+              <button
+                key={name}
+                ref={(el) => {
+                  if (i === tab) el?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+                }}
+                aria-pressed={!q && i === tab}
+                onClick={() => change(i)}
+              >
+                <Icon size={16} />
+                <span>{name}</span>
+                <kbd>Alt {i + 1}</kbd>
+              </button>
+            ))}
+          </div>
+          <div className="scroll keyPage" ref={pane}>
+            {!filter && <p>{groups[tab][2]}</p>}
+            {!matches.length && <Empty>没有匹配的快捷键，按 Esc 清空搜索</Empty>}
+            {matches.map((g) => (
+              <section key={g.name}>
+                <h3>
+                  {g.name}
+                  <small>{g.rows.length} 项</small>
+                </h3>
+                <div className="keyList">
+                  {g.rows.map(([key, label]) => (
+                    <div key={key}>
+                      <span>{label}</span>
+                      <kbd>{key}</kbd>
+                    </div>
+                  ))}
+                </div>
+              </section>
+            ))}
+          </div>
+        </div>
+        <footer>↑ ↓ 切换分类　·　输入搜索　·　PgUp / PgDn 翻屏　·　Esc 返回</footer>
+      </section>
+    </Modal>
+  )
+}

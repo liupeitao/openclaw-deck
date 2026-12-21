@@ -1,3 +1,6 @@
+import { gzip } from 'node:zlib'
+import { promisify } from 'node:util'
+const compress = promisify(gzip)
 import http from 'node:http'
 import { randomBytes } from 'node:crypto'
 import { join, extname } from 'node:path'
@@ -34,7 +37,7 @@ export async function serve({ board, port, root, logReader = () => [], idle = 0 
     res.setHeader('Referrer-Policy', 'no-referrer')
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
+      "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'; object-src 'none'",
     )
     res.setHeader('Cross-Origin-Resource-Policy', 'same-origin')
     res.setHeader('Cache-Control', 'no-store')
@@ -81,7 +84,7 @@ export async function serve({ board, port, root, logReader = () => [], idle = 0 
         length = 0
       for await (const buf of req) {
         length += buf.length
-        if (length > 150000) return end(413)
+        if (length > (path === '/api/send' ? 23 * 1024 * 1024 : 150000)) return end(413)
         chunks.push(buf)
       }
       const body = JSON.parse(Buffer.concat(chunks).toString())
@@ -93,7 +96,19 @@ export async function serve({ board, port, root, logReader = () => [], idle = 0 
       active = Date.now()
       if (path === '/api/audit') return end(200, { entries: logReader() })
       if (!/^\/api\/[a-z]+$/.test(path)) return end(404)
-      end(200, await board.handle(path.slice(5), body))
+      const started = performance.now()
+      const data = await board.handle(path.slice(5), body)
+      if (['/api/agentpage', '/api/skills', '/api/arsenal', '/api/dossier', '/api/snapshot'].includes(path)) {
+        const json = JSON.stringify(data)
+        let bytes = json
+        if (json.length > 4096 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {
+          bytes = await compress(json, { level: 3 })
+          res.setHeader('Content-Encoding', 'gzip')
+        }
+        res.setHeader('X-Deck-Ms', Math.round(performance.now() - started))
+        res.writeHead(200, { 'Content-Type': 'application/json', Vary: 'Accept-Encoding' })
+        res.end(bytes)
+      } else end(200, data)
     } catch (error) {
       end(400, { error: safeError(error) })
     }

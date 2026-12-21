@@ -1,0 +1,671 @@
+/* Transcript and source reading */
+.speech .log .msg {
+  overflow-wrap: anywhere;
+  letter-spacing: normal;
+}
+.speech .log .msg:not(.user) {
+  line-height: 1.82;
+  color: #e3edf8;
+}
+.speech .msg blockquote,
+.preview .msg blockquote {
+  margin: 0.8em 0;
+  padding: 0.65em 1em;
+  color: #c1deed;
+  background: #3c96ad12;
+  border-left: 3px solid #5ecad9;
+  border-radius: 0 10px 10px 0;
+}
+.msg hr {
+  border: 0;
+  border-bottom: 1px solid #aad5ff30;
+  margin: 1.2em 0;
+}
+.msg p {
+  margin-block: 0.52em;
+}
+.msg :not(pre) > code {
+  white-space: break-spaces;
+  overflow-wrap: anywhere;
+  line-height: inherit;
+  color: #b5effb;
+}
+.msg .mdTable {
+  overflow-x: auto;
+  border: 1px solid #94b9d733;
+  border-radius: 10px;
+  margin: 0.9em 0;
+}
+.msg .mdTable table,
+.preview .fileview .msg .mdTable table {
+  display: table;
+  width: 100%;
+  margin: 0;
+}
+.msg .mdTable :is(th, td) {
+  min-width: 94px;
+  line-height: 1.65;
+  text-align: left;
+  padding: 0.55em 0.85em;
+  border-color: #6292b32b;
+}
+.msg .mdTable th {
+  font-weight: 600;
+  background: #2246659c;
+  color: #d9f7ff;
+  white-space: nowrap;
+}
+.msg .mdTable tbody tr:nth-child(even),
+.officeRead tbody tr:nth-child(even) {
+  background: #91c9ef09;
+}
+.msg .mdTable tr:hover,
+.officeRead tr:hover {
+  background: #68e0ff14;
+}
+.syntax {
+  border: 1px solid #7092bd40;
+  border-radius: 12px;
+  min-width: 0;
+  background: #061221;
+  overflow: hidden;
+  font-variant-ligatures: none;
+}
+.syntax > .codeTools,
+.traceContext {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  color: #8dcced;
+  background: #27426069;
+  font: 12px/1.45 var(--mono);
+  letter-spacing: 0;
+  border-bottom: 1px solid #b1dbff14;
+}
+.syntax > .codeTools b {
+  font-weight: 500;
+  max-width: 36%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.syntax > .codeTools small,
+.traceContext small {
+  font-size: 11px;
+  color: #a6bad1;
+  white-space: nowrap;
+}
+.syntax > .codeTools button,
+.traceContext button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: #c9dcf1;
+  padding: 5px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.syntax > .codeTools button:hover,
+.syntax > .codeTools button[aria-pressed='true'],
+.traceContext button:hover {
+  background: #64d9ff16;
+  color: #79e7ff;
+}
+.syntax > .codeTools button svg {
+  width: 15px;
+  height: 15px;
+}
+.msg .syntax pre,
+.traceBody .syntax pre,
+.preview .fileview .syntax pre {
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: none;
+  tab-size: 2;
+  margin: 0;
+  padding: 14px 17px;
+  white-space: pre;
+  overflow: auto;
+  max-height: min(42vh, 410px);
+  overflow-wrap: normal;
+  font:
+    14px/1.75 var(--mono),
+    monospace;
+}
+.syntax pre code,
+.msg .syntax pre code {
+  font: inherit;
+  color: #ddeafa;
+  background: none;
+  white-space: inherit;
+}
+.syntax.wrap pre,
+.msg .syntax.wrap pre,
+.preview .fileview .syntax.wrap pre,
+.traceBody .syntax.wrap pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.syntax.expanded pre,
+.msg .syntax.expanded pre,
+.preview .fileview .syntax.expanded pre,
+.traceBody .syntax.expanded pre {
+  max-height: none;
+}
+.hljs-comment,
+.hljs-quote {
+  color: #8da6b6;
+  font-style: italic;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal,
+.hljs-meta,
+.hljs-doctag {
+  color: #c9a7ff;
+}
+.hljs-string,
+.hljs-addition,
+.hljs-attr,
+.hljs-attribute {
+  color: #93eab9;
+}
+.hljs-title,
+.hljs-function,
+.hljs-property,
+.hljs-selector-class {
+  color: #82d8ff;
+}
+.hljs-number,
+.hljs-symbol,
+.hljs-built_in,
+.hljs-type,
+.hljs-variable {
+  color: #ffcb8f;
+}
+.hljs-deletion,
+.hljs-tag,
+.hljs-name,
+.hljs-regexp {
+  color: #ff939e;
+}
+.trace .traceContext {
+  padding: 7px 10px;
+  background: none;
+  border: 0;
+}
+.trace .traceContext small {
+  color: #79eeca;
+}
+.trace.error .traceContext small,
+.traceContext button {
+  color: #ffad98;
+}
+.trace .tracePick select {
+  font: 13px/1.6 var(--mono);
+  text-overflow: ellipsis;
+}
+.trace .traceBody {
+  padding: 10px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 7px;
+}
+.traceArgs summary {
+  font-size: 13px;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+.traceArgs[open] summary {
+  margin-bottom: 6px;
+}
+.trace > summary {
+  min-height: 40px;
+}
+.trace > summary .crop {
+  font-family: var(--mono);
+}
+.trace .toolFiles {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.trace .toolFiles button {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  padding: 4px 9px;
+  border-radius: 7px;
+  color: var(--cyan);
+  background: #47c5ff10;
+}
+/* Attachments */
+.speechZone.dropping {
+  outline: 2px dashed #7bfbd1;
+  outline-offset: 3px;
+  border-radius: 22px;
+}
+.speechZone.dropping:after {
+  content: '放开以添加附件';
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  background: #071e32c9;
+  color: #a8ffe1;
+  z-index: 5;
+  font-size: 20px;
+}
+.writeBox .chatControls .uploadBtn,
+.writeBox .chatControls .shelfBtn {
+  flex-shrink: 0;
+  color: #9bebf6;
+}
+.writeBox .chatControls .uploadBtn {
+  margin-left: auto;
+}
+.writeBox .chatControls button.shelfBtn svg {
+  display: block;
+}
+.draftFiles {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+  max-width: 100%;
+  order: 1;
+}
+.draftFiles > div,
+.assetCard {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: 100%;
+  min-width: 0;
+  border: 1px solid #70c4f937;
+  color: #73ddfa;
+  background: linear-gradient(115deg, #183953cf, #0f263e);
+  padding: 10px 12px;
+  border-radius: 12px;
+  text-align: left;
+}
+.draftFiles > div {
+  max-width: min(220px, 74vw);
+  flex: 0 0 auto;
+  padding: 6px 9px;
+}
+.draftFiles button {
+  display: flex;
+  padding: 5px;
+  border-radius: 4px;
+}
+.draftFiles img {
+  border-radius: 5px;
+  width: 40px;
+  height: 40px;
+  object-fit: cover;
+}
+.assetCard > span,
+.draftFiles > div > span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 3px;
+  flex: 1;
+}
+.assetCard b,
+.draftFiles b {
+  font: 600 14px/1.4 system-ui;
+  color: #e6f4ff;
+}
+.assetCard small,
+.draftFiles small {
+  color: #9fc4d7;
+  font: 11px/1.3 var(--mono);
+}
+.assetStrip {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+  align-items: start;
+  margin: 12px 0 4px;
+}
+.assetStrip .assetCard {
+  width: min(270px, 100%);
+  min-height: 62px;
+}
+.assetCard.picked,
+.assetCard:hover,
+.draftFiles button:hover {
+  border-color: #65dff4;
+  background-color: #366581;
+  box-shadow: inset 0 0 0 1px #68eaff59;
+}
+.assetStrip .assetCard.hasImage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.assetStrip .assetCard img {
+  grid-column: 1/-1;
+  width: 100%;
+  max-height: 162px;
+  object-fit: contain;
+  background: #061729;
+  border-radius: 8px;
+}
+dialog.assetShelf {
+  width: min(645px, 94vw);
+}
+.assetShelf .inner {
+  height: min(75dvh, 670px);
+}
+.assetShelf label,
+.keyQuery {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 15px;
+  color: #88dcef;
+  background: #081829;
+  border: 1px solid #78bad34a;
+  border-radius: 10px;
+  margin: 12px 20px;
+}
+.assetShelf label:focus-within,
+.keyQuery:focus-within {
+  border-color: #65dbe5;
+}
+.assetShelf input,
+.keyQuery input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: white;
+  outline: none;
+  font-size: 15px;
+}
+.assetShelf .scroll {
+  padding: 0 20px 16px;
+}
+.assetShelf .assetCard {
+  width: 100%;
+  margin: 6px 0;
+}
+.assetShelf .assetHint {
+  font-size: 13px;
+}
+.preview .fileview:focus {
+  outline: none;
+}
+.preview .fileview:focus-visible {
+  box-shadow: inset 0 0 0 1px #63d8ff33;
+}
+.docTools .readingKeys {
+  white-space: nowrap;
+  font-size: 11.5px;
+  color: #9ebdd0;
+}
+.pdfbar {
+  z-index: 1;
+  border: 1px solid #7acff534;
+  border-radius: 10px;
+}
+.officeRead {
+  color: #deecff;
+  line-height: 1.7;
+  font-family: system-ui, sans-serif;
+}
+.officeRead article {
+  max-width: 760px;
+  margin: auto;
+  font-size: 17px;
+  line-height: 1.95;
+}
+.officeRead :is(h2, p) {
+  margin: 0.85em 0;
+  overflow-wrap: anywhere;
+}
+.officeRead small {
+  font-size: 12px;
+  color: #a4bfda;
+}
+.officeRead table {
+  border-spacing: 0;
+  font: 14px/1.55 system-ui;
+  margin-top: 12px;
+  min-width: 100%;
+}
+.officeRead :is(td, th) {
+  border: 1px solid #6584aa35;
+  padding: 9px 13px;
+  min-width: 115px;
+  max-width: 480px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.officeRead th {
+  position: sticky;
+  z-index: 1;
+  left: 0;
+  background: #16314a;
+  color: #9ad5ec;
+  font: 12px var(--mono);
+  min-width: 36px;
+}
+.officeRead thead th {
+  top: 48px;
+}
+.sheetTabs {
+  position: sticky;
+  top: 0;
+  left: 0;
+  background: #10293f;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 9px;
+  height: 48px;
+  z-index: 2;
+  padding: 0 12px;
+  max-width: 100%;
+  font-size: 13px;
+}
+.sheetTabs select {
+  min-width: 0;
+  max-width: 40%;
+  color: #96f4dc;
+  background: #061727;
+  border: 0;
+  padding: 6px;
+}
+.sheetTabs span {
+  margin-right: auto;
+  white-space: nowrap;
+}
+.sheetTabs button {
+  display: flex;
+  align-items: center;
+  color: #72e8ff;
+}
+.preview .fileview video {
+  max-width: 100%;
+  display: block;
+  max-height: 65dvh;
+  margin: auto;
+  border-radius: 12px;
+  background: #01060b;
+}
+.preview .pageContent:has(.officeRead) {
+  max-width: none;
+}
+/* Keyboard guide */
+dialog.keyGuide {
+  width: min(990px, 95vw);
+}
+.keyGuide .inner {
+  height: min(80dvh, 735px);
+  background: linear-gradient(145deg, #173550, #0c2137 25%, #071627);
+}
+.keyGuide .inner > section {
+  min-height: 0;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+}
+.keyGuide .bar {
+  height: 56px;
+}
+.keyQuery {
+  margin: 14px 21px;
+}
+.keyBody {
+  display: grid;
+  grid-template-columns: 212px minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.keyBody .keyNav {
+  padding: 4px 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-right: 1px solid #78b9d42e;
+}
+.keyBody .keyNav button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+  border-radius: 9px;
+  color: #abc6db;
+  padding: 12px;
+  font-size: 14px;
+  min-height: 43px;
+}
+.keyBody .keyNav button[aria-pressed='true'] {
+  color: #8bf6ff;
+  background: #23648559;
+  box-shadow: inset 3px 0 #67e9fa;
+}
+.keyBody .keyNav button:hover {
+  background: #77d4ec19;
+}
+.keyBody .keyNav kbd {
+  font-size: 10px;
+  margin-left: auto;
+}
+.keyPage {
+  padding: 6px 23px 15px;
+}
+.keyPage p {
+  color: #a7c7db;
+  line-height: 1.65;
+  font-size: 14px;
+  margin: 0 0 18px;
+}
+.keyPage h3 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0;
+  color: #eaf7ff;
+  font-size: 18px;
+}
+.keyPage h3 small {
+  font: 12px var(--mono);
+  color: #89b5c8;
+}
+.keyList > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid #94c2e41f;
+  color: #cde2f1;
+  line-height: 1.5;
+  font-size: 14px;
+}
+.keyList kbd {
+  font: 12px var(--mono);
+  background: #12304a;
+  color: #9ce8ff;
+  padding: 5px 9px;
+  white-space: nowrap;
+  border: 1px solid #588cb26b;
+  border-bottom-width: 2px;
+  border-radius: 7px;
+}
+.keyGuide footer {
+  border-top: 1px solid #77c1da2e;
+  font-size: 12px;
+  color: #87abbf;
+  text-align: center;
+  padding: 11px;
+}
+@media (max-width: 780px) {
+  .keyBody {
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .keyBody .keyNav {
+    flex-direction: row;
+    gap: 4px;
+    border: none;
+    padding: 0 12px 7px;
+  }
+  .keyBody .keyNav button {
+    min-height: 36px;
+    padding: 8px 11px;
+    font-size: 13px;
+  }
+  .keyBody .keyNav kbd,
+  .docTools .readingKeys,
+  .writeBox .uploadBtn span {
+    display: none;
+  }
+  .keyPage {
+    padding: 4px 17px;
+  }
+  .keyQuery {
+    margin: 10px 13px;
+  }
+  .keyGuide footer {
+    font-size: 11px;
+  }
+  .sheetTabs {
+    gap: 7px;
+    padding: 0 7px;
+  }
+  .sheetTabs span {
+    display: none;
+  }
+  .sheetTabs select {
+    margin-right: auto;
+  }
+  .syntax > .codeTools {
+    gap: 5px;
+    padding-inline: 9px;
+  }
+  .syntax pre,
+  .msg .syntax pre {
+    font-size: 13px;
+    padding: 11px;
+  }
+  .writeBox .chatControls {
+    gap: 5px;
+  }
+  .writeBox .chatControls .shelfBtn,
+  .writeBox .chatControls .uploadBtn {
+    min-width: 29px;
+    display: flex;
+    justify-content: center;
+  }
+}

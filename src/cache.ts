@@ -26,6 +26,10 @@ export class ReadCache {
       this.entries.delete(key)
     }
   }
+  expire(prefix: string) {
+    for (const key of this.entries.keys()) if (key.startsWith(prefix)) this.stale(key)
+    for (const key of this.pending.keys()) if (key.startsWith(prefix)) this.pending.delete(key)
+  }
   stale(key: string) {
     this.pending.delete(key)
     const hit = this.entries.get(key)
@@ -91,7 +95,7 @@ export class ReadCache {
   }
 }
 export const historyReads = new ReadCache(20, 12 * 1024 * 1024, 300000)
-export const lists = new ReadCache(64, 6 * 1024 * 1024, 60000)
+export const lists = new ReadCache(64, 6 * 1024 * 1024, 180000)
 export function clearReads() {
   historyReads.drop()
   lists.drop()
@@ -102,6 +106,6 @@ export function cacheEnabled(enabled: boolean) {
 }
 export function invalidateSession(id: string) {
   historyReads.drop(id + ':')
-  lists.drop('agentpage:')
-  lists.drop('arsenal:')
+  lists.expire('agentpage:')
+  lists.expire('arsenal:')
 }

@@ -1,15 +1,18 @@
 const ext =
-  '(?:mdx?|markdown|txt|log|html?|json[l5]?|toml|xml|ya?ml|csv|tsv|tsx?|[cm]?jsx?|png|jpe?g|gif|webp|avif|pdf|py|rs|go|sh|css|scss|less|zig|java|cpp|h|c|hpp|kt|sql|vue|svelte|rb|php|swift|dart|gd|tscn|lua|tex|ini|svg|rtf|ipynb|docx?|pptx?|xlsx?|od[tsp]|mp3|wav|ogg|mp4|webm|mov)'
+  '(?:mdx?|markdown|txt|log|html?|json[l5]?|toml|xml|ya?ml|csv|tsv|tsx?|[cm]?jsx?|png|jpe?g|gif|webp|avif|pdf|py|rs|go|sh|css|scss|less|zig|java|cpp|h|c|hpp|kt|sql|vue|svelte|rb|php|swift|dart|gd|tscn|lua|tex|ini|svg|rtf|ipynb|docx?|pptx?|xlsx?|od[tsp]|mp3|wav|ogg|m4a|mp4|webm|mov)'
 const suffix = '(?:#L\\d+(?:-L?\\d+)?|:\\d+(?::\\d+)?)?'
 const bare = new RegExp(
-  '(^|[\\s\\[\\](){},，。；：、"\\x27《（【:])(?:MEDIA:)?((?:file://(?:localhost)?/|sandbox:/|~/|\\./|/)?(?:[\\p{L}\\p{M}\\p{N}_.@%+~-]+/)*[\\p{L}\\p{M}\\p{N}_.@%+~-]+\\.' +
+  '(^|[\\s\\[\\](){},，。；：、"\\x27《（【:])(?:MEDIA:)?((?:file://(?:localhost)?/|media://(?:inbound|outbound)/|sandbox:/|~/|\\./|/)?(?:[\\p{L}\\p{M}\\p{N}_.@%+~-]+/)*[\\p{L}\\p{M}\\p{N}_.@%+~-]+\\.' +
     ext +
     suffix +
     ')(?=$|[\\s,.;:\\]\\)\\}"\\x27，。；：、》）】！])',
   'giu',
 )
 export const inlineFile = new RegExp(
-  '^(?:MEDIA:)?(?:file://(?:localhost)?/|sandbox:/|~/|\\./|/)?[^\\r\\n\\x00<>|]+\\.' + ext + suffix + '$',
+  '^(?:MEDIA:)?(?:file://(?:localhost)?/|media://(?:inbound|outbound)/|sandbox:/|~/|\\./|/)?[^\\r\\n\\x00<>|]+\\.' +
+    ext +
+    suffix +
+    '$',
   'iu',
 )
 // CommonMark treats an unescaped space in a link destination as plain text.
@@ -52,7 +55,8 @@ export function fileLinks() {
       let at = 0
       for (const m of child.value.matchAll(spaced)) {
         const url = m[2].trim()
-        if (!url.includes(' ') || !inlineFile.test(url) || /^(?!file:|sandbox:)[a-z]+:/i.test(url)) continue
+        if (!url.includes(' ') || !inlineFile.test(url) || /^(?!file:|sandbox:|media:)[a-z]+:/i.test(url))
+          continue
         plain(child.value.slice(at, m.index))
         next.push({ type: 'link', url, children: [{ type: 'text', value: m[1] }] })
         at = m.index! + m[0].length
@@ -78,7 +82,7 @@ export function attachments(text: string) {
   const files = new Set<string>()
   // Parse explicit link targets first so their visible labels don't become phantom attachments.
   const plain = text.replace(/!?\[[^\]\n]*\]\(<?([^<>\n()]+)>?\)/g, (_, path: string) => {
-    if (inlineFile.test(path) && !/^(?!file:|sandbox:)[a-z]+:|^\/\//i.test(path)) files.add(path)
+    if (inlineFile.test(path) && !/^(?!file:|sandbox:|media:)[a-z]+:|^\/\//i.test(path)) files.add(path)
     return ' '
   })
   for (const file of outputPaths(plain.replaceAll('`', ' '))) files.add(file)

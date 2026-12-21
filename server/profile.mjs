@@ -25,7 +25,7 @@ export async function arsenal(board, agent, id, live = false) {
   const s = board.sessions.get(id)
   if (!s || s.row.agent !== agent) throw Error('请选择该智能体的会话')
   const load = () => board.client.request('tools.effective', { sessionKey: s.key })
-  const r = live ? await load() : await board.once('inventory:' + id, load)
+  const r = live ? await load() : await board.once('inventory:' + id + ':' + s.sid, load)
   if (r.agentId && r.agentId !== agent) throw Error('能力归属不匹配')
   const access = new Map((r.toolAccess?.tools || []).map((t) => [t.id, t.status]))
   const tools = (r.groups || []).flatMap((g) =>
@@ -102,7 +102,10 @@ export async function profile(board, action, b) {
   }
   if (action === 'dossier') return { files: await guides(board, agent) }
   if (action === 'arsenal') {
+    const current = () => board.sessions.get(b.id)?.row.generation
+    if (b.generation && current() !== b.generation) throw Error('所属会话已切换，请刷新档案')
     const result = await arsenal(board, agent, b.id)
+    if (b.generation && current() !== b.generation) throw Error('所属会话已切换，请刷新档案')
     if (b.countOnly === true) return { count: result.tools.filter((t) => t.source === 'mcp').length }
     return result
   }

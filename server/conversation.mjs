@@ -1,3 +1,5 @@
+import { messageFiles, asFile } from './media.mjs'
+import { basename } from 'node:path'
 import { relative, isAbsolute, normalize } from 'node:path'
 
 const sensitive = /(authorization|api[_-]?key|token|password|credential|secret|private[_-]?key|cookie)/i
@@ -43,16 +45,28 @@ export function messagesOf(messages, brief) {
             .join('\n') || m.text,
       60000,
     )
-    if (['assistant', 'user'].includes(m.role) && text.trim())
-      rows.push({ role: m.role, time: m.timestamp, text })
+    const files = brief ? [] : messageFiles(m)
+    if (['assistant', 'user'].includes(m.role) && (text.trim() || files.length))
+      rows.push({
+        role: m.role,
+        time: m.timestamp,
+        text,
+        ...(files.length ? { files } : {}),
+        ...(m.__openclaw?.seq ? { seq: m.__openclaw.seq } : {}),
+      })
     if (brief) continue
     if (m.role === 'assistant')
       for (const p of parts) {
-        if (!['toolCall', 'tool_use', 'tool-call', 'toolCallStart'].includes(p.type)) continue
+        if (
+          !['toolCall', 'tool_use', 'tool-call', 'toolCallStart', 'tool_call', 'function_call'].includes(
+            p.type,
+          )
+        )
+          continue
         const tool = {
           id: clip(p.id || p.toolCallId, 256),
           name: clip(p.name || p.toolName, 120),
-          args: visible(p.arguments ?? p.input),
+          args: visible(p.arguments ?? p.input ?? p.args),
           output: '',
           phase: 'recorded',
         }
@@ -65,6 +79,7 @@ export function messagesOf(messages, brief) {
       if (!tools.has(id)) rows.push({ role: 'tool', time: m.timestamp, text: '', tool })
       tool.phase = m.isError ? 'error' : 'done'
       tool.output = visible(text || m.result)
+      if (files.length) tool.files = files
     }
   }
   return rows
@@ -131,30 +146,27 @@ export function previewPath(path, workspace) {
 export async function preview(client, s, path, workspace) {
   const key = s.key
   const safe = previewPath(path, workspace)
-  const { file } = await client.request('sessions.files.get', { sessionKey: key, path: safe })
-  if (
-    file &&
-    !file.missing &&
-    typeof file.content !== 'string' &&
-    /\.pdf$/i.test(safe) &&
-    file.size <= 4194304
-  ) {
-    const grant = await client.request('sessions.files.download', { sessionKey: key, path: safe })
-    const data = await client.readArtifact(grant.url, 4194304)
-    if (data.toString('ascii', 0, 5) !== '%PDF-') throw Error('文件不是有效的 PDF')
-    return {
-      name: clip(grant.filename, 220),
-      mime: 'application/pdf',
-      base64: true,
-      content: data.toString('base64'),
-    }
+  const params = { sessionKey: key, path: safe, ...(s.row?.agent ? { agentId: s.row.agent } : {}) }
+  const { file } = await client.request('sessions.files.get', params)
+  if (!file || file.missing) throw Error('文件不存在')
+  const cap = 24 * 1024 * 1024
+  if (file.size > cap) throw Error('该文件超过 24 MiB 预览上限')
+  const name = clip(file.name, 220) || basename(safe)
+  if (typeof file.content !== 'string' || (file.contentEncoding === 'base64' && file.truncated)) {
+    const grant = await client.request('sessions.files.download', params)
+    const bytes = await client.readArtifact(grant.url, cap)
+    if (/\.pdf$/i.test(safe) && bytes.toString('ascii', 0, 5) !== '%PDF-') throw Error('文件不是有效的 PDF')
+    return asFile(grant.filename || name, file.mimeType, bytes)
   }
-  if (!file || file.missing || typeof file.content !== 'string')
-    throw Error('文件不存在、超出网关限制或不可读取')
-  if (file.size > 4194304 || file.content.length > 5600000) throw Error('文件超过 4 MB 预览限制')
-  const mime = String(file.mimeType || 'text/plain').split(';')[0]
-  const base64 = file.contentEncoding === 'base64'
-  if (base64 && !/^(image\/(png|jpeg|webp|gif|avif)|application\/pdf)$/.test(mime))
-    throw Error('暂不支持该二进制格式')
-  return { name: clip(file.name, 220), mime, base64, content: file.content }
+  if (file.content.length > cap * 1.35) throw Error('文件超过预览上限')
+  if (file.contentEncoding === 'base64')
+    return asFile(name, file.mimeType, Buffer.from(file.content, 'base64'))
+  return {
+    name,
+    mime: 'text/plain',
+    base64: false,
+    content: file.content.slice(0, 480000),
+    size: file.size,
+    truncated: !!file.truncated || file.content.length > 480000,
+  }
 }

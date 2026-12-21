@@ -1,5 +1,6 @@
+import { Help } from './help'
 import { cacheEnabled, clearReads, lists, historyReads } from './cache'
-import { Vault, type Page } from './vault'
+import { Vault, warmAgent, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
 import { hubs, type WorkSite } from './atlas'
 import { Atlas, Crew, Instruments } from './navigation'
@@ -76,6 +77,7 @@ import './orders.css'
 import { Tracker, ReturnSignal, useMissions } from './missions'
 import { useSlash, sessionCommand } from './slash'
 import './missions.css'
+import './reading.css'
 
 type Panel =
   | 'missions'
@@ -111,52 +113,6 @@ const commands = [
   { id: 'help', name: '操作指南', icon: Keyboard, key: '?' },
 ] as const
 const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
-const shortcutRows = [
-  ['U / T', '任务追踪 / 查看飞回角色的汇报'],
-  ['Shift X', '向附近角色发起新会话'],
-  ['/', '输入框里打开会话命令，选择新建、续聊或压缩'],
-  ['L', '已发指令 · 搜索原文，↑ ↓ 选择，Enter 定位到会话'],
-  ['X / T', '现场搭话 / 展开头顶对话'],
-  ['Ctrl Enter', '从甲板直接发送并打开完整对话'],
-  ['I / J', '当前角色档案 / 独立会话库'],
-  ['Alt 4 / 5', '档案内技能 / MCP · 方向键预览，Enter 详情，Esc 返回'],
-  ['Alt S / R', '在技能与 MCP 中选会话 / 刷新清单'],
-  ['Ctrl Enter', '转达页核对草稿，确认后发送'],
-  ['Y', '委托当前智能体向遇到的角色转达'],
-  ['Alt W、T', '会话中开启随行，漫游时按 T 展开随行对话'],
-  ['B', '步行街 · WASD 移动，空格跳跃，E 起飞'],
-  ['P / O / N', '前往项目大厦 / 文件馆 / 节点站'],
-  ['F', '进门或与智能体对话'],
-  ['Alt ↑ / ↓', '对话逐轮阅读'],
-  ['Alt 1–3', '在街区内切换项目大厦、文件馆和节点站'],
-  ['Alt ↑ / 退格', '目录上一级 · 退格仅在搜索为空时返回'],
-  ['Alt ← / Alt Home', '回到上次搜索位置 / 目录入口'],
-  ['Alt D', '选中完整路径，Esc 回到搜索'],
-  ['Ctrl Enter', '在打开的目录中递归搜索文件名'],
-  ['V', '穿环计时 / 重新挑战'],
-  ['C', '开始或结束环城巡航'],
-  ['W A S D', '操控角色飞行'],
-  ['M / G', '星港地图 / 协作小队'],
-  ['[ / ]', '上一个 / 下一个智能体'],
-  ['F / 空格', '对话 / 取消导航并刹停'],
-  ['Alt A / M / T', '对话中切换智能体 / 模型 / 思考等级'],
-  ['Alt I / L', '聚焦输入框 / 对话记录'],
-  ['Alt R', '立即刷新对话历史或当前档案'],
-  ['直接打字', '在当前列表搜索，Ctrl+F 选中搜索词'],
-  ['↑ ↓ / Enter', '在搜索结果中选择 / 执行'],
-  ['Alt 1–6 / L / [ ]', '档案内切页 / 已发指令 / 切换角色'],
-  ['Q / E', '下降 / 上升'],
-  ['Shift', '移动时加速'],
-  ['鼠标拖动 / 方向键', '转动视角'],
-  ['滚轮', '推近或拉远'],
-  ['漫游导航', '飞向四个工作站'],
-  ['R / Home', '回到初始视角'],
-  ['1 – 5', '甲板、智能体、会话、任务、动态'],
-  ['H', '隐藏或显示界面'],
-  ['/  或  Ctrl K', '全局搜索与命令'],
-  ['Enter', '聚焦指令栏或发送'],
-  ['Esc', '关闭当前窗口或退出漫游'],
-]
 const settingsKey = 'oc.deck:preferences'
 type Prefs = { quality: number; reduced: boolean; audio: boolean; privateMode: boolean; returns: boolean }
 function preferences() {
@@ -237,6 +193,17 @@ function App() {
   const { agents, jobs, online } = data
   const selected =
     agents.find((a) => a.id === picked) || agents.find((a) => a.id === data.defaultId) || agents[0]
+  useEffect(() => {
+    if (panel || !online || !selected || prefs.privateMode) return
+    let cancel: (() => void) | undefined
+    const handle = window.setTimeout(() => {
+      if (!document.hidden) cancel = warmAgent(selected.id)
+    }, 650)
+    return () => {
+      clearTimeout(handle)
+      cancel?.()
+    }
+  }, [online, selected?.id, prefs.privateMode, panel])
   const subject = agents.find((a) => a.id === book?.id) || selected
   const orders = data.orders || []
   const sessions = [...data.sessions, ...more.filter((s) => !data.sessions.some((d) => d.id === s.id))].map(
@@ -390,8 +357,8 @@ function App() {
   }, [])
   function watch(evt: Live) {
     if (['sending', 'aborted', 'error', 'final'].includes(evt.state)) {
-      lists.drop('agentpage:')
-      lists.drop('arsenal:')
+      lists.expire('agentpage:')
+      lists.expire('arsenal:')
     }
     setLive((old) => {
       const last = old[evt.id]
@@ -1981,19 +1948,7 @@ function App() {
           </div>
         </Modal>
       )}
-      {panel === 'help' && (
-        <Modal title="操作指南" variant="narrow" onClose={close}>
-          <div className="scroll settings">
-            <p>点击智能体切换目标，点击角色打开新会话。要继续已有对话，可以打开右侧动态或会话中心。</p>
-            {shortcutRows.map(([keys, action]) => (
-              <div key={keys} className="option">
-                {action}
-                <kbd>{keys}</kbd>
-              </div>
-            ))}
-          </div>
-        </Modal>
-      )}
+      {panel === 'help' && <Help close={close} />}
       {confirm && (
         <Modal
           title={confirm.title}

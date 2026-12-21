@@ -1,3 +1,4 @@
+import { responseTiming } from './api'
 import { lists } from './cache'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
@@ -155,11 +156,51 @@ function motif(t: Capability) {
   }
 }
 const freshness: Record<string, number> = {
-  agentpage: 5000,
-  dossier: 15000,
-  skills: 15000,
+  agentpage: 10000,
+  dossier: 60000,
+  skills: 60000,
   skillfile: 30000,
-  arsenal: 10000,
+  arsenal: 25000,
+}
+function cachedRead<T>(action: string, params: object, force = false) {
+  const key = action + ':' + JSON.stringify(params)
+  if (force) {
+    lists.stale(key)
+    if (action === 'skills') lists.drop('skillfile:')
+  }
+  return lists.read(
+    key,
+    () => api<T>(action, { ...params, ...(force && action === 'skills' ? { fresh: true } : {}) }),
+    freshness[action],
+    '',
+    (v) => {
+      if (action !== 'arsenal') return true
+      const gear = v as Gear
+      // Allow usable partial inventories, but keep probing offline or pending discovery.
+      return (
+        gear.tools.some((t) => t.source === 'mcp') &&
+        !gear.signals?.some((x) => x === 'listing' || x === 'offline')
+      )
+    },
+  )
+}
+const defaultList = (agent: string) => ({ agent, filter: '', search: '', offset: 0 })
+const inventoryParams = (agent: string, src: Session) => ({ agent, id: src.id, generation: src.generation })
+export function warmAgent(agent: string) {
+  void cachedRead('dossier', { agent }).catch(() => {})
+  void cachedRead('skills', { agent }).catch(() => {})
+  let cancelled = false
+  void cachedRead<Records>('agentpage', defaultList(agent))
+    .then(({ sessions }) => {
+      if (cancelled || document.hidden) return
+      const candidates = sessions.filter((r) => !r.background && !r.readOnly)
+      const source = candidates.find((r) => r.main) || candidates[0] || sessions[0]
+      if (source) return cachedRead('arsenal', inventoryParams(agent, source))
+    })
+    .catch(() => {})
+  return () => {
+    cancelled = true
+  }
 }
 function useData<T>(
   action: string,
@@ -174,43 +215,40 @@ function useData<T>(
   const ttl = liveOnly || period ? 0 : freshness[action]
   const viewKey = key + (liveOnly ? ':live' : '')
   const lastRevision = useRef(revision)
-  const [result, set] = useState<{ key: string; data?: T; error?: string }>({ key: '' })
-  const cached = key && ttl ? lists.get<T>(key, ttl) : undefined
+  type View = { key: string; data?: T; error?: string; syncing?: boolean; hit?: boolean }
+  const [result, set] = useState<View>({ key: '' })
+  const cached = key && ttl ? lists.peek<T>(key)?.value : undefined
   useEffect(() => {
     const force = lastRevision.current !== revision
     lastRevision.current = revision
-    if (!key) return
-    if (force) {
-      lists.drop(key)
-      if (action === 'skills') lists.drop('skillfile:')
+    if (!key) {
+      set({ key: '' })
+      return
     }
     let current = true,
       timeout: number
     const load = async () => {
+      const hit = Boolean(ttl && !force && lists.get(key, ttl))
+      if (!hit && cached) set({ key: viewKey, data: cached, syncing: true })
       try {
-        const fetchData = () =>
-          api<T>(action, { ...JSON.parse(request), ...(force && action === 'skills' ? { fresh: true } : {}) })
         const data = ttl
-          ? await lists.read(key, fetchData, ttl, '', (value) => {
-              if (action !== 'arsenal') return true
-              const gear = value as Gear
-              return !gear.signals?.length && gear.tools.some((t) => t.source === 'mcp')
-            })
-          : await fetchData()
-        if (current) set({ key: viewKey, data })
+          ? await cachedRead<T>(action, JSON.parse(request), force)
+          : await api<T>(action, JSON.parse(request))
+        if (current) set({ key: viewKey, data, hit })
       } catch (e) {
         if (current) set({ key: viewKey, error: (e as Error).message })
       }
       if (current && period) timeout = window.setTimeout(load, period)
     }
-    timeout = window.setTimeout(load, !force && cached ? 0 : delay)
+    if (!cached && delay && !force) timeout = window.setTimeout(load, delay)
+    else void load()
     return () => {
       current = false
       clearTimeout(timeout)
     }
   }, [action, request, revision, period, delay, liveOnly])
-  if (!key) return { key: '' } as typeof result
-  return result.key === viewKey ? result : { key: viewKey, data: cached }
+  if (!key) return { key: '' } as View
+  return result.key === viewKey ? result : { key: viewKey, data: cached, hit: !!cached }
 }
 function Wait({ error }: { error?: string }) {
   return <Empty loading={!error}>{error || '正在读取网关数据…'}</Empty>
@@ -512,13 +550,25 @@ export function Vault(p: Props) {
     (tab !== 'relay' ? rows[0] : undefined)
   const gear = useData<Gear>(
     'arsenal',
-    src && (gearPage || tab === 'relay') ? { agent: id, id: src.id, generation: src.generation } : null,
+    src && (gearPage || tab === 'relay') ? inventoryParams(id, src) : null,
     rev,
     0,
     0,
     tab === 'relay',
   )
   const skills = useData<{ skills: Capability[] }>('skills', tab === 'skills' ? { agent: id } : null, rev)
+  useEffect(() => {
+    if (privateMode || tab !== 'bio') return
+    const t = window.setTimeout(() => {
+      if (document.hidden) return
+      void cachedRead('skills', { agent: id }).catch(() => {})
+      if (src) void cachedRead('arsenal', inventoryParams(id, src)).catch(() => {})
+    }, 110)
+    return () => clearTimeout(t)
+  }, [id, tab, privateMode, src?.id, src?.generation])
+  const inspect = tab === 'bio' ? guides : tab === 'skills' ? skills : tab === 'mcp' ? gear : list
+  const timing = inspect.data && responseTiming.get(inspect.data)
+  const [metrics, showMetrics] = useState(false)
   const all =
     tab === 'skills'
       ? [...(skills.data?.skills || []), ...(gear.data?.tools || []).filter((t) => t.source !== 'mcp')]
@@ -932,6 +982,23 @@ export function Vault(p: Props) {
               <Send size={14} />
               已发指令
             </button>
+            <button
+              className="speedRead"
+              title="查看加载耗时"
+              aria-expanded={metrics}
+              onClick={() => showMetrics(!metrics)}
+            >
+              <Activity size={14} />
+              {inspect.error
+                ? '失败'
+                : inspect.syncing
+                  ? '更新中'
+                  : inspect.hit
+                    ? '缓存'
+                    : timing
+                      ? timing.total + ' ms'
+                      : '读取中'}
+            </button>
             <button title="刷新档案 · Alt+R" onClick={() => refresh(rev + 1)}>
               <RefreshCw size={17} />
             </button>
@@ -939,6 +1006,19 @@ export function Vault(p: Props) {
               <X size={20} />
             </button>
           </div>
+          {metrics && (
+            <div className="speedDetails" role="status">
+              {timing ? (
+                <>
+                  {inspect.hit ? '缓存 · 上次读取' : '最近读取'} {timing.total} ms　服务端（含网关）{' '}
+                  {timing.server} ms　其余耗时（含传输和解析） {Math.max(0, timing.total - timing.server)} ms
+                </>
+              ) : (
+                inspect.error || '正在等待响应'
+              )}
+              　Alt R 重新读取
+            </div>
+          )}
           <div ref={tabs} className="vaultTabs">
             {pages.map(([key, title, Icon], n) => (
               <button

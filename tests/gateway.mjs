@@ -1,8 +1,9 @@
+import { samples } from './samples.mjs'
 // Integration only. Real OpenClaw in a disposable HOME with a local, deterministic chat endpoint.
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
-import { writeFileSync, mkdtempSync, mkdirSync } from 'node:fs'
+import { readdirSync, writeFileSync, mkdtempSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -199,16 +200,44 @@ try {
   const png = await b.handle('preview', { id, path: 'sample.png' })
   assert.ok(png.base64 && png.mime === 'image/png')
   console.log('image ok')
+  const filesToSend = await samples()
+  for (const [name, bytes] of Object.entries(filesToSend)) {
+    writeFileSync(join(root, 'workspace', name), bytes)
+    const preview = await b.handle('preview', { id, path: name })
+    console.log('workspace preview', name, preview.mime, preview.base64)
+    assert.ok(preview.base64 && Buffer.from(preview.content, 'base64').equals(bytes), name)
+  }
+  const attachments = Object.entries(filesToSend).map(([fileName, bytes]) => ({
+    fileName,
+    content: bytes.toString('base64'),
+  }))
   const result = await b.handle('send', {
     id,
     model: alt.id,
     thinking: alt.levels.find((l) => l === 'low'),
     text: 'Reply DECK_OK',
+    attachments,
     requestId: randomUUID(),
   })
   console.log('send accepted', !!result.run)
   for (let i = 0; i < 35 && !['final', 'error'].includes(lastChat?.state); i++) await delay(500)
   const { messages } = await b.handle('history', { id })
+  const received = messages.find((m) => m.role === 'user' && m.files)?.files
+  assert.equal(received?.length, attachments.length, 'attachment count')
+  for (const a of received) {
+    const f = await b.handle('preview', { id, path: a.path })
+    assert.equal(f.name, a.name)
+    assert.ok(f.base64 && Buffer.from(f.content, 'base64').equals(filesToSend[a.name]), a.name)
+    assert.equal(f.local, undefined)
+  }
+  const mediaDir = join(state, 'media', 'inbound')
+  const first = readdirSync(mediaDir).find((name) => name.endsWith('.png'))
+  assert.ok(first)
+  for (const path of ['media://inbound/' + first, 'file://' + join(mediaDir, first)]) {
+    const f = await b.handle('preview', { id, path })
+    assert.equal(f.content, filesToSend['地图.png'].toString('base64'))
+  }
+  console.log('Verified attachment round trips', received.length, 'and media/file URLs')
   console.log(
     'chat event',
     lastChat?.state,

@@ -7,7 +7,9 @@ export type Model = ModelInfo & {
   available: boolean
   window?: number
 }
+export type Asset = { name: string; path: string; size?: number; mime?: string; seq?: number }
 export type ToolCall = {
+  files?: Asset[]
   id: string
   name: string
   phase: string
@@ -73,7 +75,7 @@ export type Summary = {
 }
 export type Run = { time: number; duration: number; text: string; status: string }
 export type Entry = { time: number; action: string; result: string; target: string; requestId: string }
-export type Msg = { tool?: ToolCall; time: number; role: string; text: string }
+export type Msg = { files?: Asset[]; seq?: number; tool?: ToolCall; time: number; role: string; text: string }
 export type Live = {
   tool?: ToolCall
   tools?: ToolCall[]
@@ -105,20 +107,30 @@ try {
   ticket = sessionStorage.getItem('deck.access') || ''
 } catch {}
 const headers = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + ticket })
+export const responseTiming = new WeakMap<object, { total: number; server: number }>()
 export async function api<T = any>(action: string, params: object = {}): Promise<T> {
+  const start = performance.now()
   const res = await fetch('/api/' + action, {
     method: 'POST',
     headers: headers(),
     credentials: 'omit',
     redirect: 'error',
     body: JSON.stringify(params),
-    signal: AbortSignal.timeout(action === 'compact' ? 125000 : 24000),
+    signal: AbortSignal.timeout(
+      action === 'compact' || (action === 'send' && 'attachments' in params) ? 125000 : 24000,
+    ),
   })
   if (res.status === 401) {
     clearReads()
     throw new Error('入口已过期，请重新运行启动器')
   }
+  if (res.status === 413) throw Error('附件超过发送上限，请减小文件或分开发送')
   const result = await res.json()
+  if (result && typeof result === 'object')
+    responseTiming.set(result, {
+      total: Math.round(performance.now() - start),
+      server: Number(res.headers.get('X-Deck-Ms')) || 0,
+    })
   if (!res.ok) throw new Error(result.error || '请求被拒绝，请刷新页面')
   if (
     ['send', 'relay', 'abort', 'compact'].includes(action) &&
@@ -126,7 +138,7 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     typeof params.id === 'string'
   )
     invalidateSession(params.id)
-  if (action === 'create') lists.drop('agentpage:')
+  if (action === 'create') lists.expire('agentpage:')
   return result
 }
 const code = location.hash.slice(1)
@@ -168,7 +180,7 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         buf = parts.pop() || ''
         for (const piece of parts) {
           if (piece.startsWith('event: change')) {
-            lists.drop('agentpage:')
+            lists.expire('agentpage:')
             const change = JSON.parse(piece.split('\ndata: ')[1])
             if (change.reconnected) clearReads()
             if (change.skills) {
