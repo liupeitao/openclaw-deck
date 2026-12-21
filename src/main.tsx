@@ -941,7 +941,6 @@ function App() {
         else if (hidden) hide(false)
         else if (returning) missions.ack(returning.ref)
         else if (field.route) field.clear()
-        else home()
         return
       }
       if ((e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')) return

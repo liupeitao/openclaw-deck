@@ -1,3 +1,4 @@
+import { readChat } from './readKeys'
 import { accept, checkFiles } from '../server/formats.mjs'
 import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachments'
 import { Paperclip, FolderOpen } from 'lucide-react'
@@ -240,7 +241,9 @@ export function Chat({
         file ||
         shelf ||
         posting ||
+        e.defaultPrevented ||
         e.isComposing ||
+        e.keyCode === 229 ||
         document.querySelector('dialog.confirm[open]')
       )
         return
@@ -293,7 +296,7 @@ export function Chat({
         }
         if (e.code === 'KeyL') {
           e.preventDefault()
-          scroller.current?.focus()
+          scroller.current?.focus({ preventScroll: true })
         }
       }
     }
@@ -469,6 +472,12 @@ export function Chat({
   useEffect(() => {
     if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }, [messages, live?.text, live?.tools, loading, turn, hidden])
+  function updateFollow(el: HTMLDivElement) {
+    // When reading from the keyboard, even one step up should pause live following.
+    const threshold = el.matches(':focus-within') ? 4 : 84
+    sticky.current = el.scrollHeight - el.scrollTop - el.clientHeight < threshold
+    setFollow(sticky.current)
+  }
   const isEnd = turn === null || current >= offsets.length - 1
   const baseDir = bases.get(draftKey)
   const speaking = busy
@@ -600,12 +609,13 @@ export function Chat({
             className="scroll log"
             tabIndex={0}
             aria-label="对话记录"
-            ref={scroller}
-            onScroll={(e) => {
-              const el = e.currentTarget
-              sticky.current = el.scrollHeight - el.scrollTop - el.clientHeight < 84
-              setFollow(sticky.current)
+            aria-keyshortcuts="Alt+L j k d u t Shift+t [ ]"
+            onKeyDown={(e) => {
+              readChat(e.nativeEvent, e.currentTarget)
+              if (e.nativeEvent.defaultPrevented) updateFollow(e.currentTarget)
             }}
+            ref={scroller}
+            onScroll={(e) => updateFollow(e.currentTarget)}
           >
             {loading ? (
               <Empty loading>读取最近 100 条记录</Empty>
@@ -708,6 +718,21 @@ export function Chat({
               <button title="下一轮 · Alt ↓" onClick={() => move(1)} disabled={turn == null}>
                 <ChevronRight size={16} />
               </button>
+              <span className="fill" />
+              <button
+                className="readLog"
+                title="聚焦对话记录 · Alt L"
+                onClick={() => scroller.current?.focus({ preventScroll: true })}
+              >
+                <kbd>Alt L</kbd> 阅读
+              </button>
+              <span
+                className="logKeys"
+                title="J K 滚动 · D U 半屏 · [ ] 切换工具组 · T 展开或收起 · Shift T 收起全部 · Alt I 输入"
+              >
+                <span>J K 滚动</span>　D U 半屏{rows.some((row) => row.tools) && '　T 工具'}
+                {!restricted && '　Alt I 输入'}
+              </span>
               <span className="fill" />
               {s?.tokens != null && (
                 <small>
@@ -813,6 +838,7 @@ export function Chat({
           <div className="composer">
             <textarea
               ref={input}
+              aria-keyshortcuts="Alt+I"
               autoFocus
               disabled={restricted || posting}
               placeholder={restricted ? '会话只读或网关离线' : '输入指令，Enter 发送，Shift + Enter 换行'}

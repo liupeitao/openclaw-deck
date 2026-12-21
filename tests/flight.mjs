@@ -34,10 +34,20 @@ try {
   await page.keyboard.press('Escape')
   await page.waitForSelector('.chat', { state: 'detached' })
   assert.ok(!calls.some(([m]) => m === 'chat.send' || m === 'sessions.create'))
+  // Closing a chat and continuing to press Escape must leave the pilot where they were.
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(380)
+  assert.ok(await page.locator('.telemetry').isVisible(), 'extra Esc must not reset the flight')
+  assert.match(await page.textContent('.near'), /orbit/i)
   await page.keyboard.press('r')
   await page.waitForSelector('.telemetry', { state: 'detached' })
   await page.keyboard.press('v')
   await page.waitForSelector('.race')
+  await page.keyboard.press('Escape')
+  await page.waitForTimeout(200)
+  assert.ok(await page.locator('.race').isVisible(), 'Esc must not cancel the race')
   await page.keyboard.down('q')
   await page.waitForFunction(() => {
     const label = document.querySelector('.telemetry')?.textContent || ''
@@ -50,7 +60,7 @@ try {
   await page.keyboard.press('v')
   await page.waitForFunction(() => document.querySelector('.race b')?.textContent.includes('0.00 s'))
   assert.deepEqual(errors, [])
-  console.log('Agent arrival, F interaction, no auto-send and race gate crossing passed')
+  console.log('Agent arrival, Esc stability, R reset, no auto-send and race gate crossing passed')
 } finally {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/flight-test.png' })
   await browser.close()

@@ -1,4 +1,4 @@
-# OpenClaw Deck 4.4.0 · 星港阅览室
+# OpenClaw Deck 4.4.1 · 星港阅览室
 
 适用于这台 Linux 工作站的本地单用户 OpenClaw 客户端。用 Three.js 构建可驾驶的立体城市，用 React 显示和操作实时数据。渲染资源、字体和前端构建产物都在项目内，启用时无须重新安装依赖。保留现有 OpenClaw 控制台和网关配置。
 
@@ -110,6 +110,12 @@
 
 ## 键盘
 
+在完整对话中按 **Alt+L** 阅读记录，按 **Alt+I** 回到原草稿。阅读时 **J / K** 向下、向上滚动约三行，**D / U** 向下、向上翻半屏。焦点在代码块内时先滚动代码，滚到边界后继续滚动正文。文件预览也使用这组按键。输入框中的字母照常输入。
+
+在对话记录中按 **T** 展开或收起当前工具组。没有选中工具组时，定位到离阅读区中心最近的一组。按 **[ / ]** 跳到上一组或下一组，在展开的组标题上按 **← / →** 逐次查看调用。**Shift+T** 收起所有工具组。上述操作只浏览已有记录。
+
+**Esc** 逐层关闭弹窗和现场互动。退到场景后继续按 Esc 会保留角色位置与视角。需要复位时按 **R** 或 **Home**。
+
 按 **?** 进入操作指南。常用操作、对话与附件、文件阅读、智能体档案、任务与协作、项目与目录、飞行与漫游共七类。直接输入功能名或按键组合检索全部分类，用 **Alt+1** 至 **Alt+7** 选分类，**Esc** 先清空搜索再关闭。
 
 | 按键 | 使用方式 |
@@ -141,7 +147,9 @@
 | Alt+A / M / T | 对话框中选择智能体、模型、思考等级 |
 | Alt+I / L | 对话输入框、对话记录 |
 | Alt+U / B | 对话中选附件、查找本会话附件和产物 |
-| J / K、↓ / ↑ | 文件内向下、向上滚动 |
+| J / K、D / U | 对话记录和文件中向下、向上滚动三行或半屏 |
+| T、Shift+T | 对话记录中展开或收起工具组、全部收起 |
+| [ / ]、← / → | 对话记录中切换工具组、在展开的组标题上切换调用 |
 | PgDn / PgUp、空格 / Shift+空格 | 文件内按屏翻阅 |
 | Home / End、[ / ] | 文档首尾、上一节或下一节 |
 | ← / → | PDF 换页，宽表横移 |
@@ -191,6 +199,7 @@ CHROME=/opt/google/chrome/chrome npm run cache
 CHROME=/opt/google/chrome/chrome npm run bench:reopen
 CHROME=/opt/google/chrome/chrome npm run bench:profile
 CHROME=/opt/google/chrome/chrome FFMPEG=/usr/bin/ffmpeg npm run reading
+CHROME=/opt/google/chrome/chrome npm run keyboard
 CHROME=/opt/google/chrome/chrome npm run smoke
 CHROME=/opt/google/chrome/chrome npm run orders
 CHROME=/opt/google/chrome/chrome npm run return

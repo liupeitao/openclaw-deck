@@ -669,3 +669,61 @@ dialog.keyGuide {
     justify-content: center;
   }
 }
+
+/* Reading hints share the existing turn bar and follow keyboard focus. */
+.turns {
+  container-type: inline-size;
+}
+.turns .readLog {
+  display: inline-flex;
+  gap: 6px;
+  color: #a4c6dc;
+  align-items: center;
+}
+.turns .readLog:hover {
+  background: #64d9ff16;
+  color: var(--cyan);
+}
+.logKeys,
+.log:focus-within + .turns .readLog,
+.trace .toolKeys {
+  display: none;
+}
+.log:focus-within + .turns .logKeys {
+  display: inline;
+  font: 12px var(--mono);
+  white-space: nowrap;
+  color: #86e5f7;
+}
+.log .trace > summary:focus-visible {
+  outline: 1px solid var(--cyan);
+  outline-offset: 2px;
+  background: #16648147;
+}
+.trace > summary:focus-visible .toolKeys {
+  display: inline;
+  flex: none;
+  color: #9af4ff;
+  border-color: #51d0e647;
+}
+@container (max-width: 655px) {
+  .logKeys > span {
+    display: none;
+  }
+}
+@container (460px < width <= 560px) {
+  .log:focus-within + .turns small {
+    display: none;
+  }
+}
+@container (max-width: 460px) {
+  .turns .readLog,
+  .log:focus-within + .turns .logKeys {
+    display: none;
+  }
+}
+@media (max-width: 560px) {
+  .trace > summary:focus-visible .toolKeys {
+    display: none;
+  }
+}

@@ -1,3 +1,4 @@
+import { scrollReading } from './readKeys'
 import {
   memo,
   lazy,
@@ -316,6 +317,7 @@ export function FilePreview({
         }
         return
       }
+      if (scrollReading(e, el)) return
       const key = e.key
       if (['+', '=', '-', '0'].includes(key)) {
         magnify((z) => (key === '0' ? 100 : Math.max(60, Math.min(300, z + (key === '-' ? -10 : 10)))))
@@ -337,8 +339,7 @@ export function FilePreview({
         const target = t.closest<HTMLElement>('pre')
         const view = target && target.scrollHeight > target.clientHeight ? target : el
         if (key === 'Home' || key === 'End') view.scrollTo(0, key === 'Home' ? 0 : view.scrollHeight)
-        else if (['j', 'k', 'ArrowDown', 'ArrowUp'].includes(key))
-          view.scrollBy(0, key === 'j' || key === 'ArrowDown' ? 65 : -65)
+        else if (['ArrowDown', 'ArrowUp'].includes(key)) view.scrollBy(0, key === 'ArrowDown' ? 65 : -65)
         else if (['PageUp', 'PageDown', ' '].includes(key)) {
           if (key === ' ' && t.closest('button,a,summary')) return
           view.scrollBy(
@@ -611,7 +612,7 @@ export function FilePreview({
           <>
             <small>{progress}%</small>
             <small className="readingKeys">
-              J K 滚动　PgUp PgDn 翻屏　
+              J K 滚动　D U 半屏　
               {file.mime === 'application/pdf' ? '← → 换页' : outline.length ? '[ ] 章节' : ''}
             </small>
             {markdown && (
@@ -787,7 +788,28 @@ export function ToolGroup({
       onToggle={(e) => open(e.currentTarget.open)}
       className={'toolcall trace ' + (running ? 'running' : errors ? 'error' : 'done')}
     >
-      <summary>
+      <summary
+        title="T 展开或收起 · [ ] 切换工具组"
+        aria-keyshortcuts="t [ ]"
+        onKeyDown={(e) => {
+          if (
+            // The browser can receive an arrow before the async toggle event.
+            !e.currentTarget.closest('details')?.open ||
+            calls.length < 2 ||
+            e.defaultPrevented ||
+            e.nativeEvent.isComposing ||
+            e.keyCode === 229 ||
+            e.altKey ||
+            e.ctrlKey ||
+            e.metaKey ||
+            e.shiftKey
+          )
+            return
+          if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return
+          e.preventDefault()
+          select(Math.max(0, Math.min(calls.length - 1, index + (e.key === 'ArrowRight' ? 1 : -1))))
+        }}
+      >
         {running ? (
           <LoaderCircle className="spin" size={15} />
         ) : errors ? (
@@ -804,6 +826,9 @@ export function ToolGroup({
           {summary ? '　·　' + summary : ''}
         </span>
         {errors > 0 && <em>{errors} 次异常</em>}
+        <kbd className="toolKeys" aria-hidden="true">
+          {opened && calls.length > 1 ? '← → 切换 · T 收起' : opened ? 'T 收起' : 'T 展开'}
+        </kbd>
         <ChevronRight size={14} />
       </summary>
       <div className="traceBody">

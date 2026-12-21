@@ -149,6 +149,13 @@ try {
   assert.ok((await top()) > 0)
   await key('k')
   assert.equal(await top(), 0)
+  const half = await page.locator('.fileview').evaluate((el) => Math.round(el.clientHeight / 2))
+  const behind = await page.locator('.chat .log').evaluate((el) => el.scrollTop)
+  await key('d')
+  assert.equal(await top(), half)
+  await key('u')
+  assert.equal(await top(), 0)
+  assert.equal(await page.locator('.chat .log').evaluate((el) => el.scrollTop), behind)
   await key('PageDown')
   assert.ok((await top()) > 150)
   await key('Home')
@@ -170,6 +177,17 @@ try {
   assert.match(await page.innerText('.officeRead'), /海拔高度/)
   await page.selectOption('.officeRead select', '1')
   assert.match(await page.innerText('.officeRead'), /北风/)
+  await page.locator('.officeRead select').focus()
+  assert.equal(
+    await page
+      .locator('.officeRead select')
+      .evaluate((el) =>
+        el.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'd', code: 'KeyD', cancelable: true, bubbles: true }),
+        ),
+      ),
+    true,
+  )
   await esc()
   await click('月报.pdf')
   await page.waitForFunction(() => document.querySelector('canvas.pdf')?.width === 440)
