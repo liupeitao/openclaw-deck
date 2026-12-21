@@ -1,3 +1,4 @@
+import { lists } from './cache'
 import { useEffect, useState } from 'react'
 import { CalendarClock, Pause, Play, Power, RefreshCw } from 'lucide-react'
 import { api, failed, matches, requestId, status, time, type Job, type Run } from './api'
@@ -72,12 +73,15 @@ export function JobPanel({
   refresh: () => void
   confirmAction: (title: string, detail: string, fn: () => Promise<void>) => void
 }) {
-  const [runs, set] = useState<Run[]>(),
+  const key = 'runs:' + j.id
+  const stamp = JSON.stringify([j.last, j.status, j.rev])
+  const [runs, set] = useState<Run[] | undefined>(() => lists.get<{ runs: Run[] }>(key, 5000, stamp)?.runs),
     [error, fail] = useState(''),
     [n, reload] = useState(0)
   useEffect(() => {
     let closed = false
-    api('runs', { id: j.id })
+    lists
+      .read(key, () => api<{ runs: Run[] }>('runs', { id: j.id }), 5000, stamp)
       .then((r) => {
         if (!closed) {
           set(r.runs)
@@ -90,7 +94,7 @@ export function JobPanel({
     return () => {
       closed = true
     }
-  }, [j.id, j.last, n])
+  }, [key, stamp, n])
   function mutate(run: boolean) {
     const action = run ? '立即运行' : j.enabled ? '暂停任务' : '恢复任务'
     confirmAction(
@@ -112,6 +116,7 @@ export function JobPanel({
           requestId: requestId(),
         })
         refresh()
+        lists.drop(key)
         reload((i) => i + 1)
       },
     )
@@ -146,7 +151,14 @@ export function JobPanel({
           立即运行
         </button>
         <i className="fill" />
-        <button className="ico" title="刷新历史" onClick={() => reload((v) => v + 1)}>
+        <button
+          className="ico"
+          title="刷新历史"
+          onClick={() => {
+            lists.drop(key)
+            reload((v) => v + 1)
+          }}
+        >
           <RefreshCw size={16} />
         </button>
       </div>

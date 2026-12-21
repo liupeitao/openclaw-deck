@@ -1,7 +1,7 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "4.3.2",
+  "version": "4.3.3",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
@@ -15,6 +15,8 @@
     "search": "node tests/search.mjs",
     "orders": "node tests/orders.mjs",
     "vault": "node tests/vault.mjs",
+    "bench:reopen": "node tests/reopen.mjs",
+    "cache": "node tests/cache.mjs",
     "catalog": "node tests/catalog.mjs"
   },
   "engines": {

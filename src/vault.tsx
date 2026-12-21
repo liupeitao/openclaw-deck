@@ -1,3 +1,4 @@
+import { lists } from './cache'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
   AudioLines,
@@ -153,29 +154,63 @@ function motif(t: Capability) {
     color: mark?.[2],
   }
 }
-function useData<T>(action: string, params: object | null, revision: number, period = 0, delay = 0) {
-  const key = params ? JSON.stringify(params) : ''
+const freshness: Record<string, number> = {
+  agentpage: 5000,
+  dossier: 15000,
+  skills: 15000,
+  skillfile: 30000,
+  arsenal: 10000,
+}
+function useData<T>(
+  action: string,
+  params: object | null,
+  revision: number,
+  period = 0,
+  delay = 0,
+  liveOnly = false,
+) {
+  const request = params ? JSON.stringify(params) : ''
+  const key = request ? action + ':' + request : ''
+  const ttl = liveOnly || period ? 0 : freshness[action]
+  const viewKey = key + (liveOnly ? ':live' : '')
+  const lastRevision = useRef(revision)
   const [result, set] = useState<{ key: string; data?: T; error?: string }>({ key: '' })
+  const cached = key && ttl ? lists.get<T>(key, ttl) : undefined
   useEffect(() => {
+    const force = lastRevision.current !== revision
+    lastRevision.current = revision
     if (!key) return
+    if (force) {
+      lists.drop(key)
+      if (action === 'skills') lists.drop('skillfile:')
+    }
     let current = true,
       timeout: number
     const load = async () => {
       try {
-        const data = await api<T>(action, JSON.parse(key))
-        if (current) set({ key, data })
+        const fetchData = () =>
+          api<T>(action, { ...JSON.parse(request), ...(force && action === 'skills' ? { fresh: true } : {}) })
+        const data = ttl
+          ? await lists.read(key, fetchData, ttl, '', (value) => {
+              if (action !== 'arsenal') return true
+              const gear = value as Gear
+              return !gear.signals?.length && gear.tools.some((t) => t.source === 'mcp')
+            })
+          : await fetchData()
+        if (current) set({ key: viewKey, data })
       } catch (e) {
-        if (current) set({ key, error: (e as Error).message })
+        if (current) set({ key: viewKey, error: (e as Error).message })
       }
       if (current && period) timeout = window.setTimeout(load, period)
     }
-    timeout = window.setTimeout(load, delay)
+    timeout = window.setTimeout(load, !force && cached ? 0 : delay)
     return () => {
       current = false
       clearTimeout(timeout)
     }
-  }, [action, key, revision, period, delay])
-  return result.key === key ? result : { key }
+  }, [action, request, revision, period, delay, liveOnly])
+  if (!key) return { key: '' } as typeof result
+  return result.key === viewKey ? result : { key: viewKey, data: cached }
 }
 function Wait({ error }: { error?: string }) {
   return <Empty loading={!error}>{error || '正在读取网关数据…'}</Empty>
@@ -432,8 +467,15 @@ export function Vault(p: Props) {
     rev,
     tab === 'runs' ? 8000 : 0,
     lookup && query ? 230 : 0,
+    tab === 'relay',
   )
   const rows = list.data?.sessions || []
+  // A cache hit can render the rows on the first frame. Restore the selected row after initial focus.
+  useEffect(() => {
+    if (gearPage || lookup) input.current?.focus()
+    else if (tab !== 'relay')
+      tabs.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
+  }, [tab])
   useEffect(() => {
     if (!lookup || !list.data) return
     if (!rows.length && offset > 0) {
@@ -470,14 +512,13 @@ export function Vault(p: Props) {
     (tab !== 'relay' ? rows[0] : undefined)
   const gear = useData<Gear>(
     'arsenal',
-    src && (gearPage || tab === 'relay') ? { agent: id, id: src.id, rev } : null,
+    src && (gearPage || tab === 'relay') ? { agent: id, id: src.id, generation: src.generation } : null,
     rev,
+    0,
+    0,
+    tab === 'relay',
   )
-  const skills = useData<{ skills: Capability[] }>(
-    'skills',
-    tab === 'skills' ? { agent: id, fresh: rev > 0 } : null,
-    rev,
-  )
+  const skills = useData<{ skills: Capability[] }>('skills', tab === 'skills' ? { agent: id } : null, rev)
   const all =
     tab === 'skills'
       ? [...(skills.data?.skills || []), ...(gear.data?.tools || []).filter((t) => t.source !== 'mcp')]
@@ -540,7 +581,8 @@ export function Vault(p: Props) {
   const switchTab = (page: Page) => {
     if (page === tab) return
     const state = page === 'sessions' ? recent.get(id) : undefined
-    restore.current = state
+    // Switching tabs restores the search and scroll position. Only a return from chat refocuses a row.
+    restore.current = state && { ...state, id: '' }
     search(state?.query || '')
     subset(state?.filter || '')
     restrict('')
@@ -550,11 +592,6 @@ export function Vault(p: Props) {
     p.open(agent, page)
   }
   const shift = (d: number) => p.open(agents[(i + d + agents.length) % agents.length], tab)
-  useEffect(() => {
-    if (gearPage || lookup) input.current?.focus()
-    else if (tab !== 'relay')
-      tabs.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
-  }, [tab])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (

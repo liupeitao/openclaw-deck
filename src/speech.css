@@ -785,3 +785,11 @@ main:has(.companion) .atGate {
     padding: 3px 6px;
   }
 }
+.speech .olderMessages {
+  display: flex;
+  margin: 0 auto 10px;
+  padding: 6px 12px;
+  color: #90d9f9;
+  border-radius: 8px;
+  font-size: 13px;
+}

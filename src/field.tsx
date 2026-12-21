@@ -106,6 +106,7 @@ export function useField(
         const res = await api('create', { agent: agent.id, requestId: requestId() })
         s = {
           id: res.id,
+          generation: res.generation,
           agent: agent.id,
           updated: Date.now(),
           model: agent.model,

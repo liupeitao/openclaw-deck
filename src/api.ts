@@ -1,3 +1,4 @@
+import { clearReads, invalidateSession, lists } from './cache'
 export type ModelInfo = { levels?: string[]; thinking?: string; modelId?: string; locked?: boolean }
 export type Model = ModelInfo & {
   id: string
@@ -23,6 +24,7 @@ export type Agent = ModelInfo & {
   runtime?: string
 }
 export type Session = ModelInfo & {
+  generation?: string
   category?: string
   main?: boolean
   background?: boolean
@@ -112,9 +114,19 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     body: JSON.stringify(params),
     signal: AbortSignal.timeout(action === 'compact' ? 125000 : 24000),
   })
-  if (res.status === 401) throw new Error('入口已过期，请重新运行启动器')
+  if (res.status === 401) {
+    clearReads()
+    throw new Error('入口已过期，请重新运行启动器')
+  }
   const result = await res.json()
   if (!res.ok) throw new Error(result.error || '请求被拒绝，请刷新页面')
+  if (
+    ['send', 'relay', 'abort', 'compact'].includes(action) &&
+    'id' in params &&
+    typeof params.id === 'string'
+  )
+    invalidateSession(params.id)
+  if (action === 'create') lists.drop('agentpage:')
   return result
 }
 const code = location.hash.slice(1)
@@ -140,6 +152,7 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         signal,
       })
       if (response.status === 401) {
+        clearReads()
         refresh()
         return
       }
@@ -154,7 +167,17 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         const parts = buf.split('\n\n')
         buf = parts.pop() || ''
         for (const piece of parts) {
-          if (piece.startsWith('event: change')) refresh()
+          if (piece.startsWith('event: change')) {
+            lists.drop('agentpage:')
+            const change = JSON.parse(piece.split('\ndata: ')[1])
+            if (change.reconnected) clearReads()
+            if (change.skills) {
+              lists.drop('skills:')
+              lists.drop('skillfile:')
+              lists.drop('arsenal:')
+            }
+            refresh()
+          }
           if (piece.startsWith('event: chat')) chat(JSON.parse(piece.split('\ndata: ')[1]))
         }
       }

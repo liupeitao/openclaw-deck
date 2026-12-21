@@ -1,4 +1,4 @@
-# OpenClaw Deck 4.3.2 · 归航汇报
+# OpenClaw Deck 4.3.3 · 归航汇报
 
 适用于这台 Linux 工作站的本地单用户 OpenClaw 客户端。用 Three.js 构建可驾驶的立体城市，用 React 显示和操作实时数据。渲染资源、字体和前端构建产物都在项目内，启用时无须重新安装依赖。保留现有 OpenClaw 控制台和网关配置。
 
@@ -16,6 +16,14 @@
 | 前台运行时退出 | 在终端按 Ctrl+C |
 
 服务仅监听 127.0.0.1，优先使用 19247。若默认端口被占用，会选用临时端口。启动地址中的一次性入口有效期三分钟，交换为标签页凭证后立即从地址栏移除。直接访问裸端口、复制已使用的地址或双击 dist/index.html 无法登录。重新启动可获取新入口。请勿转发启动地址。不要用反向代理把本服务暴露到公网。
+
+## 再次打开会话
+
+- 同一标签页重进会话或并排看板时，优先显示上次读到的内容。空闲会话在上次成功读取后的 5 秒内、状态和更新时间未变时可复用结果，到期再后台核对。运行中、有新事件或尚未找到指定轮次时立即核对。**Alt+R** 或右上角刷新按钮可以随时重新读取。更新失败会提示正在显示上次记录。
+- 较长的会话先排版末尾 12 组消息和工具记录，随后分批补齐。点顶部“显示更早的记录”可以立即展开。按轮次定位、复制与导出依然使用已读入的记录。切到其他标签页时暂停历史轮询，回来后重新核对。
+- 对话和看板按角色、会话标识、会话版本和展示方式隔离。缓存只放在标签页内存中，最多 20 份，按内容估算合计不超过 12 MiB，单份最多复用 5 分钟。换页重载、开启隐私显示或点系统设置中的“清空对话与列表缓存”可以清除。手动清空保留未发送的草稿。
+- 列表缓存另计，最多 64 份，估算上限 6 MiB。普通目录首页复用 3 秒，会话列表和任务历史 5 秒，已完成发现的 MCP 清单 10 秒，档案目录、技能清单和模型选择器 15 秒，技能浮窗节选 30 秒。模型和技能在本地服务端另有 60 秒和 120 秒缓存。文件预览、目录深搜、转达权限核对与实际写操作不复用上述结果。
+- 浏览器可复用文件名带内容指纹的脚本、样式和字体。入口页面和 API 响应仍禁用 HTTP 缓存。
 
 ## 直接打字搜索
 
@@ -166,6 +174,8 @@
 npm ci --ignore-scripts
 npm run build
 npm test
+CHROME=/opt/google/chrome/chrome npm run cache
+CHROME=/opt/google/chrome/chrome npm run bench:reopen
 CHROME=/opt/google/chrome/chrome npm run smoke
 CHROME=/opt/google/chrome/chrome npm run orders
 CHROME=/opt/google/chrome/chrome npm run return
@@ -179,6 +189,8 @@ npm run integration
 
 - server/ 提供回环 HTTP、认证、事件订阅、审计和网关适配。src/ 是前端与实时 3D 源码。dist/ 包括构建后资源与第三方许可。public/ 保存原始运行素材。
 - tests/missions.test.mjs 与 tests/return.mjs 验证并行追踪、飞回排队、文件预览、飞行中异常提醒、原会话追问、会话命令、权限复核和并发互斥。
+- tests/reopen.mjs 在关闭 WebGL 的隔离浏览器中使用 100 条模拟消息，记录三次从点击到末条回复进入可视区的耗时和累计历史请求次数。可用 DECK_DELAY_MS 修改模拟网关延迟，默认 25 毫秒。
+- tests/cache.test.mjs 与 tests/cache.mjs 检查会话重进、后台同步、晚到响应、跨会话隔离、清空和隐私显示。
 - tests/orders.test.mjs 和 tests/orders.mjs 检查跨轮次匹配、重启恢复、晚到事件、现场续聊、键盘与手机触点、按角色筛选和隐私模式。
 - tests/board.test.mjs 与 tests/http.test.mjs 覆盖分页、去重、权限、断线恢复、版本复核及请求隔离。tests/browser.mjs 和 tests/flight.mjs 使用隔离数据检查浏览器操作、网关模拟事件、PDF 渲染、自动飞行、穿环和无 WebGL 降级，测试数据不会打包到应用。
 - tests/library.test.mjs 与 tests/district.mjs 校验目录边界、真实 3D 屏幕点击、楼层、深搜、草稿、工具合并、文件与行号、随行、返回原会话和竖屏布局。

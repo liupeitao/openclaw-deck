@@ -1,3 +1,4 @@
+import { lists } from './cache'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Activity,
@@ -35,6 +36,13 @@ export type Entry = {
   sub?: string
 }
 type Listing = { items: Entry[]; next?: number | null; total?: number; partial?: boolean }
+function listing(path: string | undefined, deep: string, tower: boolean) {
+  const params = { path, search: deep }
+  const load = () => api<Listing>(tower ? 'projects' : 'browse', params)
+  // Deep search and continuation pages should reflect the live filesystem.
+  if (deep) return load()
+  return lists.read('directory:' + JSON.stringify([tower, path]), load, 3000)
+}
 type Host = {
   os: string
   cores: number
@@ -354,7 +362,7 @@ export function Facility({
     warn('')
     queue(false)
     if (anchor.current) anchor.current.scrollTop = 0
-    api<Listing>(atTower ? 'projects' : 'browse', { path, search: deep })
+    listing(path, deep, atTower)
       .then(async (data) => {
         // Recreate only pages the user had already opened before descending.
         while (
@@ -627,7 +635,13 @@ export function Facility({
                 {atTower ? '项目楼层' : '本机目录'}
               </span>
             )}
-            <button title="刷新目录" onClick={() => refresh(revision + 1)}>
+            <button
+              title="刷新目录"
+              onClick={() => {
+                lists.drop('directory:')
+                refresh(revision + 1)
+              }}
+            >
               <RefreshCw size={15} />
             </button>
           </div>

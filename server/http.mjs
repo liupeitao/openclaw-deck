@@ -55,6 +55,9 @@ export async function serve({ board, port, root, logReader = () => [], idle = 0 
         if (!/^(assets\/)?[\w.-]+$/.test(file) || !mime[extname(file)]) return end(404)
         const content = await readFile(join(root, file)).catch(() => null)
         if (!content) return end(404)
+        // Only Vite's content-hashed production bundles are immutable. Never cache HTML or API data.
+        if (/^assets\/[\w.-]+-[a-zA-Z0-9_-]{8}\.(?:js|mjs|css|woff2?)$/.test(file))
+          res.setHeader('Cache-Control', 'private, max-age=31536000, immutable')
         res.writeHead(200, { 'Content-Type': mime[extname(file)] })
         return res.end(content)
       }

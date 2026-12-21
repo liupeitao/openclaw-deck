@@ -1,3 +1,4 @@
+import { cacheEnabled, clearReads, lists, historyReads } from './cache'
 import { Vault, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
 import { hubs, type WorkSite } from './atlas'
@@ -140,6 +141,7 @@ const shortcutRows = [
   ['F / 空格', '对话 / 取消导航并刹停'],
   ['Alt A / M / T', '对话中切换智能体 / 模型 / 思考等级'],
   ['Alt I / L', '聚焦输入框 / 对话记录'],
+  ['Alt R', '立即刷新对话历史或当前档案'],
   ['直接打字', '在当前列表搜索，Ctrl+F 选中搜索词'],
   ['↑ ↓ / Enter', '在搜索结果中选择 / 执行'],
   ['Alt 1–6 / L / [ ]', '档案内切页 / 已发指令 / 切换角色'],
@@ -324,6 +326,20 @@ function App() {
     reduced: prefs.reduced,
     panel: !!panel || !!readingReport || !!confirm,
   })
+  useEffect(() => {
+    cacheEnabled(!prefs.privateMode)
+  }, [prefs.privateMode])
+  useEffect(() => {
+    const expire = window.setInterval(() => {
+      historyReads.sweep()
+      lists.sweep()
+    }, 30000)
+    window.addEventListener('pagehide', clearReads)
+    return () => {
+      clearInterval(expire)
+      window.removeEventListener('pagehide', clearReads)
+    }
+  }, [])
   function preference(update: Partial<Prefs>) {
     const next = { ...prefs, ...update }
     setPrefs(next)
@@ -340,6 +356,7 @@ function App() {
     try {
       await ready
       const snap = await api<Summary>('snapshot')
+      if (!snap.online) clearReads()
       setData((old) => ({ ...old, ...snap }))
       if (snap.online && snap.sessions) {
         setLive((old) =>
@@ -372,6 +389,10 @@ function App() {
     }
   }, [])
   function watch(evt: Live) {
+    if (['sending', 'aborted', 'error', 'final'].includes(evt.state)) {
+      lists.drop('agentpage:')
+      lists.drop('arsenal:')
+    }
     setLive((old) => {
       const last = old[evt.id]
       if (evt.state === 'sending' && evt.run === last?.run) return old
@@ -1906,8 +1927,18 @@ function App() {
               操作音效
             </CheckBox>
             <CheckBox checked={prefs.privateMode} change={(privateMode) => preference({ privateMode })}>
-              隐藏列表中的会话标题和动态摘要
+              隐藏列表中的会话标题和动态摘要，停用本页对话与列表缓存
             </CheckBox>
+            <button
+              className="option"
+              onClick={() => {
+                clearReads()
+                notify('已清空本页的对话与列表缓存，草稿保留')
+              }}
+            >
+              清空对话与列表缓存
+              <RefreshCw size={16} />
+            </button>
             <button className="option" onClick={() => open('audit')}>
               本地操作记录
               <ChevronRight size={16} />

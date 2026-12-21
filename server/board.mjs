@@ -71,7 +71,7 @@ export class Board {
       this.version = h.server?.version || ''
       this.scopes = h.auth?.scopes || []
       this.client.request('sessions.subscribe', { includeMessageBodies: false }).catch(() => {})
-      this.emit('change', {})
+      this.emit('change', { reconnected: true })
     },
     onClose: () => {
       this.online = false
@@ -84,7 +84,10 @@ export class Board {
       this.emit('change', {})
     },
     onEvent: ({ event, payload: p }) => {
-      if (event === 'skills.changed') this.skillCache.clear()
+      if (event === 'skills.changed') {
+        this.skillCache.clear()
+        this.emit('change', { skills: true })
+      }
       if (event === 'agent' && p?.stream === 'tool') {
         const id = p.sessionKey ? idOf(p.sessionKey) : this.runs.get(p.runId)
         const tool = eventTool(p)
@@ -203,6 +206,7 @@ export class Board {
                     : '对话'
         const row = {
           category,
+          generation: s.sessionId ? idOf(s.sessionId) : undefined,
           main: !!s.isMain,
           background: !!s.isBackground,
           runtime: s.runtimeMs,
@@ -362,6 +366,7 @@ export class Board {
     }
     if (action === 'history') {
       check(s, '找不到会话，请刷新列表')
+      if (b.generation) check(s.sid && b.generation === idOf(s.sid), '会话已切换，请重新打开')
       if (!b.brief) void this.watch(s)
       const h = await rpc('chat.history', {
         sessionKey: s.key,
@@ -369,6 +374,7 @@ export class Board {
         toolResultMaxChars: b.brief ? 1 : 24000,
         maxBytes: b.brief ? 42000 : 500000,
       })
+      check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
       return {
         messages: messagesOf(h.messages || [], b.brief),
       }
@@ -420,6 +426,7 @@ export class Board {
           row: { agent: b.agent, ...(r.entry ? levelInfo(r.entry) : this.profiles.get(b.agent)) },
         })
         result.id = id
+        if (r.sessionId) result.generation = idOf(r.sessionId)
       } else if (action === 'send' || action === 'relay') {
         check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
         this.sending.set(b.requestId, b.id)

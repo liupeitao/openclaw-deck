@@ -1,3 +1,4 @@
+import { useHistory } from './history'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, PinOff, RefreshCw } from 'lucide-react'
 import { api, status, time, type Msg, type Session, type Live } from './api'
@@ -16,33 +17,9 @@ function Tile({
   remove: () => void
   conceal: boolean
 }) {
-  const [messages, set] = useState<Msg[]>(),
-    [err, error] = useState(''),
-    [revision, refresh] = useState(0)
+  const { messages, loading, error: err, refresh, syncing } = useHistory(s, live, true)
   const body = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  useEffect(() => {
-    let stale = false
-    const reload = () =>
-      api('history', { id: s.id, brief: true })
-        .then((r) => {
-          if (!stale) {
-            set(r.messages)
-            error('')
-          }
-        })
-        .catch((e) => {
-          if (!stale) error(e.message)
-        })
-    reload()
-    const timer = setInterval(() => {
-      if (!document.hidden) reload()
-    }, 18000)
-    return () => {
-      stale = true
-      clearInterval(timer)
-    }
-  }, [s.updated, s.id, revision, live?.state])
   useEffect(() => {
     if (follow.current && body.current) body.current.scrollTop = body.current.scrollHeight
   }, [messages, live?.text])
@@ -52,8 +29,8 @@ function Tile({
         <b className="crop fill">
           {s.agent} · {conceal ? s.id.slice(0, 6) : s.title}
         </b>
-        <button title="刷新" className="ico" onClick={() => refresh((i) => i + 1)}>
-          <RefreshCw size={15} />
+        <button title="刷新" className="ico" onClick={refresh}>
+          <RefreshCw size={15} className={syncing ? 'spin' : undefined} />
         </button>
         <button title="移出看板" className="ico" onClick={remove}>
           <PinOff size={15} />
@@ -67,20 +44,17 @@ function Tile({
           follow.current = el.scrollTop + el.clientHeight > el.scrollHeight - 60
         }}
       >
-        {err ? (
-          <p className="warn">{err}</p>
-        ) : !messages?.length ? (
-          <Empty loading={!messages}>{messages ? '暂无文字消息' : '读取中'}</Empty>
-        ) : (
-          messages.map((m, i) => (
-            <div className="excerpt" key={i}>
-              <small className={m.role === 'assistant' ? 'cyan' : ''}>
-                {m.role === 'user' ? '我' : s.agent} · {time(m.time, true)}
-              </small>
-              <p className="plain">{m.text}</p>
-            </div>
-          ))
-        )}
+        {err && <p className="warn">{err}</p>}
+        {!messages.length
+          ? !err && <Empty loading={loading}>{loading ? '读取中' : '暂无文字消息'}</Empty>
+          : messages.map((m, i) => (
+              <div className="excerpt" key={i}>
+                <small className={m.role === 'assistant' ? 'cyan' : ''}>
+                  {m.role === 'user' ? '我' : s.agent} · {time(m.time, true)}
+                </small>
+                <p className="plain">{m.text}</p>
+              </div>
+            ))}
         {live?.state === 'delta' && <div className="excerpt cyan plain">{live.text}</div>}
       </div>
       <button className="foot" onClick={open}>
@@ -120,7 +94,11 @@ export function Multi({
         pins.map(async (s) => {
           if (['sending', 'delta'].includes(live[s.id]?.state) || (!live[s.id] && s.status === 'running'))
             throw Error(s.agent + ' 仍在运行，请等回复完成')
-          const { messages } = await api<{ messages: Msg[] }>('history', { id: s.id, brief: true })
+          const { messages } = await api<{ messages: Msg[] }>('history', {
+            id: s.id,
+            brief: true,
+            generation: s.generation,
+          })
           const last = messages.at(-1)
           if (last?.role !== 'assistant' || !last.text) throw Error(s.agent + ' 暂无完整回复，请先检查会话')
           return (

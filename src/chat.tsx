@@ -1,3 +1,5 @@
+import { lists } from './cache'
+import { useHistory } from './history'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Rich, ToolGroup, FilePreview } from './content'
 import { Chooser, depth, type Pick, type Choice } from './chooser'
@@ -78,10 +80,18 @@ export function Chat({
   const { agent, session: s } = thread
   const draftKey = s?.id || thread.draft || agent.id
   const [text, setText] = useState(drafts.get(draftKey) || '')
-  const [messages, change] = useState<Msg[]>([])
-  const [loading, setLoading] = useState(!!s),
-    [posting, setPosting] = useState(false),
-    [error, setError] = useState('')
+  const {
+    messages,
+    loading,
+    syncing,
+    error,
+    settled,
+    refresh: refreshHistory,
+    append: addMessage,
+    warn: setError,
+    busy,
+  } = useHistory(s, live, false, thread.turn)
+  const [posting, setPosting] = useState(false)
   const [size, zoom] = useState(() => {
     try {
       return Math.max(15, Math.min(23, Number(localStorage.getItem('deck.font')) || 17))
@@ -93,15 +103,16 @@ export function Chat({
   const located = useRef(false)
   useEffect(() => {
     if (!thread.turn || located.current || loading || !messages.length) return
-    located.current = true
     const turns = messages.filter((m) => m.role === 'user')
     const n = turns.findIndex((m) => m.time === thread.turn!.time && m.text === thread.turn!.text)
+    if (n < 0 && syncing) return
+    located.current = true
     if (n >= 0) {
       sticky.current = false
       focusTurn(n)
       if (scroller.current) scroller.current.scrollTop = 0
     } else notify('最近记录已变化，未找到对应轮次')
-  }, [loading, messages, thread.turn])
+  }, [loading, syncing, messages, thread.turn])
   function scale(n: number) {
     const value = Math.min(23, Math.max(15, size + n))
     zoom(value)
@@ -109,15 +120,11 @@ export function Chat({
       localStorage.setItem('deck.font', String(value))
     } catch {}
   }
-  const [settled, settle] = useState('')
-  const [reload, setReload] = useState(0)
   const scroller = useRef<HTMLDivElement>(null),
     sticky = useRef(true),
     input = useRef<HTMLTextAreaElement>(null)
-  const version = useRef(0),
-    lastReq = useRef({ key: '', text: '', id: '' }),
+  const lastReq = useRef({ key: '', text: '', id: '' }),
     creating = useRef('')
-  const busy = live ? live.state === 'delta' || live.state === 'sending' : s?.status === 'running'
   const [picker, showPicker] = useState<Pick>(),
     [file, setFile] = useState('')
   const hints = useRef<string[]>([])
@@ -156,8 +163,12 @@ export function Chat({
     if (picker !== 'model') return
     let stale = false
     setCatalogError('')
-    setListing(true)
-    api('models', { agent: agent.id, id: s?.id })
+    const key = 'models:' + JSON.stringify([agent.id, s?.id, s?.generation])
+    const cached = lists.get<{ models: Model[] }>(key, 15000)
+    setListing(!cached)
+    if (cached) setModels(cached.models)
+    lists
+      .read(key, () => api<{ models: Model[] }>('models', { agent: agent.id, id: s?.id }), 15000)
       .then((r) => {
         if (!stale) setModels(r.models)
       })
@@ -170,7 +181,7 @@ export function Chat({
     return () => {
       stale = true
     }
-  }, [picker, agent.id, s?.id])
+  }, [picker, agent.id, s?.id, s?.generation])
   function choose(id: string) {
     showPicker(undefined)
     if (picker === 'agent') {
@@ -192,36 +203,6 @@ export function Chat({
     )
   }
   const restricted = !write || !!s?.readOnly
-  useEffect(() => {
-    if (!s) return
-    let ignore = false
-    const fetchHistory = () => {
-      const v = ++version.current
-      api<{ messages: Msg[] }>('history', { id: s.id })
-        .then((r) => {
-          if (!ignore && version.current === v) {
-            change(r.messages)
-            if (live?.state === 'final' && r.messages.at(-1)?.role === 'assistant') settle(live.run)
-            setError('')
-          }
-        })
-        .catch((e) => {
-          if (!ignore) setError(e.message)
-        })
-        .finally(() => {
-          if (!ignore) setLoading(false)
-        })
-    }
-    fetchHistory()
-    const poll = setInterval(fetchHistory, busy ? 4500 : 30000)
-    return () => {
-      ignore = true
-      clearInterval(poll)
-    }
-  }, [s?.id, s?.updated, reload, busy, live?.state === 'final'])
-  useEffect(() => {
-    if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-  }, [messages, live?.text, live?.tools, loading, turn])
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (picker || file || posting || e.isComposing || document.querySelector('dialog.confirm[open]')) return
@@ -251,6 +232,11 @@ export function Chat({
         if (e.code === 'KeyW' && travel && s) {
           e.preventDefault()
           accompany()
+          return
+        }
+        if (e.code === 'KeyR' && s) {
+          e.preventDefault()
+          if (!e.repeat) refreshHistory()
           return
         }
         if (e.code === 'KeyI') {
@@ -284,7 +270,7 @@ export function Chat({
       return
     }
     edit('')
-    if (id === 'compact') compact(s, () => setReload((n) => n + 1))
+    if (id === 'compact') compact(s, refreshHistory)
     else if (id === 'tasks') tasks()
     else if (id === 'continue') {
       if (s) {
@@ -308,6 +294,7 @@ export function Chat({
         const res = await api('create', { agent: agent.id, model, thinking, requestId: creating.current })
         session = {
           id: res.id,
+          generation: res.generation,
           title: message.slice(0, 60),
           agent: agent.id,
           model: actual,
@@ -341,11 +328,11 @@ export function Chat({
       setFollow(true)
       drafts.delete(id)
       setText('')
-      change((prev) => [...prev, { text: message, role: 'user', time: Date.now() }])
+      addMessage({ text: message, role: 'user', time: Date.now() })
       watch({ id, state: 'sending', run: result.run, text: '' })
       sent(session, message, result.run, result.ref)
       refresh()
-      setReload((x) => x + 1)
+      refreshHistory()
     } catch (e) {
       setError((e as Error).message)
       notify('发送未确认，请核对历史后重试')
@@ -414,7 +401,18 @@ export function Chat({
     setFollow(true)
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }
-  const rows = turn == null ? stages : stages.slice(offsets[current], offsets[current + 1])
+  // Render the visible tail first. Prepend the rest between frames without moving the reader.
+  const [renderCount, expand] = useState(12)
+  const hidden = turn === null ? Math.max(0, stages.length - renderCount) : 0
+  useEffect(() => {
+    if (!hidden) return
+    const handle = window.setTimeout(() => expand((n) => n + 10), 75)
+    return () => window.clearTimeout(handle)
+  }, [hidden, turn])
+  const rows = turn == null ? stages.slice(hidden) : stages.slice(offsets[current], offsets[current + 1])
+  useEffect(() => {
+    if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
+  }, [messages, live?.text, live?.tools, loading, turn, hidden])
   const isEnd = turn === null || current >= offsets.length - 1
   const baseDir = bases.get(draftKey)
   const speaking = busy
@@ -510,8 +508,14 @@ export function Chat({
                 <button className="ico" title="导出最近消息" disabled={!messages.length} onClick={exportLog}>
                   <Download size={16} />
                 </button>
-                <button className="ico" title="刷新历史" onClick={() => setReload((r) => r + 1)}>
-                  <RefreshCw size={15} />
+                <button
+                  className="ico"
+                  title="刷新历史"
+                  aria-keyshortcuts="Alt+R"
+                  aria-label={syncing ? '正在同步历史' : '刷新历史 · Alt+R'}
+                  onClick={refreshHistory}
+                >
+                  <RefreshCw size={15} className={syncing ? 'spin' : undefined} />
                 </button>
               </>
             )}
@@ -567,6 +571,11 @@ export function Chat({
                   )}
                 </div>
               )
+            )}
+            {hidden > 0 && (
+              <button className="olderMessages" onClick={() => expand(stages.length)}>
+                显示更早的 {hidden} 条记录
+              </button>
             )}
             {rows.map(({ msg: m, tools, idx: i }) =>
               tools ? (

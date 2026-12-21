@@ -22,3 +22,20 @@ test('local only, one-time bootstrap, deny unauthorized and cross-origin request
   assert.equal((await fetch(origin + '/.local/audit.jsonl')).status, 404)
   assert.equal((await post('request', { method: 'config.get' }, { authorization })).status, 400)
 })
+
+test('only content-hashed assets can persist in browser cache', async (t) => {
+  const app = await serve({ board: fixture().b, port: 0, root: import.meta.dirname + '/../dist' })
+  t.after(() => app.close())
+  const { origin } = new URL(app.url)
+  const index = await fetch(origin + '/')
+  assert.equal(index.headers.get('Cache-Control'), 'no-store')
+  const asset = (await index.text()).match(/src="(\/assets\/index-[^"]+\.js)"/)[1]
+  const bundle = await fetch(origin + asset)
+  assert.equal(bundle.status, 200)
+  assert.match(bundle.headers.get('Cache-Control'), /private, .*immutable/)
+  assert.equal((await fetch(origin + '/claw.svg')).headers.get('Cache-Control'), 'no-store')
+  assert.equal(
+    (await fetch(origin + '/api/history', { method: 'POST' })).headers.get('Cache-Control'),
+    'no-store',
+  )
+})
