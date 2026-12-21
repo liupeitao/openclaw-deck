@@ -1,6 +1,13 @@
 import { responseTiming } from './api'
 import { lists } from './cache'
-import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import {
+  localTitles,
+  pageKey,
+  pageScope,
+  type PageRequest,
+  type SessionPage as Records,
+} from './sessionSearch'
 import {
   AudioLines,
   Camera,
@@ -96,7 +103,6 @@ const guideInfo: Record<string, [string, typeof Dna, string]> = {
   'BOOTSTRAP.md': ['初始引导', BookOpen, '#8faeff'],
 }
 type SourceFile = { name: string; size?: number; missing?: boolean }
-type Records = { sessions: Session[]; total: number; next: number | null }
 
 type Props = {
   agent: Agent
@@ -162,8 +168,11 @@ const freshness: Record<string, number> = {
   skillfile: 30000,
   arsenal: 25000,
 }
+function cacheKey(action: string, params: object) {
+  return action === 'agentpage' ? pageKey(params as PageRequest) : action + ':' + JSON.stringify(params)
+}
 function cachedRead<T>(action: string, params: object, force = false) {
-  const key = action + ':' + JSON.stringify(params)
+  const key = cacheKey(action, params)
   if (force) {
     lists.stale(key)
     if (action === 'skills') lists.drop('skillfile:')
@@ -202,6 +211,8 @@ export function warmAgent(agent: string) {
     cancelled = true
   }
 }
+const denied = (error: string) =>
+  /入口已过期|没有提供该智能体|未授权|权限|无权|拒绝|forbidden|unauthorized|access denied/i.test(error)
 function useData<T>(
   action: string,
   params: object | null,
@@ -211,11 +222,11 @@ function useData<T>(
   liveOnly = false,
 ) {
   const request = params ? JSON.stringify(params) : ''
-  const key = request ? action + ':' + request : ''
+  const key = params ? cacheKey(action, params) : ''
   const ttl = liveOnly || period ? 0 : freshness[action]
   const viewKey = key + (liveOnly ? ':live' : '')
   const lastRevision = useRef(revision)
-  type View = { key: string; data?: T; error?: string; syncing?: boolean; hit?: boolean }
+  type View = { key: string; data?: T; error?: string; syncing?: boolean; hit?: boolean; waitMs?: number }
   const [result, set] = useState<View>({ key: '' })
   const cached = key && ttl ? lists.peek<T>(key)?.value : undefined
   useEffect(() => {
@@ -227,16 +238,24 @@ function useData<T>(
     }
     let current = true,
       timeout: number
+    const queued = performance.now()
     const load = async () => {
+      const waitMs = delay && !cached && !force ? Math.round(performance.now() - queued) : 0
       const hit = Boolean(ttl && !force && lists.get(key, ttl))
-      if (!hit && cached) set({ key: viewKey, data: cached, syncing: true })
+      if (!hit && (cached || (force && action === 'agentpage' && delay))) {
+        set({ key: viewKey, data: cached, syncing: true })
+      }
       try {
         const data = ttl
           ? await cachedRead<T>(action, JSON.parse(request), force)
           : await api<T>(action, JSON.parse(request))
-        if (current) set({ key: viewKey, data, hit })
+        if (current) set({ key: viewKey, data, hit, waitMs })
       } catch (e) {
-        if (current) set({ key: viewKey, error: (e as Error).message })
+        if (current) {
+          const error = (e as Error).message
+          const retain = action === 'agentpage' && delay > 0 && !denied(error)
+          set({ key: viewKey, error, data: retain ? cached : undefined })
+        }
       }
       if (current && period) timeout = window.setTimeout(load, period)
     }
@@ -492,22 +511,64 @@ export function Vault(p: Props) {
   }, [manual])
   const input = useRef<HTMLInputElement>(null)
   const [cursor, setCursor] = useState('')
+  const selectionVersion = useRef<string | undefined>(undefined)
   const lookup = tab === 'sessions'
+  const term = lookup ? query.trim() : ''
   const gearPage = tab === 'skills' || tab === 'mcp'
   const list = useData<Records>(
     'agentpage',
     {
       agent: id,
       filter: lookup ? filter : tab === 'runs' ? 'active' : '',
-      search: lookup ? query : '',
+      search: term,
       offset: lookup || tab === 'runs' ? offset : 0,
     },
     rev,
     tab === 'runs' ? 8000 : 0,
-    lookup && query ? 230 : 0,
+    term ? 230 : 0,
     tab === 'relay',
   )
-  const rows = list.data?.sessions || []
+  const scope = pageScope({ agent: id, filter })
+  const visible = useRef<{ scope: string; rows: Session[] } | null>(null)
+  useLayoutEffect(() => {
+    if (list.error && denied(list.error)) {
+      lists.drop('agentpage:')
+      visible.current = null
+      return
+    }
+    if (!lookup || privateMode || visible.current?.scope !== scope) visible.current = null
+    if (lookup && !privateMode && list.data) visible.current = { scope, rows: list.data.sessions }
+  }, [scope, lookup, privateMode, list.data, list.error])
+  const local = useMemo(() => {
+    if (!term || privateMode || offset || list.data || (list.error && denied(list.error))) return []
+    return localTitles(
+      lists,
+      { agent: id, filter },
+      term,
+      visible.current?.scope === scope ? visible.current.rows : [],
+    )
+  }, [term, privateMode, offset, list.data, list.error, id, filter, scope])
+  // A successful gateway page owns its order, metadata matches, totals and pagination.
+  const rows = useMemo(() => {
+    if (!list.data) return local
+    if (!term) return list.data.sessions
+    return Array.from(new Map(list.data.sessions.map((s) => [s.id, s])).values())
+  }, [local, list.data, term])
+  const provisional = local.length > 0
+  const incomplete = !!(term && list.error && rows.length)
+  const lostSelection = !!(
+    lookup &&
+    cursor &&
+    !rows.some((s) => 'record-' + s.id === cursor && s.generation === selectionVersion.current)
+  )
+  useLayoutEffect(() => {
+    if (lookup && listPane.current) listPane.current.scrollTop = 0
+  }, [lookup, query, filter, offset])
+  useLayoutEffect(() => {
+    if (!lookup || !cursor || lostSelection || document.activeElement !== input.current) return
+    document.getElementById(cursor)?.scrollIntoView({ block: 'nearest' })
+  }, [lookup, rows, cursor, lostSelection])
+
   // A cache hit can render the rows on the first frame. Restore the selected row after initial focus.
   useEffect(() => {
     if (gearPage || lookup) input.current?.focus()
@@ -515,7 +576,7 @@ export function Vault(p: Props) {
       tabs.current?.querySelector<HTMLButtonElement>('[aria-pressed=true]')?.focus({ preventScroll: true })
   }, [tab])
   useEffect(() => {
-    if (!lookup || !list.data) return
+    if (!lookup || (!list.data && !provisional)) return
     if (!rows.length && offset > 0) {
       go(Math.max(0, offset - 100))
       return
@@ -523,6 +584,7 @@ export function Vault(p: Props) {
     const state = restore.current
     const el = listPane.current
     if (!state || !el) return
+    if (provisional && state.id && !rows.some((s) => s.id === state.id)) return
     restore.current = undefined
     if (state.query === query && state.filter === filter && state.offset === offset) {
       el.scrollTop = state.top
@@ -530,7 +592,7 @@ export function Vault(p: Props) {
       item?.focus({ preventScroll: true })
       item?.scrollIntoView({ block: 'nearest' })
     }
-  }, [list.data, lookup])
+  }, [list.data, lookup, provisional])
   function openOrders() {
     if (lookup) recent.set(id, { query, filter, offset, top: listPane.current?.scrollTop || 0, id: '' })
     p.outbox()
@@ -568,6 +630,20 @@ export function Vault(p: Props) {
   }, [id, tab, privateMode, src?.id, src?.generation])
   const inspect = tab === 'bio' ? guides : tab === 'skills' ? skills : tab === 'mcp' ? gear : list
   const timing = inspect.data && responseTiming.get(inspect.data)
+  const totalMs = timing && timing.total + (inspect.waitMs || 0)
+  function speedLabel() {
+    if (incomplete) return '仅本地'
+    if (provisional)
+      return (
+        <span>
+          <span className="searchOrigin">本地 · </span>补全中
+        </span>
+      )
+    if (inspect.error) return '失败'
+    if (inspect.syncing) return '更新中'
+    if (inspect.hit) return '缓存'
+    return totalMs == null ? '读取中' : totalMs + ' ms'
+  }
   const [metrics, showMetrics] = useState(false)
   const all =
     tab === 'skills'
@@ -624,10 +700,10 @@ export function Vault(p: Props) {
     }, [1600, 4200][retries.current])
     return () => clearTimeout(timer)
   }, [gear.data, src?.id, tab])
-  useEffect(() => {
+  useLayoutEffect(() => {
     place(undefined)
     setCursor('')
-  }, [tab, sourceId, query, provider, filter, offset, rev])
+  }, [tab, sourceId, query, provider, filter, offset, lookup ? 0 : rev])
   const switchTab = (page: Page) => {
     if (page === tab) return
     const state = page === 'sessions' ? recent.get(id) : undefined
@@ -697,11 +773,13 @@ export function Vault(p: Props) {
       err = failed(s.status),
       pinned = p.pins.some((v) => v.id === s.id)
     const task = live[s.id]?.tools?.filter((v) => v.phase === 'running').at(-1)
+    const title = label(s, privateMode)
+    const index = term && !privateMode ? title.toLowerCase().indexOf(term.toLowerCase()) : -1
     return (
       <div className="entryRow" key={s.id}>
         <button
           id={'record-' + s.id}
-          className={'row' + (cursor === 'record-' + s.id ? ' keyActive' : '')}
+          className={'row' + (!lostSelection && cursor === 'record-' + s.id ? ' keyActive' : '')}
           data-record={s.id}
           onClick={() => resume(s)}
         >
@@ -711,11 +789,19 @@ export function Vault(p: Props) {
           <span className="fill crop">
             <b>
               {s.unread && '● '}
-              {label(s, privateMode)}
+              {index < 0 ? (
+                title
+              ) : (
+                <>
+                  {title.slice(0, index)}
+                  <mark>{title.slice(index, index + term.length)}</mark>
+                  {title.slice(index + term.length)}
+                </>
+              )}
             </b>
             <small>
-              {s.category} · {s.id.slice(0, 6)} · {s.model || '默认模型'}　
-              {task ? '工具 ' + task.name : s.tokens ? fmt(s.tokens) + ' tokens' : ''}
+              {s.category} · {s.id.slice(0, 6)} · {s.model || '默认模型'}
+              {task ? ' · 工具 ' + task.name : s.tokens ? ' · ' + fmt(s.tokens) + ' tokens' : ''}
             </small>
           </span>
           <span className="recordTime">
@@ -730,7 +816,7 @@ export function Vault(p: Props) {
     )
   }
   const listView = (data: Session[], brief = false) => {
-    if (!list.data) return <Wait error={list.error} />
+    if (!list.data && !provisional) return <Wait error={list.error} />
     if (!data.length) return <Empty>{tab === 'runs' ? '当前没有运行中的会话' : '暂无匹配会话'}</Empty>
     if (brief || tab === 'runs') return data.map(session)
     const titleHits = query.trim() && !privateMode ? data.filter((s) => matches(query, label(s, false))) : []
@@ -790,10 +876,10 @@ export function Vault(p: Props) {
     )
       return
     const targets = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('.entryRow .row,.skillCell')]
-    const row = focused || targets.find((t) => t.id === cursor)
+    const row = focused || (!lostSelection && targets.find((t) => t.id === cursor)) || undefined
     e.preventDefault()
     if (e.key === 'Enter') {
-      if (!e.repeat) (row || targets[0])?.click()
+      if (!e.repeat && !lostSelection) (row || targets[0])?.click()
       return
     }
     const cols =
@@ -825,8 +911,9 @@ export function Vault(p: Props) {
     }
     function activate(next?: HTMLButtonElement) {
       if (!next || !next.isConnected || document.activeElement !== box) return
+      if (lookup) selectionVersion.current = rows.find((s) => s.id === next.dataset.record)?.generation
       setCursor(next.id)
-      next.scrollIntoView({ block: 'nearest' })
+      if (!lookup) next.scrollIntoView({ block: 'nearest' })
       if (gearPage && inventory[idx]) hoverSkill(inventory[idx], next, true)
     }
     if (gearPage && idx >= limit && idx < inventory.length) {
@@ -844,7 +931,7 @@ export function Vault(p: Props) {
           role="searchbox"
           aria-label={lookup ? '搜索该智能体的会话' : '查找名称、来源或能力'}
           aria-controls="vault-results"
-          aria-activedescendant={cursor || undefined}
+          aria-activedescendant={lostSelection ? undefined : cursor || undefined}
           onBlur={() => {
             setCursor('')
             place(undefined)
@@ -984,20 +1071,13 @@ export function Vault(p: Props) {
             </button>
             <button
               className="speedRead"
-              title="查看加载耗时"
+              data-search-state={incomplete ? 'partial' : provisional ? 'local' : undefined}
+              title={provisional && !incomplete ? '正在从网关补全其他匹配' : '查看加载耗时'}
               aria-expanded={metrics}
               onClick={() => showMetrics(!metrics)}
             >
               <Activity size={14} />
-              {inspect.error
-                ? '失败'
-                : inspect.syncing
-                  ? '更新中'
-                  : inspect.hit
-                    ? '缓存'
-                    : timing
-                      ? timing.total + ' ms'
-                      : '读取中'}
+              {speedLabel()}
             </button>
             <button title="刷新档案 · Alt+R" onClick={() => refresh(rev + 1)}>
               <RefreshCw size={17} />
@@ -1008,14 +1088,26 @@ export function Vault(p: Props) {
           </div>
           {metrics && (
             <div className="speedDetails" role="status">
-              {timing ? (
-                <>
-                  {inspect.hit ? '缓存 · 上次读取' : '最近读取'} {timing.total} ms　服务端（含网关）{' '}
-                  {timing.server} ms　其余耗时（含传输和解析） {Math.max(0, timing.total - timing.server)} ms
-                </>
-              ) : (
-                inspect.error || '正在等待响应'
-              )}
+              {inspect.error ||
+                (provisional ? (
+                  '已显示本地标题匹配，正在等待网关补全。'
+                ) : timing ? (
+                  <>
+                    {inspect.waitMs ? (
+                      <>
+                        搜索总计 {totalMs} ms　输入等待 {inspect.waitMs} ms　请求
+                      </>
+                    ) : inspect.hit ? (
+                      '缓存 · 上次读取'
+                    ) : (
+                      '最近读取'
+                    )}{' '}
+                    {timing.total} ms　服务端（含网关） {timing.server} ms　其余耗时（含传输和解析）{' '}
+                    {Math.max(0, timing.total - timing.server)} ms
+                  </>
+                ) : (
+                  '正在等待响应'
+                ))}
               　Alt R 重新读取
             </div>
           )}
@@ -1104,11 +1196,22 @@ export function Vault(p: Props) {
           {lookup && (
             <>
               {searchBar}
+              {incomplete && (
+                <div className="searchNotice" role="status">
+                  网关未同步，仅显示本地结果，可能不完整。
+                  <button onClick={() => refresh(rev + 1)}>重试 · Alt R</button>
+                </div>
+              )}
+              {lostSelection && !list.error && list.data && (
+                <div className="searchNotice" role="status">
+                  所选会话已变更，请按 ↑ ↓ 重新选择。
+                </div>
+              )}
               <div
                 ref={listPane}
                 id="vault-results"
                 className="scroll vaultBody"
-                key={offset + filter + query}
+                aria-busy={!!term && !list.error && (!list.data || !!list.syncing)}
               >
                 {listView(rows)}
               </div>

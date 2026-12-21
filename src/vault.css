@@ -478,6 +478,27 @@ dialog.vault::backdrop {
 .gearSource select {
   flex: 1;
 }
+.entryRow mark {
+  color: #84f3ff;
+  background: #28c6ea26;
+  border-radius: 3px;
+}
+.vaultTitle .speedRead[data-search-state='local'] {
+  color: #88e5ff;
+}
+.searchNotice,
+.vaultTitle .speedRead[data-search-state='partial'] {
+  color: #ffd59b;
+}
+.searchNotice {
+  padding: 8px 24px 0;
+  font-size: 13px;
+}
+.searchNotice button {
+  color: #91e6ff;
+  margin-left: 6px;
+}
+.searchNotice + .vaultBody,
 .vaultSearch + .vaultBody,
 .equipInfo + .vaultBody {
   padding-top: 7px;
@@ -797,6 +818,9 @@ main.hidden .radioNear {
   .equipInfo {
     margin: 8px 12px 0;
   }
+  .searchNotice {
+    padding-inline: 12px;
+  }
   .inventory {
     grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
   }
@@ -805,7 +829,7 @@ main.hidden .radioNear {
     gap: 0;
   }
   .entryRow .row {
-    padding: 11px 1px;
+    padding: 11px 7px 11px 9px;
     gap: 7px;
     font-size: 14px;
   }
@@ -1085,6 +1109,7 @@ main.hidden .radioNear {
   color: #88efcf;
   white-space: nowrap;
   padding: 6px;
+  border-radius: 6px;
 }
 .speedDetails {
   background: #0b2134;
@@ -1101,6 +1126,11 @@ main.hidden .radioNear {
     padding: 2px;
   }
   .speedRead svg {
+    display: none;
+  }
+}
+@media (max-width: 420px) {
+  .speedRead .searchOrigin {
     display: none;
   }
 }

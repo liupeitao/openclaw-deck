@@ -42,6 +42,16 @@ export class ReadCache {
   sweep() {
     for (const [k, v] of this.entries) if (Date.now() - v.time >= this.lifetime) this.remove(k)
   }
+  // A read-only view of related pages. Searching must not extend cache lifetimes.
+  values<T>(prefix: string): T[] {
+    if (!this.enabled) return []
+    this.sweep()
+    return [...this.entries]
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, entry]) => entry)
+      .sort((a, b) => b.time - a.time)
+      .map((entry) => entry.value as T)
+  }
   peek<T>(key: string) {
     const e = this.entries.get(key)
     if (!e) return

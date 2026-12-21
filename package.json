@@ -1,7 +1,7 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "4.4.1",
+  "version": "4.4.2",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
@@ -18,6 +18,7 @@
     "reading": "node tests/reading.mjs",
     "keyboard": "node tests/keyboard.mjs",
     "bench:profile": "node tests/profile-speed.mjs",
+    "bench:search": "node tests/instant-search.mjs",
     "bench:reopen": "node tests/reopen.mjs",
     "cache": "node tests/cache.mjs",
     "catalog": "node tests/catalog.mjs"
