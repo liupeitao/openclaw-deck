@@ -1,3 +1,4 @@
+import { Bounties } from './bounties.mjs'
 import { inspectRepo } from './academy.mjs'
 import { isEngineer } from './codex.mjs'
 import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
@@ -33,6 +34,7 @@ export const safeError = (e) =>
     .slice(0, 290)
 export class Board {
   constructor({
+    bounties = new Bounties(),
     library = new Library(),
     cronWrite,
     emit = () => {},
@@ -45,6 +47,7 @@ export class Board {
     this.compactSession = compactSession
     this.compacting = new Set()
     this.sending = new Map()
+    this.bounties = bounties
     this.library = library
     this.emit = emit
     this.audit = audit
@@ -330,6 +333,10 @@ export class Board {
   }
   async handle(action, b) {
     if (action === 'snapshot') return this.overview(['core', 'jobs'].includes(b?.part) ? b.part : 'all')
+    if (action === 'sources') return this.bounties.catalog()
+    if (action === 'discover') return this.bounties.discover(b)
+    if (action === 'bounties') return this.bounties.list(b)
+    if (action === 'bounty') return this.bounties.detail(b)
     if (action === 'academy') return this.once('academy:' + b.path, () => inspectRepo(this.library, b.path))
     if (action === 'local') return this.library.read(b.path)
     if (action === 'browse') return this.library.list(b)

@@ -6,6 +6,7 @@ import { Vault, warmAgent, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
 import { findEngineer } from '../server/codex.mjs'
 import { hubs, type WorkSite } from './atlas'
+import { Bounties } from './bounties'
 import { Academy } from './academy'
 import { realms, type Realm } from './realms'
 import { districts } from './atlas'
@@ -818,6 +819,10 @@ function App() {
   }
   function enterRealm(id: Realm, path = '') {
     realmFrom.current = panel === 'atlas' || panel === 'facility' ? panel : null
+    if (id === 'bounties') {
+      open(id)
+      return
+    }
     if (id === 'academy') {
       study(path)
       open(id)
@@ -1617,6 +1622,15 @@ function App() {
         />
       )}
       {flight && <Instruments enter={enterRealm} where={flight} agents={agents} map={() => open('atlas')} />}
+      {(panel === 'bounties' || (panel === 'chat' && returnRoom.current === 'bounties')) && (
+        <Bounties
+          hidden={panel === 'chat'}
+          close={exitRealm}
+          prepare={prepareStudy}
+          agents={agents}
+          chosen={selected}
+        />
+      )}
       {panel === 'academy' && (
         <Academy
           path={coursePath}

@@ -18,7 +18,7 @@ export const realms = [
     z: -319,
     y: 21,
     color: '#ff9676',
-    info: '悬赏令 · 小西 / GitLab / Gitee · Issue PR 工作',
+    info: '悬赏令 · 最近仓库 · Gitee · Issue PR 工作',
     radius: 75,
   },
   {

@@ -9,6 +9,7 @@
     "test": "node --test tests/*.test.mjs",
     "smoke": "node tests/browser.mjs",
     "integration": "node tests/gateway.mjs",
+    "bounties": "node tests/bounties.mjs",
     "academy": "node tests/academy.mjs",
     "scroll-map": "node tests/scroll-map.mjs",
     "flight": "node tests/flight.mjs",
