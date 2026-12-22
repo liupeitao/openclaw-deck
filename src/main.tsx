@@ -6,6 +6,7 @@ import { Vault, warmAgent, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
 import { findEngineer } from '../server/codex.mjs'
 import { hubs, type WorkSite } from './atlas'
+import { Academy } from './academy'
 import { realms, type Realm } from './realms'
 import { districts } from './atlas'
 import { Atlas, Crew, Instruments } from './navigation'
@@ -86,6 +87,7 @@ import './missions.css'
 import './reading.css'
 
 type Panel =
+  | Realm
   | 'missions'
   | 'orders'
   | 'vault'
@@ -161,6 +163,9 @@ function App() {
     [thread, setThread] = useState<Thread>(),
     [job, chooseJob] = useState<Job>()
   const [book, bookAt] = useState<{ id: string; page: Page; target?: string }>()
+  const [coursePath, study] = useState('')
+  const realmFrom = useRef<Panel>(null),
+    returnRoom = useRef<Panel>(null)
   const backToVault = useRef(false)
   const [picked, setPicked] = useState(''),
     [prefs, setPrefs] = useState(preferences)
@@ -605,6 +610,7 @@ function App() {
   }
   function open(p: Panel) {
     if (p === 'chat' && panel !== 'chat') {
+      returnRoom.current = realms.some((d) => d.id === panel) ? panel : null
       backToVault.current = panel === 'vault'
       backToOrders.current = panel === 'orders'
     }
@@ -794,7 +800,29 @@ function App() {
     }
     start(a)
   }
-  function enterRealm(id: Realm) {
+  function prepareStudy(id: string, text: string, base?: string) {
+    const agent = agents.find((a) => a.id === id)
+    if (!agent) return '请先在网关添加对应智能体，或刷新名单。'
+    if (!online || !data.write) return '网关离线或处于只读模式。'
+    if (drafts.get(id)?.trim()) return agent.name + ' 已有未发送的草稿，请先处理。'
+    drafts.set(id, text)
+    if (base) bases.set(id, base)
+    else bases.delete(id)
+    start(agent)
+    return ''
+  }
+  function exitRealm() {
+    const dest = realmFrom.current
+    if (dest === 'facility') restore(true)
+    open(dest)
+  }
+  function enterRealm(id: Realm, path = '') {
+    realmFrom.current = panel === 'atlas' || panel === 'facility' ? panel : null
+    if (id === 'academy') {
+      study(path)
+      open(id)
+      return
+    }
     launch(districts.length + realms.findIndex((d) => d.id === id))
   }
   function arrive(hub: number) {
@@ -843,6 +871,10 @@ function App() {
     start(target)
   }
   function leaveChat() {
+    if (returnRoom.current) {
+      open(returnRoom.current)
+      return
+    }
     if (backToOrders.current) {
       open('orders')
       return
@@ -1575,6 +1607,7 @@ function App() {
             close()
           }}
           go={visit}
+          study={(path) => enterRealm('academy', path)}
           ask={online && data.write && selected ? askAbout : undefined}
           review={online && data.write && engineer ? (path) => askAbout(path, true, engineer) : undefined}
           engineerName={engineer?.name}
@@ -1584,6 +1617,15 @@ function App() {
         />
       )}
       {flight && <Instruments enter={enterRealm} where={flight} agents={agents} map={() => open('atlas')} />}
+      {panel === 'academy' && (
+        <Academy
+          path={coursePath}
+          choose={study}
+          close={exitRealm}
+          prepare={prepareStudy}
+          teacher={agents.some((a) => a.id === 'yanzhou')}
+        />
+      )}
       {panel === 'atlas' && (
         <Atlas
           enter={enterRealm}

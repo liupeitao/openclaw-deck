@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Clock,
   CodeXml,
+  GraduationCap,
   Cpu,
   Database,
   File,
@@ -258,6 +259,7 @@ export function Facility({
   close,
   go,
   ask,
+  study,
   review,
   engineerName,
   isEngineer,
@@ -271,6 +273,7 @@ export function Facility({
   close: () => void
   go: (hub: number) => void
   ask?: (path: string, dir: boolean) => void
+  study: (path: string) => void
   review?: (path: string) => void
   engineerName?: string
   isEngineer: boolean
@@ -500,6 +503,11 @@ export function Facility({
       if (e.altKey && !e.ctrlKey && ['ArrowUp', 'ArrowLeft', 'Home'].includes(e.key)) {
         e.preventDefault()
         if (!e.repeat) back(e.key === 'Home' ? 0 : e.key === 'ArrowLeft' ? here?.via : undefined)
+        return
+      }
+      if (e.altKey && !e.ctrlKey && e.code === 'KeyA' && path) {
+        e.preventDefault()
+        if (!e.repeat) study(path)
         return
       }
       if (e.altKey && !e.ctrlKey && e.code === 'KeyC' && path && review) {
@@ -745,6 +753,17 @@ export function Facility({
               {deep ? '深搜 · ' : ''}
               {showing.length} 项{items.partial ? ' · 部分目录' : ''}
             </span>
+            {path && (
+              <button
+                className="ico"
+                aria-label="书院拆解"
+                onClick={() => study(path)}
+                title="问津书院 · 拆读当前项目 Alt+A"
+                aria-keyshortcuts="Alt+A"
+              >
+                <GraduationCap size={19} />
+              </button>
+            )}
             {path && ask ? (
               <>
                 {review && (

@@ -1,3 +1,4 @@
+import { inspectRepo } from './academy.mjs'
 import { isEngineer } from './codex.mjs'
 import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
 import { profile, prepareRelay } from './profile.mjs'
@@ -329,6 +330,7 @@ export class Board {
   }
   async handle(action, b) {
     if (action === 'snapshot') return this.overview(['core', 'jobs'].includes(b?.part) ? b.part : 'all')
+    if (action === 'academy') return this.once('academy:' + b.path, () => inspectRepo(this.library, b.path))
     if (action === 'local') return this.library.read(b.path)
     if (action === 'browse') return this.library.list(b)
     if (action === 'projects') return this.once('projects', () => this.library.projects())
