@@ -896,7 +896,15 @@ function App() {
       return
     }
     if (panel) close()
-    if (index != null || station === -2) field.clear()
+    const emptyGreeting =
+      station != null &&
+      field.route &&
+      !field.session &&
+      !field.route.ref &&
+      !field.route.visitor &&
+      !field.posting &&
+      !text.trim()
+    if (index != null || station === -2 || emptyGreeting) field.clear()
     if (index != null && agents[index] && squad.includes(agents[index].id))
       deploy(squad.filter((a) => a !== agents[index].id))
     if (station === -2) hide(false)
@@ -1112,6 +1120,11 @@ function App() {
       if (e.code === 'KeyT' && field.route) {
         e.preventDefault()
         expandField()
+        return
+      }
+      if (e.code === 'KeyT' && flight?.gate && neighbor) {
+        e.preventDefault()
+        interact(neighbor.id)
         return
       }
       if (e.code === 'KeyT' && floating && followed) {
@@ -1529,7 +1542,7 @@ function App() {
             field={field}
             log={() => showOrders(field.route?.ref)}
             privateMode={prefs.privateMode}
-            near={neighbor?.id === bubbleAgent.id}
+            near={!flight?.gate && neighbor?.id === bubbleAgent.id}
             readOnly={!online || !data.write}
             expand={() => (field.route ? expandField() : interact(bubbleAgent.id))}
             talk={() => sayTo(bubbleAgent)}
@@ -2041,7 +2054,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 4.6.1 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 5.0.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

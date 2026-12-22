@@ -163,13 +163,23 @@ export async function inspectRepo(library, input) {
         if (f.path === 'package.json') {
           try {
             const pkg = JSON.parse(file.content)
+            const start = pkg.scripts?.start
+            const script =
+              typeof start === 'string' &&
+              start.trim().match(/^(?:node|tsx|ts-node|bun|deno run)\s+(?:\.\/)?([\w][\w./-]*)(?:\s|$)/)?.[1]
             for (const target of [
               pkg.source,
               pkg.main,
               pkg.module,
-              typeof pkg.bin === 'string' ? pkg.bin : null,
+              ...(typeof pkg.bin === 'string' ? [pkg.bin] : Object.values(pkg.bin || {})),
+              script,
             ]) {
-              if (typeof target === 'string' && index.has(target.replace(/^\.\//, ''))) {
+              if (
+                typeof target === 'string' &&
+                code.test(target) &&
+                index.has(target.replace(/^\.\//, '')) &&
+                !test.test(target)
+              ) {
                 declared = target.replace(/^\.\//, '')
                 break
               }
@@ -186,7 +196,11 @@ export async function inspectRepo(library, input) {
     if (file && !steps.some((s) => s.path === file.path)) steps.push({ stage, path: file.path, why, prompt })
   }
   const first = (type) => files.find((f) => f.type === type)
-  const main = index.get(declared) || first('entry') || first('module')
+  const main =
+    index.get(declared) ||
+    files.find((f) => f.type === 'entry' && f.imports.length) ||
+    first('entry') ||
+    first('module')
   add(first('readme'), '辨用途', '从项目自己的说明确认目标、用法和限制。', '使用者给它什么，又能得到什么？')
   add(
     first('manifest'),
@@ -204,7 +218,7 @@ export async function inspectRepo(library, input) {
   for (let n = 0; n < 3 && cursor; n++) {
     const prev = cursor
     const edge = prev.imports
-      .filter((e) => !steps.some((s) => s.path === e.path))
+      .filter((e) => index.get(e.path).type !== 'test' && !steps.some((s) => s.path === e.path))
       .sort((a, b) => index.get(b.path).imports.length - index.get(a.path).imports.length)[0]
     if (!edge) break
     cursor = index.get(edge.path)
@@ -215,17 +229,49 @@ export async function inspectRepo(library, input) {
       '沿导入的符号回到上一文件，找出它实际在哪里被调用。',
     )
   }
-  const hub = files.filter((f) => f.usedBy.length).sort((a, b) => b.usedBy.length - a.usedBy.length)[0]
+  const route = new Set(steps.map((s) => s.path))
+  const hub = files
+    .filter((f) => f.type !== 'test' && !steps.some((s) => s.path === f.path))
+    .map((f) => ({ path: f.path, usedBy: f.usedBy.filter((p) => index.get(p).type !== 'test') }))
+    .filter(
+      (f) =>
+        f.usedBy.length > 1 &&
+        (f.usedBy.some((path) => route.has(path)) ||
+          index.get(f.path).imports.some((e) => route.has(e.path))),
+    )
+    .sort((a, b) => b.usedBy.length - a.usedBy.length)[0]
   if (hub)
     add(
       hub,
       '看枢纽',
-      '采样内有 ' + hub.usedBy.length + ' 个文件引用此处。',
+      '采样内有 ' + hub.usedBy.length + ' 个非测试文件引用此处。',
       '如果改变它的返回值，哪些使用方会受影响？',
     )
+  const specs = files.filter(
+    (f) =>
+      f.type === 'test' && !/^(?:fixtures?|helpers?|samples?|setup|utils?)(?:\.|$)/i.test(basename(f.path)),
+  )
+  // Many suites reach production files through a shared fixture. Prefer a named
+  // test covering this route over a direct test of a side module.
   const spec =
-    files.find((f) => f.type === 'test' && f.imports.some((e) => steps.some((s) => s.path === e.path))) ||
-    first('test')
+    specs
+      .map((file) => {
+        const names = basename(file.path).split(/[._-]/)
+        const direct = new Set(file.imports.map((e) => e.path))
+        const indirect = new Set(
+          file.imports.flatMap((e) => {
+            const helper = index.get(e.path)
+            return helper.type === 'test' ? helper.imports.map((i) => i.path) : []
+          }),
+        )
+        let score = Number(names.includes('test') || names.includes('spec'))
+        for (const path of route) {
+          if (!direct.has(path) && !indirect.has(path)) continue
+          score += (direct.has(path) ? 4 : 1) + (names.includes(basename(path, extname(path))) ? 6 : 0)
+        }
+        return { file, score }
+      })
+      .sort((a, b) => b.score - a.score)[0]?.file || first('test')
   add(spec, '验理解', '按测试目录、文件名和对路线的引用筛选。', '找一个断言，预测输入变化后它是否会失败。')
   return { name: basename(full), path: full, partial, dirs, languages, files, steps }
 }

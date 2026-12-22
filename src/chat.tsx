@@ -111,6 +111,7 @@ export function Chat({
   outbox: () => void
 }) {
   const { agent, session: s } = thread
+  const lecturer = agent.id === 'yanzhou'
   const engineer = isEngineer(agent.id)
   const draftKey = s?.id || thread.draft || agent.id
   const [text, setText] = useState(drafts.get(draftKey) || '')
@@ -711,14 +712,22 @@ export function Chat({
                     </span>
                   )}
                   <b>
-                    {s ? '这个会话还没有文字消息' : engineer ? '一起看看代码。' : '我在。想一起做点什么？'}
+                    {s
+                      ? '这个会话还没有文字消息'
+                      : lecturer
+                        ? '我是砚舟。今天想读懂哪段代码？'
+                        : engineer
+                          ? '一起看看代码。'
+                          : '我在。想一起做点什么？'}
                   </b>
                   <p>
                     {baseDir
                       ? '路径已写入草稿，工作目录和访问权限保持不变。'
-                      : engineer
-                        ? '独立的 OpenClaw 会话 · 可附上文件，或从项目目录发起审查。'
-                        : '输入消息开始对话，或先选一个起点。'}
+                      : lecturer
+                        ? '从书院带来一门课，或贴一段脱敏代码。我会先请你猜，再一起核对。'
+                        : engineer
+                          ? '独立的 OpenClaw 会话 · 可附上文件，或从项目目录发起审查。'
+                          : '输入消息开始对话，或先选一个起点。'}
                   </p>
                   {blocked && blocked.length > 0 && (
                     <details className="codexWarning">
@@ -729,9 +738,11 @@ export function Chat({
                   )}
                   {!s && !restricted && !text && (
                     <div className="starters">
-                      {(engineer
-                        ? Object.keys(engineeringPrompts)
-                        : ['规划今天的工作', '检查项目进度', '整理最近的文件']
+                      {(lecturer
+                        ? ['带我寻找项目入口', '如何追踪一次请求？', '出一道读码练习题']
+                        : engineer
+                          ? Object.keys(engineeringPrompts)
+                          : ['规划今天的工作', '检查项目进度', '整理最近的文件']
                       ).map((q) => (
                         <button
                           key={q}

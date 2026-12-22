@@ -17,6 +17,10 @@ npm test
 浏览器脚本使用 Playwright。下面以 Linux 安装路径为例，按实际情况设置 Chrome 和 FFmpeg 路径。集成测试还依赖能从 PATH 启动的 OpenClaw CLI。请在独立测试环境中运行。
 
 ```bash
+CHROME=/opt/google/chrome/chrome npm run scroll-map
+CHROME=/opt/google/chrome/chrome npm run academy
+CHROME=/opt/google/chrome/chrome npm run bounties
+CHROME=/opt/google/chrome/chrome npm run range
 CHROME=/opt/google/chrome/chrome npm run codex
 CHROME=/opt/google/chrome/chrome npm run cache
 CHROME=/opt/google/chrome/chrome npm run bench:reopen
@@ -38,6 +42,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 ```
 
 ## 验证范围
+
+[v5.0.0 验证记录](../evidence/atlas-5.0.0.md)覆盖地图导航、书院与讲师、悬赏令、飞靶和原场景回归。测试使用模拟网关、临时目录和替代请求函数。接入新来源前先看[任务接口说明](realms.md)。
 
 [v4.6.1 验证记录](../evidence/clawdex-4.6.1.md)覆盖 [Clawdex 浏览器测试](../tests/codex.mjs)和[配置脚本测试](../tests/codex-setup.test.mjs)。前者使用模拟网关，后者使用临时目录与模拟 CLI。
 

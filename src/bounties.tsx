@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { ArrowUpRight, CircleDot, GitPullRequest, RefreshCw, ScrollText, Send, Upload } from 'lucide-react'
 import { api, matches, type Agent } from './api'
 import { Modal, SearchBox, Empty } from './ui'
+import { lists } from './cache'
 import { Rich } from './content'
 import { scrollReading } from './readKeys'
 import type { Prepare } from './academy'
@@ -189,34 +190,51 @@ export function Bounties({
   async function load(driver: Source, fresh = false) {
     const { id } = driver
     if (loads.current.has(id) || id === imports.id) return
+    const cacheKey = 'bountyList:' + JSON.stringify(driver)
+    const previous = pages[id] || lists.reuse<Page>(cacheKey, 120000)
+    if (!fresh && previous && Date.now() - previous.at < 30000) {
+      record((old) => ({ ...old, [id]: previous }))
+      return
+    }
+    if (fresh) lists.drop(cacheKey)
     loads.current.add(id)
-    record((old) => ({ ...old, [id]: { ...old[id], items: old[id]?.items || [], loading: true } }))
+    record((old) => ({
+      ...old,
+      [id]: { ...previous, items: previous?.items || [], at: previous?.at || 0, loading: true },
+    }))
+    function save(page: Page) {
+      if (!mounted.current) return
+      if (!page.loading && !page.warning && !page.stale) void lists.read(cacheKey, async () => page)
+      record((old) => ({ ...old, [id]: page }))
+    }
     try {
       if (!driver.recent) {
         const page = await api<Page>('bounties', { id, fresh })
-        record((old) => ({ ...old, [id]: page }))
+        save(page)
         return
       }
       const projects = new Set<string>()
       const results: Ticket[] = []
+      const checked = new Set<string>()
       const warnings: string[] = []
       let cursor: number | null = 1,
         done = 0,
         stop = false
       const render = (loading: boolean) =>
-        record((old) => ({
-          ...old,
-          [id]: {
-            items: [...results],
-            at: Date.now(),
-            loading,
-            done,
-            projects: [...projects],
-            warning:
-              warnings.slice(0, 2).join(' · ') +
-              (warnings.length > 2 ? ' 等 ' + warnings.length + ' 项提示' : ''),
-          },
-        }))
+        save({
+          items:
+            loading && previous
+              ? results.concat(previous.items.filter((t) => !checked.has(t.project)))
+              : [...results],
+          at: Date.now(),
+          loading,
+          done,
+          projects:
+            loading && previous?.projects ? [...new Set([...projects, ...previous.projects])] : [...projects],
+          warning:
+            warnings.slice(0, 2).join(' · ') +
+            (warnings.length > 2 ? ' 等 ' + warnings.length + ' 项提示' : ''),
+        })
       while (mounted.current && cursor && !stop) {
         const catalog: { projects: string[]; next: number | null; partial: boolean } = await api('discover', {
           id,
@@ -233,6 +251,7 @@ export function Bounties({
             const repo = queue.shift()!
             try {
               const page = await api<Page>('bounties', { id, project: repo, fresh })
+              checked.add(repo)
               results.push(...page.items)
               if (page.warning) warnings.push(repo + ' · ' + page.warning)
               if (page.warning?.includes('429')) stop = true
@@ -295,7 +314,7 @@ export function Bounties({
   const rows = shown
     .flatMap((s) => (pages[s.id]?.items || []).map((t) => ({ ...t, source: s })))
     .sort((a, b) => b.updated - a.updated)
-  const projects = shown.flatMap((s) => pages[s.id]?.projects || [])
+  const projects = [...new Set(shown.flatMap((s) => pages[s.id]?.projects || []))]
   const visible = rows.filter(
     (t) =>
       (!project || !projects.includes(project) || t.project === project) &&

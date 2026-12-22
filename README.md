@@ -1,4 +1,4 @@
-# OpenClaw Deck · 星港工程师
+# OpenClaw Deck · 星港全舆图
 
 ## Motivation
 
@@ -6,14 +6,19 @@
 
 ## Effect
 
-[观看 24.5 秒演示 · MP4](docs/demo.mp4)　三个智能体分别核对潮位数据。Orbit 发现东港潮峰提前了 18 分钟，飞到身边交回日报。点气泡里的文件就能核对原表。演示全程使用模拟数据。
+按 **M** 展开星港全舆图。点地名直接进门，也可以选航线，飞到书院门前找戴斗笠的砚舟。
 
-[![Orbit 飞回汇报，右侧仍能看到其他两位成员的进度。点击观看演示](docs/demo.jpg)](docs/demo.mp4)
+[![星港全舆图，西北问津书院、东北云阙关、南面鸣镝泽。点击查看三地指南](docs/atlas.webp)](docs/realms.md)
+
+[观看 24.5 秒协作演示 · v4.5 · MP4](docs/demo.mp4)　三个智能体分别核对潮位数据。Orbit 发现东港潮峰提前了 18 分钟，飞到身边交回日报。点气泡里的文件就能核对原表。演示全程使用模拟数据。
 
 ## Highlight
 
 | 想做什么 | 在甲板上怎么做 |
 | --- | --- |
+| 看懂手头的代码 | 在项目目录按 **Alt+A** 生成读码路线，按 **V** 读原文、**T** 请教砚舟 |
+| 查看近期项目的 Issue 和 PR | 在[云阙关](docs/realms.md)接入 Gitee，搜索、读详情、选智能体起草分析请求 |
+| 休息一下 | 去鸣镝泽打 45 秒飞靶，**Tab** 瞄准、**空格** 射击 |
 | 继续上次对话，或者另开话题 | 按 **X** 搭话，按 **Shift+X** 新开会话 |
 | 找到某个智能体的记录和能力 | 按 **J** 搜会话，按 **I** 查档案、技能和 MCP 工具 |
 | 同时交给几个人处理 | 按 **G** 组队，最多 4 位成员各自执行，按 **U** 看进度 |
@@ -34,6 +39,6 @@
 ## Link
 
 - [启动与对话](docs/usage.md) · [快捷键速查](docs/keyboard.md) · [档案与转达](docs/agents.md) · [协作与汇报](docs/tasks.md)
-- [街区与飞行](docs/city.md) · [附件与预览](docs/files.md) · [权限、缓存与排障](docs/operations.md)
-- [开发与验证](docs/development.md) · [验证记录](evidence/2026-12-22.md) · [美术资源](ASSETS.md)
+- [书院、悬赏与飞靶](docs/realms.md) · [街区与飞行](docs/city.md) · [附件与预览](docs/files.md) · [权限、缓存与排障](docs/operations.md)
+- [开发与验证](docs/development.md) · [验证记录](evidence/atlas-5.0.0.md) · [美术资源](ASSETS.md)
 - [里程碑](MILESTONES.md) · [维护约定](AGENTS.md) · [当前基线](MEMORY.md) · [版本沿革](memory/2026-12-22.md)

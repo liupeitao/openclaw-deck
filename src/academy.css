@@ -183,7 +183,9 @@ dialog.scholar {
   gap: 8px;
   flex-wrap: wrap;
 }
-.fileTile div span {
+.fileTile div button {
+  width: auto;
+  gap: 6px;
   font: 12px var(--mono);
   background: #24516266;
   color: #cce3ea;
@@ -293,4 +295,18 @@ dialog.scholar {
   .shelf .row kbd {
     display: none;
   }
+}
+.branch {
+  display: flex;
+  align-items: stretch;
+}
+.branch > button:first-child:not(:only-child) {
+  width: 63px;
+  flex-shrink: 0;
+}
+.branch > button:last-child {
+  min-width: 0;
+}
+.branch > button:first-child:hover em {
+  text-decoration: underline;
 }

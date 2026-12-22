@@ -14,7 +14,8 @@ type Vehicle = {
 }
 function automaton(parent: T.Scene, glow: Flare, index: number, id: string): Vehicle {
   const engineer = isEngineer(id)
-  const type = engineer ? 7 : 1 + ((index - 1) % 6)
+  const teacher = id === 'yanzhou'
+  const type = teacher ? 8 : engineer ? 7 : 1 + ((index - 1) % 6)
   const coat = new T.Color(suit(id, index))
   const shell = mat(engineer ? 0xe9f3ff : coat.getHex(), 0.42, 0.23)
   const trim = mat(coat.clone().multiplyScalar(0.48).getHex(), 0.67, 0.33)
@@ -80,7 +81,14 @@ function automaton(parent: T.Scene, glow: Flare, index: number, id: string): Veh
       box(face, emitter, 0.044, 0.023, 0.024, side * (0.29 + j * 0.055), -0.155, 0.016)
     const pad = armor(wing, carbon, 0.257, 0.47, 0.47, side * 0.115, -0.16, 0)
     pad.rotation.z = side * 0.51
-    if (engineer) {
+    if (teacher) {
+      armor(wing, shell, 0.38, 0.54, 0.49, side * 0.17, -0.18, 0.06, 0.12)
+      const scroll = group(wing, side * 0.24, -0.26, 0.32)
+      scroll.rotation.z = side * 0.28
+      disk(scroll, mat(0xe9be78), 0.12, 0.71, 0, 0, 0, 14)
+      for (const end of [-1, 1]) disk(scroll, carbon, 0.14, 0.08, 0, end * 0.32, 0, 14)
+      disk(scroll, plasma, 0.126, 0.055, 0, 0, 0, 14)
+    } else if (engineer) {
       armor(wing, shell, 0.4, 0.41, 0.54, side * 0.21, 0.035, -0.095, 0.13)
       armor(wing, carbon, 0.32, 0.43, 0.38, side * 0.292, -0.329, 0.065, 0.126)
       armor(wing, shell, 0.37, 0.224, 0.48, side * 0.29, -0.41, 0.09)
@@ -151,15 +159,31 @@ function automaton(parent: T.Scene, glow: Flare, index: number, id: string): Veh
     disk(face, black, 0.069, 0.121, 0, 0, 0.035, 32).rotation.x = Math.PI * 0.5
     glow(face, coat.getHex(), 0, 0, 0.104, 0.98)
   }
-  if (!engineer && (index > 6 || type === 4)) {
+  if (teacher) {
+    const gold = lit(0xffcc75)
+    const hat = group(body, 0, 0.68, 0)
+    hat.rotation.x = -0.07
+    mesh(hat, new T.ConeGeometry(1.09, 0.49, 32), mat(0xc78235, 0.25, 0.42), 0, 0.22)
+    disk(hat, gold, 1.08, 0.04, 0, -0.015, 0, 32)
+    disk(hat, carbon, 1.02, 0.04, 0, -0.045, 0, 32)
+    for (let i = 0; i < 16; i++) {
+      const rib = group(hat)
+      rib.rotation.y = (i * Math.PI) / 8
+      box(rib, gold, 0.016, 0.018, 1.15, 0, 0.23, 0.514).rotation.x = 0.424
+    }
+    disk(hat, carbon, 0.11, 0.08, 0, 0.49, 0, 10)
+    disk(hat, gold, 0.014, 0.38, 0.975, -0.201, 0.13, 5)
+    disk(hat, lit(0xff6042), 0.056, 0.21, 0.975, -0.41, 0.13, 9)
+  }
+  if (!teacher && !engineer && (index > 6 || type === 4)) {
     const ring = mesh(body, new T.TorusGeometry(0.36 + (index % 3) * 0.1, 0.026, 6, 36), plasma, 0, 1.077, 0)
     ring.rotation.x = Math.PI / 2 + 0.1
     ring.rotation.y = ((index % 4) - 2) * 0.21
   }
-  if (!engineer && index > 12)
+  if (!teacher && !engineer && index > 12)
     for (const side of [-1, 1])
       armor(body, edge, 0.156, 0.55, 0.24, side * 0.726, 0.37, -0.286).rotation.z = -side * 0.5
-  if (!engineer && index > 18) box(body, emitter, 0.11, 0.73, 0.11, 0, 0.69, -0.27)
+  if (!teacher && !engineer && index > 18) box(body, emitter, 0.11, 0.73, 0.11, 0, 0.69, -0.27)
   const rig = engineer ? consoleRig(actor, body, face, glow) : undefined
   batch(body)
   batch(face)
@@ -224,7 +248,10 @@ export function fleet(scene: T.Scene, glow: Flare) {
     let c = craft.get(a.id)
     if (c) return c
     const frame = group(scene)
-    const ship = index === 0 && !isEngineer(a.id) ? lobster(scene, glow) : automaton(scene, glow, index, a.id)
+    const ship =
+      index === 0 && !isEngineer(a.id) && a.id !== 'yanzhou'
+        ? lobster(scene, glow)
+        : automaton(scene, glow, index, a.id)
     frame.add(ship.actor)
     frame.userData.agent = a.id
     const map = canvasMap(512, 80, (ctx) => {
@@ -305,7 +332,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
         return
       const slot = members.indexOf(agent.id)
       const assigned = slot >= 0
-      const loc = locationOf(i)
+      const loc = locationOf(i, agent.id)
       goal.set(loc.x, loc.y - 0.85, loc.z)
       if (!main && !assigned && goal.distanceTo(eye.position) > 59) return
       if (main) goal.copy(point)

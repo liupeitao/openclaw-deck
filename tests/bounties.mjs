@@ -7,6 +7,15 @@ const sources = [
   { id: 'reef', kind: 'gitee', name: '近月仓库', recent: true },
   { id: 'star', kind: 'json', name: '星港工坊', endpoint: 'https://example.test/tickets' },
 ]
+let release,
+  notify,
+  delayed = false
+const refreshing = new Promise((resolve) => {
+  notify = resolve
+})
+const pause = new Promise((resolve) => {
+  release = resolve
+})
 const bounties = new Bounties({
   sources,
   request: async (url) => {
@@ -14,6 +23,10 @@ const bounties = new Bounties({
       return Response.json([{ number: 77, title: '整理观测站的维护手册', state: 'open' }])
     if (url.pathname.endsWith('repos'))
       return Response.json([{ pushed_at: new Date().toISOString(), full_name: 'studio/tides' }])
+    if (delayed) {
+      notify()
+      await pause
+    }
     return Response.json(
       url.pathname.endsWith('/issues')
         ? [
@@ -49,6 +62,19 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('.bounties .list .row').length === 3)
   if (process.env.SHOTS)
     await page.screenshot({ path: process.env.SHOTS + '/bounties.png', animations: 'disabled' })
+  delayed = true
+  await page.locator('button[title="刷新当前来源"]').click()
+  await Promise.race([
+    refreshing,
+    page.waitForTimeout(10000).then(() => {
+      throw Error('Missing refresh request')
+    }),
+  ])
+  await page.waitForSelector('.bounties .spin')
+  assert.equal(await page.locator('.bounties .list .row').count(), 3)
+  release()
+  await page.waitForSelector('.bounties .spin', { state: 'detached' })
+  assert.equal(await page.locator('.bounties .list .row').count(), 3)
   await page.keyboard.type('I852')
   await key('Enter')
   await page.waitForSelector('.warrant article table')
@@ -62,18 +88,17 @@ try {
   await key('Escape')
   await page.waitForSelector('.warrant', { state: 'detached' })
   assert.equal(await page.inputValue('.bounties input[data-search]'), 'I852')
-  await page
-    .locator('.posters input')
-    .setInputFiles({
-      name: 'feed.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from('[{"编号":12,"标题":"记录灯塔坐标"}]'),
-    })
+  await page.locator('.posters input').setInputFiles({
+    name: 'feed.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from('[{"编号":12,"标题":"记录灯塔坐标"}]'),
+  })
   await page.locator('.bounties .row').filter({ hasText: '灯塔坐标' }).waitFor()
   assert.ok(!calls.some(([m]) => ['sessions.create', 'chat.send'].includes(m)))
   assert.deepEqual(errors, [])
   console.log('Recent projects, Markdown details, draft scope, restoration and JSON import passed')
 } finally {
+  release()
   await browser.close()
   app.close()
 }

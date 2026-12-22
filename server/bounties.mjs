@@ -7,10 +7,10 @@ import { normalizeFeed } from './feed.mjs'
 const dir = fileURLToPath(new URL('../.local/', import.meta.url))
 const providers = new Map()
 // Only server code can register a driver. Browser requests select an opaque configured source.
-export function registerSource(kind, driver) {
+export function registerSource(kind, driver, discoverProjects) {
   if (!/^[a-z][a-z0-9-]*$/.test(kind) || providers.has(kind) || typeof driver !== 'function')
     throw Error('任务适配器无效或已注册')
-  providers.set(kind, driver)
+  providers.set(kind, { list: driver, discover: discoverProjects })
 }
 const visibility = ({ id, name, kind, recent }) => ({ id, name, kind, recent: recent === true })
 function fail(message) {
@@ -116,7 +116,7 @@ async function forge(config, load) {
   })
   return { items: [...new Map(items.map((t) => [t.key, t])).values()], warning: warnings.join('，') }
 }
-registerSource('gitee', forge)
+registerSource('gitee', forge, discover)
 registerSource('gitlab', forge)
 async function feed(config, load) {
   const get = await requestFor(config, load)
@@ -182,6 +182,8 @@ export class Bounties {
         (s) =>
           !s ||
           !providers.has(s.kind) ||
+          (s.recent != null &&
+            (typeof s.recent !== 'boolean' || (s.recent && !providers.get(s.kind).discover))) ||
           !/^[-a-z0-9_]{1,60}$/i.test(s.id) ||
           typeof s.id !== 'string' ||
           typeof s.name !== 'string' ||
@@ -195,7 +197,7 @@ export class Bounties {
   }
   async discover({ id, page = 1, fresh = false }) {
     await this.catalog()
-    const config = this.sources.find((s) => s.id === id && s.recent === true && s.kind === 'gitee')
+    const config = this.sources.find((s) => s.id === id && s.recent === true)
     if (!config || !Number.isInteger(page) || page < 1 || page > 10) throw Error('无效的仓库目录请求')
     const k = id + ':' + page
     const hit = this.discovery.get(k)
@@ -203,7 +205,9 @@ export class Bounties {
     if (!this.pending.has(k))
       this.pending.set(
         k,
-        discover(config, this.request, page)
+        providers
+          .get(config.kind)
+          .discover(config, this.request, page)
           .then((data) => {
             const result = { ...data, at: Date.now() }
             for (const project of data.projects) this.allowed.set(JSON.stringify([id, project]), result.at)
@@ -232,7 +236,7 @@ export class Bounties {
     if (!result || fresh || Date.now() - result.at > 60000) {
       if (!this.pending.has(id)) {
         const refresh = Promise.resolve()
-          .then(() => providers.get(config.kind)(config, this.request))
+          .then(() => providers.get(config.kind).list(config, this.request))
           .then((data) => {
             const next = { ...data, at: Date.now() }
             if (this.cache.size >= 340) this.cache.delete(this.cache.keys().next().value)

@@ -1,4 +1,5 @@
 import { Bounties } from './bounties.mjs'
+import { fileURLToPath } from 'node:url'
 import { inspectRepo } from './academy.mjs'
 import { isEngineer } from './codex.mjs'
 import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
@@ -340,6 +341,15 @@ export class Board {
     if (action === 'academy') return this.once('academy:' + b.path, () => inspectRepo(this.library, b.path))
     if (action === 'local') return this.library.read(b.path)
     if (action === 'browse') return this.library.list(b)
+    if (action === 'books') {
+      const data = await this.once('projects', () => this.library.projects())
+      // Include Deck itself even in a deeply nested checkout, only when already within Library roots.
+      const here = fileURLToPath(new URL('../', import.meta.url)).replace(/\/$/, '')
+      if (data.items.some((row) => row.path === here) || !this.library.accepts(here)) return data
+      const root = await this.library.entry(here, 'dir').catch(() => null)
+      if (!root) return data
+      return { ...data, items: [{ name: 'OpenClaw Deck', path: here, sub: '当前项目' }, ...data.items] }
+    }
     if (action === 'projects') return this.once('projects', () => this.library.projects())
     if (action === 'locate') {
       check(b.confirm === true, '需要确认')

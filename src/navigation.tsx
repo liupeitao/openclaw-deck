@@ -24,11 +24,17 @@ const place = (x: number, z: number, color: string): CSSProperties => ({
   color,
 })
 const badge = (id: string, index: number) =>
-  isEngineer(id) ? '代码工程师' : index === 0 ? frames[0] : frames[1 + ((index - 1) % 6)]
+  id === 'yanzhou'
+    ? '书院讲师'
+    : isEngineer(id)
+      ? '代码工程师'
+      : index === 0
+        ? frames[0]
+        : frames[1 + ((index - 1) % 6)]
 function Radar({ where, agents }: { where: Flight; agents: Agent[] }) {
   const x = where?.x || 0,
     z = where?.z || 0
-  const dots = agents.map((a, i) => ({ a, ...locationOf(i), i }))
+  const dots = agents.map((a, i) => ({ a, ...locationOf(i, a.id), i }))
   return (
     <div className="radar mini">
       <svg viewBox="-500 -500 1000 1000" aria-hidden="true">
@@ -183,7 +189,7 @@ export function Atlas({
                 <span className="crop fill">
                   <strong>{a.name}</strong>
                   <small>
-                    {districts[locationOf(i).station].name} · {badge(a.id, i)}
+                    {locationOf(i, a.id).station} · {badge(a.id, i)}
                   </small>
                 </span>
                 <ChevronRight size={16} />

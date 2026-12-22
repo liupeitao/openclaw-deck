@@ -164,6 +164,7 @@ const FileText = memo(function FileText({
   )
 })
 export function FilePreview({
+  startLine,
   id,
   generation,
   path,
@@ -175,6 +176,7 @@ export function FilePreview({
   guide,
   skill,
 }: {
+  startLine?: number
   skill?: { agent: string; ref: string; name: string; provider: string }
   hints?: string[]
   guide?: string
@@ -190,7 +192,8 @@ export function FilePreview({
     [err, fail] = useState(''),
     [note, say] = useState(''),
     [stack, visit] = useState([local ? encodeURI(path).replace(/#/g, '%23').replace(/\?/g, '%3F') : path])
-  const { path: name, line } = parseRef(stack.at(-1)!)
+  const { path: name, line: anchor } = parseRef(stack.at(-1)!)
+  const line = stack.length === 1 && startLine ? startLine : anchor
   const pane = useRef<HTMLDivElement>(null)
   const positions = useRef(new Map<string, number>())
   useEffect(() => {

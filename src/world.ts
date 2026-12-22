@@ -272,7 +272,8 @@ export function world(
     cruise = false
     const a = agent != null ? opts.roster?.agents[agent] : undefined
     const realm = target != null ? realms[target - districts.length] : undefined
-    const to = agent != null ? locationOf(agent) : target != null ? realm || districts[target] : undefined
+    const to =
+      agent != null ? locationOf(agent, a?.id) : target != null ? realm || districts[target] : undefined
     if (to) {
       pitch = 0.19
       waypoint = {
@@ -505,7 +506,9 @@ export function world(
       if (!e.repeat && e.code === 'KeyF') {
         e.preventDefault()
         const gate = flight && nearGate(pilot.x, pilot.y, pilot.z)
-        if (gate && opts.enter) {
+        if (pair === 'yanzhou' && nearest === pair) {
+          opts.interact?.(pair)
+        } else if (gate && opts.enter) {
           stop()
           opts.enter(gate)
         } else if (nearHub >= 0) {
@@ -916,7 +919,7 @@ export function world(
           speed: Math.round(velocity.length()),
           district: walking ? (pilot.x < 53 ? '星港天桥' : '项目街区') : district,
           walking,
-          gate: nearGate(pilot.x, pilot.y, pilot.z),
+          gate: pair === 'yanzhou' && pair === nearest ? undefined : nearGate(pilot.x, pilot.y, pilot.z),
           hub: nearHub,
           near: nearest,
           range: seen.range,

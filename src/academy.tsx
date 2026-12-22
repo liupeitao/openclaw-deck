@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { api, matches } from './api'
 import { Modal, SearchBox, Empty } from './ui'
+import { lists } from './cache'
 import { FilePreview } from './content'
 import './academy.css'
 export type Prepare = (agent: string, text: string, base?: string) => string
@@ -41,6 +42,7 @@ const captions: Record<string, string> = {
   manifest: '清单',
   readme: '文档',
 }
+const courseKey = (path: string) => 'course:' + path
 function Sage() {
   return (
     <svg viewBox="0 0 124 120" className="sage" aria-hidden="true">
@@ -90,6 +92,7 @@ function Course({
   })
   const [trail, trace] = useState<string[]>([]),
     [preview, show] = useState(''),
+    [line, jump] = useState(0),
     [filter, search] = useState(''),
     [message, say] = useState('')
   const step = data.steps[index],
@@ -242,9 +245,16 @@ function Course({
               </button>
               <div>
                 {file.symbols.map((s) => (
-                  <span key={s.line}>
+                  <button
+                    key={s.line}
+                    onClick={() => {
+                      jump(s.line)
+                      show(file.path)
+                    }}
+                    title={'定位到第 ' + s.line + ' 行'}
+                  >
                     {s.name} <i>L{s.line}</i>
-                  </span>
+                  </button>
                 ))}
               </div>
             </div>
@@ -316,11 +326,26 @@ function Course({
               </b>
               {visible.map((path) => {
                 const link = file.imports.find((e) => e.path === path)
+                const at =
+                  link?.line ||
+                  data.files.find((f) => f.path === path)?.imports.find((e) => e.path === file.path)?.line
                 return (
-                  <button key={path} onClick={() => follow(path)}>
-                    <em>{filter ? '↗' : link ? '→ L' + link.line : '← 引用'}</em>
-                    {path}
-                  </button>
+                  <div key={path} className="branch">
+                    {!filter && at && (
+                      <button
+                        title={'查看引用所在行 L' + at}
+                        onClick={() => {
+                          jump(at)
+                          show(link ? file.path : path)
+                        }}
+                      >
+                        <em>
+                          {link ? '→' : '←'} L{at}
+                        </em>
+                      </button>
+                    )}
+                    <button onClick={() => follow(path)}>{path}</button>
+                  </div>
                 )
               })}
               {!visible.length && (
@@ -339,7 +364,17 @@ function Course({
           {index === data.steps.length - 1 ? '回到藏书阁' : '下一课'} <ArrowRight size={16} />
         </button>
       </div>
-      {preview && <FilePreview path={data.path + '/' + preview} local close={() => show('')} />}
+      {preview && (
+        <FilePreview
+          startLine={line}
+          path={data.path + '/' + preview}
+          local
+          close={() => {
+            show('')
+            jump(0)
+          }}
+        />
+      )}
     </Modal>
   )
 }
@@ -366,8 +401,14 @@ export function Academy({
     error('')
     report(undefined)
     const task = path
-      ? api<Report>('academy', { path }).then((d) => active && report(d))
-      : api<{ items: Project[] }>('projects').then((d) => active && set(d.items))
+      ? lists
+          .read(courseKey(path), () => api<Report>('academy', { path }), 60000)
+          .then((d) => {
+            if (active) report(d)
+          })
+      : lists
+          .read('books', () => api<{ items: Project[] }>('books'), 15000)
+          .then((d) => active && set(d.items))
     task.catch((e) => {
       if (active) error(e.message)
     })
@@ -384,7 +425,10 @@ export function Academy({
         prepare={prepare}
         back={back}
         teacher={teacher}
-        refresh={() => reload((v) => v + 1)}
+        refresh={() => {
+          lists.drop(courseKey(path))
+          reload((v) => v + 1)
+        }}
       />
     )
   return (

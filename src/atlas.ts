@@ -1,3 +1,4 @@
+import { realms, gateZ } from './realms'
 import { isEngineer } from '../server/codex.mjs'
 export const districts = [
   { name: '天穹港', code: 'ORBIT', x: 0, z: -256, y: -8, color: '#37e1ff', info: '穿过五重光环，抵达空港' },
@@ -6,7 +7,11 @@ export const districts = [
   { name: '潮汐中枢', code: 'TIDAL', x: -205, z: 229, y: 8, color: '#2df8bb', info: '量子穹顶与水上高架' },
   { name: '星轨塔', code: 'SPIRE', x: -285, z: -121, y: 50, color: '#9486ff', info: '旋转星盘与高空观测塔' },
 ]
-export function locationOf(n: number) {
+export function locationOf(n: number, id?: string) {
+  if (id === 'yanzhou') {
+    const site = realms[0]
+    return { x: site.x - 3.5, z: site.z + gateZ - 4.2, y: site.y + 4, station: site.name }
+  }
   const station = n % districts.length,
     d = districts[station]
   const angle = Math.floor(n / districts.length) * 2.399
@@ -15,7 +20,7 @@ export function locationOf(n: number) {
     x: d.x + r * Math.sin(angle),
     y: d.y + 2 + Math.floor(n / 25) * 4,
     z: d.z + r * Math.cos(angle),
-    station,
+    station: d.name,
   }
 }
 export const skins = [
@@ -97,5 +102,6 @@ export type WorkSite = {
 
 // A named role keeps its suit when the Gateway changes roster order.
 export function suit(id: string, index: number) {
+  if (id === 'yanzhou') return '#6ee5c9'
   return isEngineer(id) ? '#9ebaff' : skins[index % skins.length]
 }

@@ -1,4 +1,5 @@
 import { Board } from '../server/board.mjs'
+import { Bounties } from '../server/bounties.mjs'
 import { randomUUID } from 'node:crypto'
 export function testPdf() {
   const items = [
@@ -168,7 +169,12 @@ export function fixture(opts = {}) {
         throw Error('Unknown RPC')
     }
   }
-  const b = new Board({ cronWrite: request, audit: (e) => log.push(e), ...opts })
+  const b = new Board({
+    cronWrite: request,
+    audit: (e) => log.push(e),
+    bounties: new Bounties({ sources: [] }),
+    ...opts,
+  })
   b.client = { request }
   b.handlers.onHelloOk({
     server: { version: 'test' },

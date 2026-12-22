@@ -48,3 +48,26 @@ test('unusual repos still have a starting point', async (t) => {
   const data = await inspectRepo(new Library(home, ''), join(home, 'Projects'))
   assert.equal(data.steps.length, 1)
 })
+
+test('prefer a literal launch script over a wrapper and keep test fixtures off the teaching route', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'deck-study-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const root = join(home, 'Projects')
+  await mkdir(join(root, 'server'), { recursive: true })
+  await mkdir(join(root, 'tests'))
+  for (const [path, body] of Object.entries({
+    'package.json': JSON.stringify({ scripts: { start: 'node ./server/boot.mjs --open' } }),
+    'start.sh': 'exit 1',
+    'server/boot.mjs': "import './app.mjs'",
+    'server/app.mjs': 'export const city = true',
+    'tests/helper.mjs': 'export const helper = true',
+    'tests/a.mjs': "import './helper.mjs'",
+    'tests/b.mjs': "import './helper.mjs';import '../server/app.mjs'",
+  }))
+    await writeFile(join(root, path), body)
+  const data = await inspectRepo(new Library(home, ''), root)
+  assert.deepEqual(
+    data.steps.map((s) => s.path),
+    ['package.json', 'server/boot.mjs', 'server/app.mjs', 'tests/b.mjs'],
+  )
+})

@@ -256,7 +256,7 @@ export function ScrollMap({
         </svg>
       )}
       {agents.map((a, i) => {
-        const d = locationOf(i)
+        const d = locationOf(i, a.id)
         return <i key={a.id} style={position(d.x, d.z, suit(a.id, i))} />
       })}
       {districts.map((d, i) => (

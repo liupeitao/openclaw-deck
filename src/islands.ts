@@ -93,24 +93,6 @@ export function buildIslands(scene: T.Scene) {
         for (let j = 0; j < 8; j++) box(base, brass, 1.6, 1.5, 7.9, side * (9 + j * 2.8), 10.4, 0)
       }
       hall(0, -3, 3, 18, hue)
-      ;['GITLAB', '小西项管', 'GITEE'].forEach((name, n) => {
-        const tex = canvasMap(512, 128, (c) => {
-          c.fillStyle = '#061d2c'
-          c.fillRect(0, 0, 512, 128)
-          c.fillStyle = '#ffcb82'
-          c.font = 'bold 70px sans-serif'
-          c.textAlign = 'center'
-          c.fillText(name, 256, 88)
-        })
-        mesh(
-          base,
-          new T.PlaneGeometry(14, 3.5),
-          new T.MeshBasicMaterial({ map: tex }),
-          31 * (n - 1),
-          13,
-          n === 1 ? 9 : 5,
-        )
-      })
     } else {
       for (let j = -2; j <= 2; j++) {
         const frame = group(base, j * 16, 9 + Math.abs(j) * 3, -13 - Math.cos(j) * 5)
@@ -119,6 +101,51 @@ export function buildIslands(scene: T.Scene) {
         box(frame, jade, 0.64, 28, 0.64, 0, -15, 0)
       }
       for (const side of [-1, 1]) hall(side * 31, 12, 2, 12, hue)
+    }
+    // Keep the approach legible at flight height, even with no configured feed.
+    const rise = i === 0 ? 2.8 : 0
+    const arch = group(base, 0, rise, i === 1 ? 12 : 9)
+    const board = canvasMap(768, 192, (c) => {
+      c.fillStyle = '#061d2c'
+      c.fillRect(0, 0, 768, 192)
+      c.strokeStyle = '#e2ac63'
+      c.lineWidth = 7
+      c.strokeRect(5, 5, 758, 182)
+      c.lineWidth = 2
+      c.strokeRect(17, 17, 734, 158)
+      c.fillStyle = '#ffdc97'
+      c.font = 'bold 110px "Noto Serif CJK SC",serif'
+      c.textAlign = 'center'
+      c.textBaseline = 'middle'
+      c.fillText(d.name.split('').join(' '), 384, 100)
+      for (const x of [65, 703]) {
+        c.save()
+        c.translate(x, 96)
+        c.rotate(Math.PI / 4)
+        c.strokeRect(-19, -19, 38, 38)
+        c.fillRect(-10, -10, 20, 20)
+        c.restore()
+      }
+    })
+    box(arch, brass, 22, 0.6, 1.2, 0, 9.7, 0)
+    box(arch, roof, 24, 1.1, 2.4, 0, 12.2, 0)
+    box(arch, hue, 24, 0.14, 2.5, 0, 11.74, 0)
+    box(arch, brass, 18, 0.3, 1.5, 0, 12.8, 0)
+    mesh(arch, new T.PlaneGeometry(10.8, 2.7), new T.MeshBasicMaterial({ map: board }), 0, 10.75, 1.32)
+    for (const side of [-1, 1]) {
+      const pillar = group(arch, side * 8.6, 0, 0)
+      disk(pillar, ink, 0.58, 12 + rise, 0, 6 - rise / 2, 0, 8)
+      for (const y of [0.8 - rise, 1.5 - rise, 8.8, 9.5, 11.2]) disk(pillar, brass, 0.71, 0.34, 0, y, 0, 8)
+      box(pillar, brass, 5.3, 0.48, 1.5, 0, 11, 0)
+      box(pillar, roof, 4, 0.85, 2.3, side * 4.8, 12.83, 0).rotation.z = side * 0.36
+      box(pillar, hue, 4, 0.14, 2.4, side * 4.97, 12.41, 0).rotation.z = side * 0.36
+      for (const sign of [-1, 1]) {
+        const lantern = group(pillar, sign * 1.95, 9.9, 1.65)
+        disk(lantern, brass, 0.05, 3, 0, 0.6, 0, 5)
+        disk(lantern, warm, 0.45, 1.28, 0, -0.75, 0, 8)
+        for (const y of [-0.06, -1.45]) disk(lantern, gold, 0.34, 0.15, 0, y, 0, 7)
+        disk(lantern, brass, 0.12, 0.64, 0, -1.84, 0, 6)
+      }
     }
     for (let n = 0; n < 3; n++)
       mesh(orbit, new T.TorusGeometry(5 + n * 1.65, 0.13, 5, 48), n === 1 ? hue : gold).rotation.x = 0.74 * n
