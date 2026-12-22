@@ -34,7 +34,7 @@ test('academy follows only verified library imports and exposes metadata, not co
     ['README.md', 'package.json', 'src/start.ts', 'src/go.ts', 'src/go.test.ts'],
   )
   assert.deepEqual(report.files.find((f) => f.path === 'src/start.ts').imports, [
-    { path: 'src/go.ts', line: 2 },
+    { path: 'src/go.ts', line: 2, names: ['go'] },
   ])
   assert.doesNotMatch(JSON.stringify(report), /HIDDEN_VALUE|external|large.ts|credentials|alias.js|PRIVATE/)
   await assert.rejects(inspectRepo(lib, '/etc'))
@@ -70,4 +70,21 @@ test('prefer a literal launch script over a wrapper and keep test fixtures off t
     data.steps.map((s) => s.path),
     ['package.json', 'server/boot.mjs', 'server/app.mjs', 'tests/b.mjs'],
   )
+})
+test('symbol view keeps late named declarations ahead of local constants and counts document lines', async (t) => {
+  const home = await mkdtemp(join(tmpdir(), 'deck-study-'))
+  t.after(() => rm(home, { recursive: true, force: true }))
+  const root = join(home, 'Projects')
+  await mkdir(root)
+  await writeFile(join(root, 'README.md'), '# Station\n\nFor pilots\n')
+  await writeFile(
+    join(root, 'main.mjs'),
+    Array.from({ length: 44 }, (_, n) => 'const item' + n + ' = 0').join('\n') +
+      '\nexport function lastStation(){}',
+  )
+  const data = await inspectRepo(new Library(home, ''), root)
+  assert.equal(data.files.find((f) => f.path === 'README.md').lines, 3)
+  const list = data.files.find((f) => f.path === 'main.mjs').symbols
+  assert.equal(list.length, 24)
+  assert.deepEqual(list.at(-1), { name: 'lastStation', line: 45, kind: 'function' })
 })

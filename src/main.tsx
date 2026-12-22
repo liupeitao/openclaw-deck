@@ -165,6 +165,7 @@ function App() {
     [job, chooseJob] = useState<Job>()
   const [book, bookAt] = useState<{ id: string; page: Page; target?: string }>()
   const [coursePath, study] = useState('')
+  const readLesson = useRef<import('./courseGraph').Reader | undefined>(undefined)
   const realmFrom = useRef<Panel>(null),
     returnRoom = useRef<Panel>(null)
   const backToVault = useRef(false)
@@ -805,7 +806,13 @@ function App() {
     const agent = agents.find((a) => a.id === id)
     if (!agent) return '请先在网关添加对应智能体，或刷新名单。'
     if (!online || !data.write) return '网关离线或处于只读模式。'
-    if (drafts.get(id)?.trim()) return agent.name + ' 已有未发送的草稿，请先处理。'
+    if (drafts.get(id)?.trim()) {
+      if (base && drafts.get(id) === text && bases.get(id) === base) {
+        start(agent)
+        return ''
+      }
+      return agent.name + ' 已有未发送的草稿，请先处理。'
+    }
     drafts.set(id, text)
     if (base) bases.set(id, base)
     else bases.delete(id)
@@ -1641,8 +1648,11 @@ function App() {
         />
       )}
       {panel === 'range' && <Range close={exitRealm} audio={prefs.audio} reduced={prefs.reduced} />}
-      {panel === 'academy' && (
+      {(panel === 'academy' || (panel === 'chat' && returnRoom.current === 'academy')) && (
         <Academy
+          receiver={readLesson}
+          hidden={panel === 'chat'}
+          reduced={prefs.reduced}
           path={coursePath}
           choose={study}
           close={exitRealm}
@@ -1969,6 +1979,18 @@ function App() {
       )}
       {panel === 'chat' && thread && (
         <Chat
+          toMap={
+            returnRoom.current === 'academy'
+              ? (text) => {
+                  const count = readLesson.current?.(text)
+                  if (!count) {
+                    notify('没有匹配当前仓库和行号的标注。')
+                    return
+                  }
+                  leaveChat()
+                }
+              : undefined
+          }
           compact={compact}
           tasks={() => open('missions')}
           fresh={(draft) => {
@@ -2054,7 +2076,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 5.0.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 5.1.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

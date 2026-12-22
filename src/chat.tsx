@@ -62,6 +62,7 @@ export type Thread = {
 }
 export const drafts = new Map<string, string>()
 export function Chat({
+  toMap,
   dossier,
   relay,
   sender,
@@ -86,6 +87,7 @@ export function Chat({
   fresh,
   tasks,
 }: {
+  toMap?: (text: string) => void
   dossier: (page: 'bio' | 'sessions') => void
   relay?: () => void
   sender?: string
@@ -532,12 +534,17 @@ export function Chat({
               </button>
             </div>
             <Rich text={m.text} preview={s ? preview : undefined} />
+            {lecturer && toMap && m.role === 'assistant' && /#L\d+/.test(m.text) && (
+              <button className="btn bringMap" onClick={() => toMap(m.text)}>
+                带回图谱 ↗
+              </button>
+            )}
             <FileStrip files={m.files} session={s} preview={s ? preview : undefined} />
           </div>
         )
       ),
     )
-  }, [rows, s, agent.name, preview, copy])
+  }, [rows, s, agent.name, preview, copy, lecturer, toMap])
   const followTail = useCallback(() => {
     if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }, [])
@@ -776,6 +783,11 @@ export function Chat({
                     <b>{agent.name}</b>
                   </div>
                   <Rich text={live.text} preview={preview} />
+                  {lecturer && toMap && /#L\d+/.test(live.text) && (
+                    <button className="btn bringMap" onClick={() => toMap(live.text!)}>
+                      带回图谱 ↗
+                    </button>
+                  )}
                 </div>
               )}
             {isEnd && busy && (

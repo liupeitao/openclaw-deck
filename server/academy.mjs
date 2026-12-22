@@ -49,16 +49,32 @@ function references(path, source, index) {
     const target = choices.find((c) => index.has(c))
     if (target && target !== path && !result.has(target)) result.set(target, line)
   }
-  const symbols = []
+  // Prefer declarations and exported names over local scratch variables in long modules.
+  const primary = [],
+    other = []
+  const bindings = new Map()
   const lines = source.split('\n')
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].slice(0, 600)
     if (/^\s*(?:\/\/|\*|\/\*)/.test(line)) continue
     const decl = line.match(
-      /^\s*(?:(?:export|default|async|public|pub|static|abstract)\s+)*(?:class|function|def|fn|func|interface|const|struct|enum)\s+([\w$]+)/,
+      /^\s*(?:(?:export|default|async|public|pub|static|abstract)\s+)*(class|function|def|fn|func|interface|const|struct|enum)\s+([\w$]{1,120})\b/,
     )
-    if (decl && symbols.length < 12) symbols.push({ name: decl[1], line: i + 1 })
+    if (decl) {
+      const bucket = decl[1] !== 'const' || /^export\b/.test(line) ? primary : other
+      if (bucket.length < 24) bucket.push({ name: decl[2], kind: decl[1], line: i + 1 })
+    }
     if (result.size >= 48) continue
+    // Include identifier hints only for unambiguous single-line named imports.
+    const named = line.match(/^\s*(?:import|export)\s+(?:type\s+)?\{([^}]{1,240})\}\s+from\s+['"]\./)
+    if (named) {
+      const names = named[1]
+        .split(',')
+        .map((p) => p.trim().match(/^(?:type\s+)?([\w$]+)(?:\s+as\s+[\w$]+)?$/)?.[1])
+        .filter(Boolean)
+        .slice(0, 4)
+      if (names.length) bindings.set(i + 1, names)
+    }
     for (const hit of line.matchAll(
       /(?:\b(?:from|import|require)\s*\(?\s*|#include\s*)['"](\.[^'"]{1,200}|[\w/.-]+\.h(?:pp)?)['"]/g,
     ))
@@ -82,8 +98,12 @@ function references(path, source, index) {
   }
   return {
     lines: lines.length - Number(source.endsWith('\n')),
-    symbols,
-    imports: Array.from(result, ([path, line]) => ({ path, line })),
+    symbols: [...primary, ...other].slice(0, 24).sort((a, b) => a.line - b.line),
+    imports: Array.from(result, ([path, line]) => ({
+      path,
+      line,
+      ...(bindings.has(line) ? { names: bindings.get(line) } : {}),
+    })),
   }
 }
 // Walk only the existing Library view. No git, build tool, package hook or project code runs.
@@ -187,6 +207,7 @@ export async function inspectRepo(library, input) {
           } catch {}
         }
         if (code.test(f.path)) Object.assign(f, references(f.path, file.content, index))
+        else f.lines = file.content.split('\n').length - Number(file.content.endsWith('\n'))
       }),
     )
   }

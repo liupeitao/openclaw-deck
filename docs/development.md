@@ -43,6 +43,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
+[v5.1.0 书院验证](../evidence/academy-5.1.0.md)覆盖代码脑图、最短路径、讲师回传和标注越界处理。对应[浏览器流程](../tests/academy.mjs)与[图谱单元测试](../tests/courseGraph.test.mjs)。
+
 [v5.0.0 验证记录](../evidence/atlas-5.0.0.md)覆盖地图导航、书院与讲师、悬赏令、飞靶和原场景回归。测试使用模拟网关、临时目录和替代请求函数。接入新来源前先看[任务接口说明](realms.md)。
 
 [v4.6.1 验证记录](../evidence/clawdex-4.6.1.md)覆盖 [Clawdex 浏览器测试](../tests/codex.mjs)和[配置脚本测试](../tests/codex-setup.test.mjs)。前者使用模拟网关，后者使用临时目录与模拟 CLI。

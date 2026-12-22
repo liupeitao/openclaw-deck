@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import assert from 'node:assert/strict'
 const home = await mkdtemp(join(tmpdir(), 'deck-study-')),
   root = join(home, 'Projects', '潮汐观测台')
-await mkdir(join(root, 'src'), { recursive: true })
+for (const dir of ['src', 'ocean', 'station', 'tests']) await mkdir(join(root, dir), { recursive: true })
 for (const [file, body] of Object.entries({
   'README.md': '# 潮汐观测台',
   'package.json': '{"main":"src/main.ts"}',
@@ -16,13 +16,55 @@ for (const [file, body] of Object.entries({
   'src/tide.ts': "import { phase } from './moon'\nexport function tide(){return phase()}",
   'src/moon.ts': 'export function phase(){return 0}',
   'src/harbor.ts': "import {tide} from './tide'",
-  'tide.test.ts': "import { tide } from './src/tide'\nassert(tide()===0)",
+  'tests/tide.test.ts': "import { tide } from '../src/tide'\nassert(tide()===0)",
+  'tests/wave.test.ts': "import '../ocean/wave'",
+  'ocean/wave.ts': "import {phase} from '../src/moon'",
+  'station/sensor.ts': "import '../src/tide'",
+  'station/decoder.ts': 'export const offset=0',
+  'station/runtime-recovery.mjs': [
+    ...Array.from({ length: 10 }, (_, i) => "import '../ocean/station-" + (i + 1) + ".mjs'"),
+    ...Array.from({ length: 12 }, (_, i) => 'export function recoverFrame' + (i + 1) + '(){}'),
+  ].join('\n'),
+  ...Object.fromEntries(
+    Array.from({ length: 10 }, (_, i) => ['ocean/station-' + (i + 1) + '.mjs', 'export const x=0']),
+  ),
+  ...Object.fromEntries(
+    Array.from({ length: 4 }, (_, i) => [
+      'station/relay-' + (i + 1) + '.mjs',
+      "import './runtime-recovery.mjs'",
+    ]),
+  ),
 }))
   await writeFile(join(root, file), body)
+if (process.env.DECK_ACADEMY_LARGE) {
+  const nested = join(root, 'station', 'observations')
+  await mkdir(nested)
+  for (let i = 0; i < 590; i++)
+    await writeFile(
+      join(nested, 'depth-recovery-' + String(i).padStart(4, '0') + '.mts'),
+      'export function sampleDepth' + i + '(){}',
+    )
+}
 const { b, calls } = fixture({ library: new Library(home, '') })
 const rpc = b.client.request
 b.client.request = async (method, params) => {
   const result = await rpc(method, params)
+  if (
+    method === 'chat.history' &&
+    result.messages.length > 2 &&
+    result.messages.at(-1)?.role === 'assistant'
+  ) {
+    return {
+      messages: [
+        ...result.messages.slice(0, -1),
+        {
+          role: 'assistant',
+          content:
+            '[潮位入口](src/tide.ts#L2) — 读潮位函数。\n\n[计算](src/moon.ts#L1) — 核对返回值。\n\n[无效](../bad.ts#L1)',
+        },
+      ],
+    }
+  }
   if (method === 'agents.list')
     return {
       ...result,
@@ -47,38 +89,140 @@ try {
   await page.locator('.capital').first().click()
   await page.waitForSelector('.shelf .row.keyActive')
   await key('Enter')
-  await page.waitForSelector('.bookPath')
+  async function shot(name) {
+    if (process.env.SHOTS)
+      await page.screenshot({ path: process.env.SHOTS + '/' + name + '.png', animations: 'disabled' })
+  }
+  async function centered(path) {
+    await page.locator('.lessonText .activeFile').filter({ hasText: path }).waitFor()
+  }
+  await page.waitForSelector('.graphWorld')
+  await page.waitForTimeout(500)
+  await shot('panorama')
+  if (process.env.DECK_ACADEMY_LARGE) {
+    assert.match(await page.innerText('.mindRepo'), /600 个文件.*部分采样/)
+    await page.keyboard.type('depth-recovery')
+    await page.waitForFunction(() => document.querySelectorAll('.mindMatches [role=option]').length === 574)
+    await key('ArrowDown')
+    await key('Enter')
+    await centered('depth-recovery-0001.mts')
+    await key('Escape')
+    await page.waitForSelector('.mapFork')
+  }
+  await page.getByRole('button', { name: '放大', exact: true }).click()
+  assert.match(await page.textContent('.graphZoom'), /120%/)
+  const plane = await page.locator('.graphPlane').boundingBox()
+  await page.mouse.move(plane.x + 4, plane.y + 16)
+  await page.mouse.down()
+  await page.mouse.move(plane.x + 54, plane.y + 36, { steps: 4 })
+  await page.mouse.up()
+  assert.match(await page.locator('.graphWorld').getAttribute('style'), /50px, 20px/)
+  await key('0')
+  await page.locator('.mapFork[title="展开 src"]').click()
+  await page.locator('[data-file="src/moon.ts"]').waitFor()
+  await key('Escape')
+  await page.waitForSelector('.mapFork')
+  await page.mouse.move(4, 4)
   await key('ArrowRight')
   await key('ArrowRight')
   await key('ArrowRight')
-  await page.locator('.fileTile strong').filter({ hasText: 'src/tide.ts' }).waitFor()
-  if (process.env.SHOTS)
-    await page.screenshot({ path: process.env.SHOTS + '/academy.png', animations: 'disabled' })
-  await page.locator('.fileTile div button').first().click()
-  await page.locator('dialog.preview mark').filter({ hasText: 'function tide' }).waitFor()
+  await centered('src/tide.ts')
+  await shot('academy')
+  await page.locator('.east.linked .twig').first().hover()
+  await page.waitForSelector('.east.linked .sourceHint:visible')
+  assert.match(await page.locator('.east.linked .sourceHint').first().innerText(), /phase/)
+  await page.mouse.move(4, 4)
+  await page.locator('.routeBtn').click()
+  assert.match(await page.innerText('.hop'), /src\/main.ts/)
+  await key('Escape')
+  await page.locator('.mapTip.east .edgeLine').first().click()
+  await page.locator('dialog.preview mark').filter({ hasText: 'import { phase }' }).waitFor()
   await key('Escape')
   await page.waitForSelector('dialog.preview', { state: 'detached' })
+  await key('Alt+3')
+  await page.locator('.mapTip .twig').filter({ hasText: 'tide' }).first().click()
+  await page.locator('dialog.preview mark').filter({ hasText: 'function tide' }).waitFor()
+  await key('Escape')
+  await key('Alt+2')
+  await page.locator('[data-file="src/moon.ts"]').click()
+  await centered('src/moon.ts')
+  await key('Escape')
+  await centered('src/tide.ts')
   await key('v')
   await page.waitForSelector('dialog.preview')
   await key('Escape')
   await page.waitForSelector('dialog.preview', { state: 'detached' })
-  await page.locator('.scholar summary').click()
+  await page.keyboard.type('runtime-recovery')
+  assert.equal(await page.inputValue('.mindSearch input'), 'runtime-recovery')
+  await key('Enter')
+  await centered('runtime-recovery.mjs')
+  await shot('dense')
+  assert.equal(await page.locator('.east.linked').count(), 10)
+  await page.setViewportSize({ width: 1100, height: 670 })
+  await page.locator('button[aria-label="下一组分支"]').click()
+  await page.locator('[data-file="ocean/station-10.mjs"]').waitFor()
+  await page.locator('[title="居中 · 0"]').click()
+  await page.setViewportSize({ width: 1380, height: 940 })
+  await key('Alt+3')
+  await shot('symbols')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(260)
+  await shot('phone-symbols')
+  await key('Alt+1')
+  await shot('phone-tree')
+  assert.equal(
+    await page.locator('dialog.mind>.inner').evaluate((el) => el.scrollWidth > el.clientWidth + 1),
+    false,
+  )
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await key('ArrowLeft')
+  await key('ArrowRight')
+  await centered('src/tide.ts')
+  await page.locator('.passageBtn').click()
   await page.waitForSelector('.scholar input[type=checkbox]:enabled')
+  await page.locator('.sheetOk').click()
   await page.locator('.tutor').click()
   await page.waitForSelector('.chat textarea:focus')
   const draft = await page.inputValue('.chat textarea')
   assert.match(draft, /问津导读.*[\s\S]+src\/tide.ts/)
+  assert.match(draft, /入口到这里.*src\/main.ts/)
   assert.ok(!draft.includes('return phase'))
   assert.match(await page.textContent('.chat h2'), /砚舟/)
   await key('Escape')
-  await page.locator('.fileTile strong').filter({ hasText: 'src/tide.ts' }).waitFor()
+  await centered('src/tide.ts')
+  assert.ok(!calls.some(([m]) => ['sessions.create', 'chat.send'].includes(m)))
+  await key('Escape')
+  await page.waitForSelector('.shelf .row')
+  await key('Enter')
+  await centered('src/tide.ts')
+  await key('t')
+  await page.waitForSelector('.chat textarea:focus')
+  await key('Enter')
+  await page.locator('.bringMap').first().click()
+  await page.waitForSelector('.pinnedLine')
+  assert.match(await page.innerText('.lessonText'), /1 \/ 2/)
+  await shot('notes')
+  await page.getByRole('button', { name: '下一处标注' }).click()
+  await page.locator('.lessonText').filter({ hasText: '核对返回值' }).waitFor()
+  await key('v')
+  await page.locator('.preview mark').filter({ hasText: 'function phase' }).waitFor()
+  await key('Escape')
+  await page.waitForSelector('dialog.preview', { state: 'detached' })
+  await key('Escape')
+  await centered('src/moon.ts')
+  await key('Escape')
+  await centered('src/tide.ts')
   await key('Escape')
   await page.waitForSelector('.shelf .row')
   await key('Escape')
   await page.waitForSelector('.atlas')
-  assert.ok(!calls.some(([m]) => ['sessions.create', 'chat.send'].includes(m)))
+  assert.equal(calls.filter(([m]) => m === 'chat.send').length, 1)
   assert.deepEqual(errors, [])
-  console.log('Course navigation, preview, scope, draft safety and resume passed')
+  console.log('Mind map, references, symbols, paging, mobile, draft safety and resume passed')
+} catch (e) {
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/failed.png' })
+  console.log(errors)
+  throw e
 } finally {
   await browser.close()
   app.close()
