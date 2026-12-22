@@ -563,7 +563,7 @@ export function world(
     if (lastQ !== opts.quality) resize()
     if (opts.panel) keys.clear()
     if (!opts.dialogue && cached) invalidate()
-    if (opts.panel && document.querySelector('dialog.preview[open]')) return
+    if (opts.panel && document.querySelector('dialog.preview[open],dialog.archery[open]')) return
     if (
       document.hidden ||
       now - lastPaint <

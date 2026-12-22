@@ -9,7 +9,7 @@ import { hubs, type WorkSite } from './atlas'
 import { Bounties } from './bounties'
 import { Academy } from './academy'
 import { realms, type Realm } from './realms'
-import { districts } from './atlas'
+import { Range } from './range'
 import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
 import type { Flight } from './atlas'
@@ -819,16 +819,12 @@ function App() {
   }
   function enterRealm(id: Realm, path = '') {
     realmFrom.current = panel === 'atlas' || panel === 'facility' ? panel : null
-    if (id === 'bounties') {
+    if (id !== 'academy') {
       open(id)
       return
     }
-    if (id === 'academy') {
-      study(path)
-      open(id)
-      return
-    }
-    launch(districts.length + realms.findIndex((d) => d.id === id))
+    study(path)
+    open(id)
   }
   function arrive(hub: number) {
     restore(false)
@@ -1631,6 +1627,7 @@ function App() {
           chosen={selected}
         />
       )}
+      {panel === 'range' && <Range close={exitRealm} audio={prefs.audio} reduced={prefs.reduced} />}
       {panel === 'academy' && (
         <Academy
           path={coursePath}
