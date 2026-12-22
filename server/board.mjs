@@ -118,11 +118,19 @@ export class Board {
             error: clean(p.errorMessage),
           })
         }
-        if (p.state !== 'delta') this.emit('change', {})
+        if (p.state !== 'delta') this.sessionChange(id)
       }
-      if (event === 'cron' || event === 'sessions.changed') this.emit('change', {})
+      if (event === 'cron') this.emit('change', { jobs: true })
+      if (event === 'sessions.changed') {
+        const key = p?.sessionKey || p?.key
+        this.sessionChange(typeof key === 'string' ? idOf(key) : undefined)
+      }
     },
     onGap: () => this.emit('change', {}),
+  }
+  sessionChange(id, agent) {
+    // Don't expose raw gateway keys. Unknown changes still invalidate all session lists.
+    this.emit('change', { agent: this.sessions.get(id)?.row.agent || agent, id })
   }
   async once(k, fn) {
     if (!this.pending.has(k))
@@ -252,14 +260,14 @@ export class Board {
       next: data.hasMore ? (data.nextOffset ?? offset + sessions.length) : null,
     }
   }
-  async overview() {
+  async overview(part = 'all') {
     if (!this.online) return this.info()
-    return this.once('overview', async () => {
+    return this.once('overview:' + part, async () => {
       const now = Date.now()
       const [agents, page, cron] = await Promise.allSettled([
-        this.client.request('agents.list', {}),
-        this.sessionPage(0),
-        this.client.request('cron.list', { includeDisabled: true, limit: 200 }),
+        part === 'jobs' ? null : this.client.request('agents.list', {}),
+        part === 'jobs' ? null : this.sessionPage(0),
+        part === 'core' ? null : this.client.request('cron.list', { includeDisabled: true, limit: 200 }),
       ])
       const errors = [agents, page, cron].flatMap((res, i) =>
         res.status === 'rejected' ? [['智能体', '会话', '定时任务'][i] + ' · ' + safeError(res.reason)] : [],
@@ -311,12 +319,12 @@ export class Board {
           }
         })
       }
-      data.orders = this.orders.list(this)
+      if (part !== 'jobs') data.orders = this.orders.list(this)
       return data
     })
   }
   async handle(action, b) {
-    if (action === 'snapshot') return this.overview()
+    if (action === 'snapshot') return this.overview(['core', 'jobs'].includes(b?.part) ? b.part : 'all')
     if (action === 'local') return this.library.read(b.path)
     if (action === 'browse') return this.library.list(b)
     if (action === 'projects') return this.once('projects', () => this.library.projects())
@@ -468,7 +476,7 @@ export class Board {
             thinkingLevel: chosen.thinkingLevel || null,
           })
           this.catalogs.delete(s.key)
-          this.emit('change', {})
+          this.sessionChange(b.id)
         }
         await this.watch(s)
         check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
@@ -575,13 +583,18 @@ export class Board {
         }
       }
       this.audit({ ...meta, result: 'accepted' })
-      this.emit('change', {})
+      if (action === 'run' || action === 'toggle') this.emit('change', { jobs: true })
+      else {
+        const id = result.id || b.id
+        result.agent = this.sessions.get(id)?.row.agent || b.agent
+        this.sessionChange(id, result.agent)
+      }
       return result
     } catch (error) {
       if (order && order.state === 'sending') {
         order.state = 'unknown'
         order.error = safeError(error)
-        this.emit('change', {})
+        this.sessionChange(b.id)
       }
       this.audit({ ...meta, result: 'failed' })
       throw error

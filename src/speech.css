@@ -1,5 +1,5 @@
 /* The actor stays in WebGL. Only text / controls use native document rendering. */
-main.conversing > :not(canvas, .backup, dialog, .toast) {
+main.conversing > :not(canvas, .backup, dialog, .toast, .perfBar) {
   display: none !important;
 }
 dialog.chat[open] {

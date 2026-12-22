@@ -1,3 +1,5 @@
+import { lastUpdate, sweepDrafts, updateDraft, useStreamText } from './streamText'
+import { PerformanceBar } from './performance'
 import { Help } from './help'
 import { cacheEnabled, clearReads, lists, historyReads } from './cache'
 import { Vault, warmAgent, type Page } from './vault'
@@ -6,7 +8,7 @@ import { hubs, type WorkSite } from './atlas'
 import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
 import type { Flight } from './atlas'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
@@ -114,9 +116,17 @@ const commands = [
 ] as const
 const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
 const settingsKey = 'oc.deck:preferences'
-type Prefs = { quality: number; reduced: boolean; audio: boolean; privateMode: boolean; returns: boolean }
+type Prefs = {
+  monitor: boolean
+  quality: number
+  reduced: boolean
+  audio: boolean
+  privateMode: boolean
+  returns: boolean
+}
 function preferences() {
   const init: Prefs = {
+    monitor: false,
     quality: 1.2,
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     audio: false,
@@ -197,7 +207,7 @@ function App() {
     if (panel || !online || !selected || prefs.privateMode) return
     let cancel: (() => void) | undefined
     const handle = window.setTimeout(() => {
-      if (!document.hidden) cancel = warmAgent(selected.id)
+      if (!document.hidden) cancel = warmAgent(selected.id, data.sessions)
     }, 650)
     return () => {
       clearTimeout(handle)
@@ -206,28 +216,28 @@ function App() {
   }, [online, selected?.id, prefs.privateMode, panel])
   const subject = agents.find((a) => a.id === book?.id) || selected
   const orders = data.orders || []
-  const sessions = [...data.sessions, ...more.filter((s) => !data.sessions.some((d) => d.id === s.id))].map(
-    (s) => {
+  const sessions = useMemo(() => {
+    const ids = new Set(data.sessions.map((s) => s.id))
+    return [...data.sessions, ...more.filter((s) => !ids.has(s.id))].map((s) => {
       if (s.title && s.title !== '新建会话' && !s.title.startsWith('对话 · ')) return s
       const order = orders.find((o) => o.id === s.id && o.text)
       return order?.text ? { ...s, title: order.text.slice(0, 100) } : s
-    },
-  )
+    })
+  }, [data.sessions, more, data.orders])
   const ordered = selected ? [selected, ...agents.filter((a) => a !== selected)] : []
   const busy = new Set(sessions.filter((s) => s.status === 'running').map((s) => s.agent))
   for (const s of sessions) {
     const run = live[s.id]
-    if (
-      run &&
-      (run.state === 'sending' || run.state === 'delta') &&
-      Date.now() - (run.received || 0) < 120000
-    )
+    if (run && (run.state === 'sending' || run.state === 'delta') && Date.now() - lastUpdate(run) < 120000)
       busy.add(s.agent)
   }
   const active = selected && busy.has(selected.id)
-  const events = feed(sessions, jobs)
+  const events = useMemo(() => feed(sessions, jobs), [sessions, jobs])
   const list = frozen || events
-  const soon = jobs.filter((j) => j.enabled && j.next).sort((a, b) => a.next! - b.next!)
+  const soon = useMemo(
+    () => jobs.filter((j) => j.enabled && j.next).sort((a, b) => a.next! - b.next!),
+    [jobs],
+  )
   const tracked = pins.length
     ? pins.map((p) => sessions.find((s) => s.id === p.id) || p)
     : sessions.slice(0, 5)
@@ -237,9 +247,10 @@ function App() {
   const followed = companion && selected?.id === companion.session.agent ? companion : undefined
   const trail = followed && live[followed.session.id]
   const floating = !!(followed && flight && !flight.trial && !panel && !hidden && !flat)
+  const trailText = useStreamText(floating ? trail : undefined)
   const inProgress = trail && ['sending', 'delta'].includes(trail.state)
   const lastTool = trail?.tools?.filter((t) => t.phase === 'running').at(-1)
-  const caption = (trail?.error || trail?.text || followed?.last || '')
+  const caption = (trail?.error || trailText || followed?.last || '')
     .replace(/!?\[([^\]]+)\]\([^)]+\)/g, '$1')
     .replace(/[#*_`~]+/g, '')
     .trim()
@@ -314,15 +325,24 @@ function App() {
       localStorage.setItem(settingsKey, JSON.stringify(next))
     } catch {}
   }
+  useEffect(() => sweepDrafts(live), [live])
+  const [loadingJobs, setLoadingJobs] = useState(true)
+  const booted = useRef(false)
   const refresh = useCallback(async function refreshNow() {
     if (reloading.current) {
       again.current = true
       return
     }
+    clearTimeout(retry.current)
+    retry.current = 0
     reloading.current = true
     try {
       await ready
-      const snap = await api<Summary>('snapshot')
+      const boot = !booted.current
+      const core = api<Summary>('snapshot', boot ? { part: 'core' } : {})
+      const schedule = boot ? api<Summary>('snapshot', { part: 'jobs' }).catch(() => undefined) : undefined
+      const snap = await core
+      booted.current = !!(snap.online && snap.agents)
       if (!snap.online) clearReads()
       setData((old) => ({ ...old, ...snap }))
       if (snap.online && snap.sessions) {
@@ -330,13 +350,30 @@ function App() {
           Object.fromEntries(
             Object.entries(old).filter(([id, event]) => {
               const s = snap.sessions.find((s) => s.id === id)
-              const age = Date.now() - (event.received || 0)
+              const age = Date.now() - lastUpdate(event)
               if (!s) return age < 60000
               if (s.status === 'running') return ['sending', 'delta'].includes(event.state) || age < 4000
               return age < 12000
             }),
           ),
         )
+      }
+      if (schedule && snap.online) {
+        const result = await schedule
+        if (result?.jobs)
+          setData((old) => ({
+            ...old,
+            jobTotal: result.jobTotal,
+            jobs: result.jobs.map((j) => (j.agent ? j : { ...j, agent: old.defaultId })),
+          }))
+        else
+          setData((old) => ({
+            ...old,
+            errors: [
+              ...(old.errors || []),
+              ...(result?.errors?.length ? result.errors : ['定时任务暂不可用']),
+            ],
+          }))
       }
     } catch (e) {
       setData((old) => ({
@@ -348,23 +385,22 @@ function App() {
             : (e as Error).message,
       }))
     } finally {
+      setLoadingJobs(false)
       reloading.current = false
       if (again.current) {
         again.current = false
-        setTimeout(refreshNow, 1000)
+        retry.current = window.setTimeout(refreshNow, 1000)
       }
     }
   }, [])
   function watch(evt: Live) {
-    if (['sending', 'aborted', 'error', 'final'].includes(evt.state)) {
-      lists.expire('agentpage:')
-      lists.expire('arsenal:')
-    }
+    if (updateDraft(evt)) return
+    // Mutations and scoped gateway changes invalidate affected lists, not all agents.
     setLive((old) => {
       const last = old[evt.id]
       if (evt.state === 'sending' && evt.run === last?.run) return old
       const same = !!last && last.run === evt.run
-      const tools = same ? [...(last.tools || [])] : []
+      const tools = same ? (evt.tool ? [...(last.tools || [])] : last.tools || []) : []
       if (evt.tool) {
         const incoming = evt.tool
         const idx = tools.findIndex((t) => t.id === incoming.id)
@@ -381,7 +417,10 @@ function App() {
         else tools[idx] = item
         evt = { ...evt, state: same ? last.state : 'delta', text: same ? last.text : '' }
       }
-      return { ...old, [evt.id]: { ...evt, tools: tools.slice(-40), received: Date.now() } }
+      return {
+        ...old,
+        [evt.id]: { ...evt, tools: tools.length > 40 ? tools.slice(-40) : tools, received: Date.now() },
+      }
     })
   }
   const latest = orders[0]
@@ -499,10 +538,10 @@ function App() {
   useEffect(() => {
     const stream = new AbortController()
     const queue = () => {
-      if (!retry.current)
+      if (!document.hidden && !retry.current)
         retry.current = window.setTimeout(() => {
           retry.current = 0
-          refresh()
+          if (!document.hidden) refresh()
         }, 1300)
     }
     subscribe(stream.signal, queue, watch).catch(() => {})
@@ -929,6 +968,19 @@ function App() {
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
+      if (
+        e.key === 'F8' &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.repeat &&
+        !e.isComposing
+      ) {
+        e.preventDefault()
+        preference({ monitor: !prefs.monitor })
+        return
+      }
       if (e.isComposing || e.altKey || e.repeat || panel || readingReport || confirm) return
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
@@ -1092,6 +1144,13 @@ function App() {
       <canvas ref={cv} aria-label="三维甲板，拖动旋转，WASD 移动，R 复位" />
       {flat && <img className="backup" alt="" src="/deck.webp" />}
       <div className="shade" />
+      {prefs.monitor && (
+        <PerformanceBar
+          panel={!!panel || !!confirm || !!readingReport}
+          flat={flat}
+          sync={online ? data.ms : undefined}
+        />
+      )}
       {floating && followed && !bubbleAgent && !returning && (
         <div className="companion" ref={bubble}>
           <button className="bubbleCopy" onClick={() => resume(followed.session)} title="展开随行会话 · T">
@@ -1241,7 +1300,7 @@ function App() {
         <div className="heading">
           <CalendarClock />
           <h2>调度台</h2>
-          <em>{soon.length}</em>
+          <em>{loadingJobs ? '…' : soon.length}</em>
         </div>
         <div className="rows">
           {soon.slice(0, 5).map((j) => (
@@ -1254,7 +1313,9 @@ function App() {
               <ChevronRight size={14} />
             </button>
           ))}
-          {!soon.length && <Empty>暂无计划中的任务</Empty>}
+          {!soon.length && (
+            <Empty loading={loadingJobs}>{loadingJobs ? '正在同步定时任务' : '暂无计划中的任务'}</Empty>
+          )}
         </div>
         <button className="foot" onClick={() => open('jobs')}>
           全部任务
@@ -1417,6 +1478,7 @@ function App() {
           target={book.target}
           leader={selected}
           jobs={jobs}
+          snapshot={data.sessions}
           live={live}
           pins={pins}
           pin={pin}
@@ -1832,7 +1894,9 @@ function App() {
           conceal={prefs.privateMode}
         />
       )}
-      {panel === 'jobs' && <Schedules jobs={jobs} choose={inspect} close={close} refresh={refresh} />}
+      {panel === 'jobs' && (
+        <Schedules loading={loadingJobs} jobs={jobs} choose={inspect} close={close} refresh={refresh} />
+      )}
       {panel === 'job' && currentJob && (
         <JobPanel
           job={currentJob}
@@ -1850,7 +1914,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 4.3 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 4.5.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -1870,7 +1934,7 @@ function App() {
                 会话 <b>{data.total}</b>
               </span>
               <span>
-                任务 <b>{data.jobTotal}</b>
+                任务 <b>{loadingJobs ? '…' : data.jobTotal}</b>
               </span>
             </div>
             <label className="option">
@@ -1883,6 +1947,9 @@ function App() {
                 <option value={2}>超清</option>
               </select>
             </label>
+            <CheckBox checked={prefs.monitor} change={(monitor) => preference({ monitor })}>
+              性能监视器 · F8
+            </CheckBox>
             <CheckBox checked={prefs.returns} change={(returns) => preference({ returns })}>
               任务结束后飞回汇报
             </CheckBox>

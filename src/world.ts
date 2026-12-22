@@ -1,5 +1,7 @@
 import { campus } from './campus'
 import { hubs, type WorkSite } from './atlas'
+import { frames as sceneStats } from './renderStats'
+import { batchLights } from './sceneLights'
 import { optics } from './optics'
 import * as T from 'three'
 import { deck, sky, traffic } from './deck'
@@ -48,6 +50,7 @@ export function world(
     powerPreference: 'high-performance',
     alpha: false,
   })
+  renderer.info.autoReset = false
   const compositor = optics(renderer)
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(40, 1, 0.08, 1800)
@@ -62,6 +65,7 @@ export function world(
   const scenery = new T.Group()
   scenery.add(...scene.children.filter((n) => !(n instanceof T.Light)))
   scene.add(scenery)
+  batchLights(scene, scenery)
   const ships = fleet(scene, glow)
   // After the close-up settles, reuse the city view behind the live character.
   const plate = new T.WebGLRenderTarget(1, 1, { colorSpace: T.SRGBColorSpace })
@@ -930,6 +934,7 @@ export function world(
       })
       pos.needsUpdate = true
     }
+    renderer.info.reset()
     portraitAge = opts.dialogue ? portraitAge + dt : 0
     if (
       !cached &&
@@ -939,6 +944,9 @@ export function world(
     )
       freezeCity()
     compositor.draw(scene, camera, cached ? 1 : opts.quality)
+    sceneStats.count++
+    sceneStats.calls = renderer.info.render.calls
+    sceneStats.triangles = renderer.info.render.triangles
   }
   id = requestAnimationFrame(frame)
   return {
@@ -953,6 +961,7 @@ export function world(
       cancelAnimationFrame(id)
       scene.traverse((m) => {
         if (m instanceof T.Mesh || m instanceof T.Line || m instanceof T.Points || m instanceof T.Sprite) {
+          if (m instanceof T.InstancedMesh) m.dispose()
           m.geometry?.dispose()
           m.material.map?.dispose()
           m.material.uniforms?.tex?.value?.dispose()

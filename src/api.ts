@@ -1,4 +1,4 @@
-import { clearReads, invalidateSession, lists } from './cache'
+import { clearReads, expireLists, invalidateSession, lists } from './cache'
 export type ModelInfo = { levels?: string[]; thinking?: string; modelId?: string; locked?: boolean }
 export type Model = ModelInfo & {
   id: string
@@ -137,8 +137,8 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     'id' in params &&
     typeof params.id === 'string'
   )
-    invalidateSession(params.id)
-  if (action === 'create') lists.expire('agentpage:')
+    invalidateSession(params.id, result?.agent)
+  if (action === 'create') expireLists(result?.agent, result?.id)
   return result
 }
 const code = location.hash.slice(1)
@@ -155,6 +155,7 @@ export const ready = code
 // A same-origin bearer header keeps the Deck session scoped to this tab and port.
 export async function events(signal: AbortSignal, refresh: () => void, chat: (evt: Live) => void) {
   await ready
+  let first = true
   while (!signal.aborted) {
     try {
       const response = await fetch('/api/events', {
@@ -169,7 +170,8 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         return
       }
       if (!response.ok || !response.body) throw Error('事件流不可用')
-      refresh()
+      if (!first) refresh()
+      first = false
       let buf = ''
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
       while (!signal.aborted) {
@@ -180,9 +182,9 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         buf = parts.pop() || ''
         for (const piece of parts) {
           if (piece.startsWith('event: change')) {
-            lists.expire('agentpage:')
             const change = JSON.parse(piece.split('\ndata: ')[1])
             if (change.reconnected) clearReads()
+            else if (!change.jobs && !change.skills) expireLists(change.agent, change.id)
             if (change.skills) {
               lists.drop('skills:')
               lists.drop('skillfile:')
@@ -199,14 +201,21 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
     await new Promise((resolve) => setTimeout(resolve, 2400))
   }
 }
+const dayClock = new Intl.DateTimeFormat('zh-CN', {
+  hour12: false,
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+})
+const clock = new Intl.DateTimeFormat('zh-CN', {
+  hour12: false,
+  hour: '2-digit',
+  minute: '2-digit',
+  second: '2-digit',
+})
 export function time(t?: number, day = false) {
-  if (!t) return '—'
-  return new Date(t).toLocaleString('zh-CN', {
-    hour12: false,
-    ...(day ? { month: '2-digit', day: '2-digit' } : { second: '2-digit' }),
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  return t && Math.abs(t) <= 8640000000000000 ? (day ? dayClock : clock).format(t) : '—'
 }
 export const fmt = (n?: number) =>
   n == null

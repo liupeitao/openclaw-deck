@@ -1,5 +1,5 @@
 import type { Session } from './api'
-import type { ReadCache } from './cache'
+import { agentPrefix, type ReadCache } from './cache.ts'
 
 export type SessionPage = { sessions: Session[]; total: number; next: number | null }
 type Scope = { agent: string; filter: string }
@@ -7,7 +7,7 @@ export type PageRequest = Scope & { search: string; offset: number }
 
 // Only pages from the exact agent and filter are interchangeable for local title matches.
 export function pageScope({ agent, filter }: Scope) {
-  return 'agentpage:' + JSON.stringify([agent, filter]) + ':'
+  return agentPrefix(agent) + JSON.stringify(filter) + ':'
 }
 
 export function pageKey(request: PageRequest) {

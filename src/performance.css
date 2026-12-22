@@ -1,0 +1,59 @@
+.perfBar {
+  position: fixed;
+  inset: calc(clamp(64px, 8vh, 80px) + 5px) 0 auto;
+  margin: 0 auto;
+  padding: 5px 10px;
+  width: fit-content;
+  max-width: 98vw;
+  z-index: 99;
+  pointer-events: none;
+  user-select: none;
+  border: 1px solid #6cc9ec55;
+  border-radius: 6px;
+  color: #acc9dc;
+  background: #051523ed;
+  box-shadow: 0 3px 14px #0003;
+  font: 11px/1.2 var(--mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.perfBar.inPanel {
+  top: 3px;
+}
+.perfBar span + span {
+  margin-left: 9px;
+  border-left: 1px solid #7ddfff30;
+  padding-left: 9px;
+}
+.perfBar b {
+  color: #ebf9ff;
+  font-weight: 500;
+}
+.perfBar span:first-child b {
+  color: #74f6c0;
+  font-weight: 700;
+}
+.perfBar kbd {
+  margin-left: 10px;
+  font: inherit;
+  color: #7acfff;
+}
+@media (max-width: 740px) {
+  .perfBar {
+    font-size: 10px;
+    padding: 4px 6px;
+  }
+  .perfBar .perfDetail,
+  .perfBar kbd {
+    display: none;
+  }
+  .perfBar span + span {
+    margin-left: 4px;
+    padding-left: 4px;
+  }
+}
+@media (max-width: 420px) {
+  .perfBar {
+    font-size: 9px;
+  }
+}

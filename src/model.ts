@@ -101,7 +101,8 @@ export function batch(parent: T.Group) {
           }
       }
     }
-    parts.set(node.material, list.concat(g))
+    list.push(g)
+    parts.set(node.material, list)
     old.push(node)
   })
   for (const [m, gs] of parts) {

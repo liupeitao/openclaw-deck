@@ -1,4 +1,4 @@
-main.inside > :not(canvas, dialog, .backup, .toast) {
+main.inside > :not(canvas, dialog, .backup, .toast, .perfBar) {
   display: none !important;
 }
 main.hidden :is(.districtLinks, .atGate, .pedestrian) {

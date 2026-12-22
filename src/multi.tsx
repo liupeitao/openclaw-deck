@@ -1,3 +1,4 @@
+import { useStreamText } from './streamText'
 import { useHistory } from './history'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, PinOff, RefreshCw } from 'lucide-react'
@@ -18,11 +19,12 @@ function Tile({
   conceal: boolean
 }) {
   const { messages, loading, error: err, refresh, syncing } = useHistory(s, live, true)
+  const streamed = useStreamText(live)
   const body = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
   useEffect(() => {
     if (follow.current && body.current) body.current.scrollTop = body.current.scrollHeight
-  }, [messages, live?.text])
+  }, [messages, streamed])
   return (
     <article>
       <div className="subbar">
@@ -55,7 +57,7 @@ function Tile({
                 <p className="plain">{m.text}</p>
               </div>
             ))}
-        {live?.state === 'delta' && <div className="excerpt cyan plain">{live.text}</div>}
+        {live?.state === 'delta' && <div className="excerpt cyan plain">{streamed}</div>}
       </div>
       <button className="foot" onClick={open}>
         {status(s.status)} · 继续对话

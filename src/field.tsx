@@ -1,3 +1,4 @@
+import { useStreamText } from './streamText'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, MessageCircle, Radio, X, History } from 'lucide-react'
 import { api, requestId, type Agent, type Session, type Live } from './api'
@@ -47,7 +48,8 @@ export function useField(
           ? stateOf(receipt, evt)
           : evt?.state || info?.state || (route?.ref ? 'accepted' : '')
   const state = currentState === 'final' && (info?.answer || evt?.text) ? 'replied' : currentState
-  const answer = route?.error || info?.error || evt?.error || info?.answer || evt?.text || ''
+  const streamed = useStreamText(evt)
+  const answer = route?.error || info?.error || evt?.error || info?.answer || streamed
   const busy = posting || underway(state) || state === 'accepted'
   useEffect(() => {
     const ref = route?.ref

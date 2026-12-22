@@ -111,6 +111,7 @@ type Props = {
   target?: string
   pair: (id: string) => void
   jobs: Job[]
+  snapshot: Session[]
   live: Record<string, Live>
   leader?: Agent
   privateMode: boolean
@@ -169,7 +170,9 @@ const freshness: Record<string, number> = {
   arsenal: 25000,
 }
 function cacheKey(action: string, params: object) {
-  return action === 'agentpage' ? pageKey(params as PageRequest) : action + ':' + JSON.stringify(params)
+  if (action === 'agentpage') return pageKey(params as PageRequest)
+  if (action === 'arsenal' && 'id' in params) return 'arsenal:' + params.id + ':' + JSON.stringify(params)
+  return action + ':' + JSON.stringify(params)
 }
 function cachedRead<T>(action: string, params: object, force = false) {
   const key = cacheKey(action, params)
@@ -195,16 +198,23 @@ function cachedRead<T>(action: string, params: object, force = false) {
 }
 const defaultList = (agent: string) => ({ agent, filter: '', search: '', offset: 0 })
 const inventoryParams = (agent: string, src: Session) => ({ agent, id: src.id, generation: src.generation })
-export function warmAgent(agent: string) {
+function defaultSource(agent: string, rows: Session[]) {
+  const sources = rows.filter((s) => s.agent === agent && !s.background && !s.readOnly)
+  return sources.find((s) => s.main) || sources[0]
+}
+export function warmAgent(agent: string, snapshot: Session[]) {
   void cachedRead('dossier', { agent }).catch(() => {})
   void cachedRead('skills', { agent }).catch(() => {})
+  const hint = defaultSource(agent, snapshot)
+  if (hint?.generation) void cachedRead('arsenal', inventoryParams(agent, hint)).catch(() => {})
   let cancelled = false
   void cachedRead<Records>('agentpage', defaultList(agent))
     .then(({ sessions }) => {
       if (cancelled || document.hidden) return
       const candidates = sessions.filter((r) => !r.background && !r.readOnly)
       const source = candidates.find((r) => r.main) || candidates[0] || sessions[0]
-      if (source) return cachedRead('arsenal', inventoryParams(agent, source))
+      if (source && !(hint?.generation && hint.id === source.id && hint.generation === source.generation))
+        return cachedRead('arsenal', inventoryParams(agent, source))
     })
     .catch(() => {})
   return () => {
@@ -610,14 +620,22 @@ export function Vault(p: Props) {
     sources.find((s) => s.main) ||
     sources[0] ||
     (tab !== 'relay' ? rows[0] : undefined)
-  const gear = useData<Gear>(
+  // Start the likely inventory in parallel. Never show it until the agent page
+  // confirms this source and generation, and never speculate for relay.
+  const hint =
+    gearPage && !privateMode && !list.data && !list.error && !sourceId
+      ? defaultSource(id, p.snapshot)
+      : undefined
+  const source = src || (hint?.generation ? hint : undefined)
+  const inventoryRead = useData<Gear>(
     'arsenal',
-    src && (gearPage || tab === 'relay') ? inventoryParams(id, src) : null,
+    source && (gearPage || tab === 'relay') ? inventoryParams(id, source) : null,
     rev,
     0,
     0,
     tab === 'relay',
   )
+  const gear = src ? inventoryRead : { ...inventoryRead, data: undefined, error: undefined }
   const skills = useData<{ skills: Capability[] }>('skills', tab === 'skills' ? { agent: id } : null, rev)
   useEffect(() => {
     if (privateMode || tab !== 'bio') return
@@ -645,22 +663,30 @@ export function Vault(p: Props) {
     return totalMs == null ? '读取中' : totalMs + ' ms'
   }
   const [metrics, showMetrics] = useState(false)
-  const all =
-    tab === 'skills'
-      ? [...(skills.data?.skills || []), ...(gear.data?.tools || []).filter((t) => t.source !== 'mcp')]
-      : gear.data?.tools.filter((t) => t.source === 'mcp') || []
+  const all = useMemo(
+    () =>
+      tab === 'skills'
+        ? [...(skills.data?.skills || []), ...(gear.data?.tools || []).filter((t) => t.source !== 'mcp')]
+        : gear.data?.tools.filter((t) => t.source === 'mcp') || [],
+    [tab, skills.data, gear.data],
+  )
   const providers = Array.from(
     new Set(all.filter((t) => t.source === 'mcp' && t.provider).map((t) => t.provider)),
   )
   const validProvider = providers.includes(provider) ? provider : ''
-  const inventory = all
-    .filter(
-      (t) =>
-        (!validProvider || validProvider === t.provider) &&
-        matches(query, t.id, t.provider, t.name, t.description) &&
-        (!filter || (filter === 'ready' ? t.enabled : filter === 'off' ? !t.enabled : t.source === filter)),
-    )
-    .sort((a, b) => Number(b.enabled) - Number(a.enabled))
+  const inventory = useMemo(
+    () =>
+      all
+        .filter(
+          (t) =>
+            (!validProvider || validProvider === t.provider) &&
+            matches(query, t.id, t.provider, t.name, t.description) &&
+            (!filter ||
+              (filter === 'ready' ? t.enabled : filter === 'off' ? !t.enabled : t.source === filter)),
+        )
+        .sort((a, b) => Number(b.enabled) - Number(a.enabled)),
+    [all, validProvider, query, filter],
+  )
   const entry = inventory.find((t) => entryKey(t) === selected) || inventory[0]
   const snippet = useData<{ excerpt: string }>(
     'skillfile',

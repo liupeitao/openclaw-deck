@@ -5,11 +5,13 @@ import { api, failed, matches, requestId, status, time, type Job, type Run } fro
 import { Duration, Empty, Modal, SearchBox } from './ui'
 export function Schedules({
   jobs,
+  loading,
   close,
   choose,
   refresh,
 }: {
   jobs: Job[]
+  loading: boolean
   close: () => void
   choose: (j: Job) => void
   refresh: () => void
@@ -21,7 +23,7 @@ export function Schedules({
       matches(query, j.name, j.agent, j.schedule) && [true, j.enabled, failed(j.status), !j.enabled][filter],
   )
   return (
-    <Modal title={'定时任务  /  ' + jobs.length} onClose={close}>
+    <Modal title={'定时任务  /  ' + (loading ? '…' : jobs.length)} onClose={close}>
       <div className="tools">
         <SearchBox value={query} change={search} hint="搜索任务、智能体或执行计划" />
         <button className="ico" title="刷新" onClick={refresh}>
@@ -54,7 +56,9 @@ export function Schedules({
             </span>
           </button>
         ))}
-        {!filtered.length && <Empty>没有匹配的任务</Empty>}
+        {!filtered.length && (
+          <Empty loading={loading}>{loading ? '正在同步定时任务' : '没有匹配的任务'}</Empty>
+        )}
       </div>
     </Modal>
   )

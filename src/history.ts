@@ -81,7 +81,7 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
     const missingTurn =
       locate && !messages?.some((m) => m.role === 'user' && m.time === locate.time && m.text === locate.text)
     if (fresh && !busy && !missingTurn) {
-      historyReads.get<History>(key, hot, stamp)
+      historyReads.reuse<History>(key, hot, stamp)
       set({ key, messages: cached.value.messages, settled: settled(cached.value.messages) })
       schedule(hot - (Date.now() - cached.time))
     } else read()

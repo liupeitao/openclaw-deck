@@ -1,3 +1,4 @@
+import { useStreamText } from './streamText'
 import { useEffect, useRef, useState } from 'react'
 import {
   ArrowUpRight,
@@ -188,7 +189,8 @@ export function Orders({
     if (row?.endedAt && !hidden && detail) acknowledge(row.ref)
   }, [row?.endedAt, row?.ref, hidden, detail, acknowledge])
   const body = detail?.text || recovered[row?.ref] || row?.text
-  const answer = detail?.answer || evt?.text
+  const streamed = useStreamText(evt)
+  const answer = detail?.answer || streamed
   const load = () => {
     tick((n) => n + 1)
     refresh()

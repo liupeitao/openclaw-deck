@@ -1,10 +1,11 @@
+import { useStreamText } from './streamText'
 import { readChat } from './readKeys'
 import { accept, checkFiles } from '../server/formats.mjs'
 import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachments'
 import { Paperclip, FolderOpen } from 'lucide-react'
 import { lists } from './cache'
 import { useHistory } from './history'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Rich, ToolGroup, FilePreview } from './content'
 import { Chooser, depth, type Pick, type Choice } from './chooser'
 import { ChevronDown, Cpu, BrainCircuit, UserRound } from 'lucide-react'
@@ -14,6 +15,28 @@ import { ArrowUp, Copy, Download, LoaderCircle, Pin, PinOff, RefreshCw, Square }
 import { api, fmt, requestId, time, type Agent, type Session, type Live, type Msg } from './api'
 import { Modal, Empty } from './ui'
 import { useSlash, sessionCommand } from './slash'
+
+import { streamBlocks } from './streamMarkdown'
+
+const StreamingReply = memo(function StreamingReply({
+  live,
+  preview,
+  follow,
+}: {
+  live?: Live
+  preview: (path: string, refs?: string[]) => void
+  follow: () => void
+}) {
+  const text = useStreamText(live)
+  useLayoutEffect(follow, [text, follow])
+  return (
+    <div className="typing" aria-live="polite">
+      {streamBlocks(text).map((block, i) => (
+        <Rich key={i} text={block} preview={preview} />
+      ))}
+    </div>
+  )
+})
 
 function download(text: string, name: string) {
   const href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
@@ -419,38 +442,44 @@ export function Chat({
         .join('\n\n'),
       'Deck-' + (s?.id || 'new').slice(0, 8) + '.md',
     )
-  const copy = async (m: Msg) => {
-    try {
-      await navigator.clipboard.writeText(m.text)
-      notify('已复制消息')
-    } catch {
-      notify('浏览器未允许剪贴板写入')
+  const copy = useCallback(
+    async (m: Msg) => {
+      try {
+        await navigator.clipboard.writeText(m.text)
+        notify('已复制消息')
+      } catch {
+        notify('浏览器未允许剪贴板写入')
+      }
+    },
+    [notify],
+  )
+  const { stages, offsets } = useMemo(() => {
+    const stages: { msg?: Msg; tools?: ToolCall[]; idx: number }[] = []
+    const offsets: number[] = []
+    function append(t: ToolCall, idx: number) {
+      const group = stages.at(-1)?.tools
+      if (group) group.push(t)
+      else stages.push({ tools: [t], idx })
     }
-  }
-  const stages: { msg?: Msg; tools?: ToolCall[]; idx: number }[] = []
-  const offsets: number[] = []
-  function append(t: ToolCall, idx: number) {
-    const group = stages.at(-1)?.tools
-    if (group) group.push(t)
-    else stages.push({ tools: [t], idx })
-  }
-  const liveMap = new Map((live?.tools || []).map((t) => [t.id, t]))
-  messages.forEach((m, idx) => {
-    if (m.tool) {
-      const t = m.tool
-      append(t.output && t.phase !== 'recorded' ? t : liveMap.get(t.id) || t, idx)
-      liveMap.delete(t.id)
-    } else {
-      if (m.role === 'user') offsets.push(stages.length)
-      stages.push({ msg: m, idx })
+    const liveMap = new Map((live?.tools || []).map((t) => [t.id, t]))
+    messages.forEach((m, idx) => {
+      if (m.tool) {
+        const t = m.tool
+        append(t.output && t.phase !== 'recorded' ? t : liveMap.get(t.id) || t, idx)
+        liveMap.delete(t.id)
+      } else {
+        if (m.role === 'user') offsets.push(stages.length)
+        stages.push({ msg: m, idx })
+      }
+    })
+    if (liveMap.size) {
+      const reply =
+        stages.at(-1)?.msg?.role === 'assistant' && live?.state === 'final' ? stages.pop() : undefined
+      for (const t of liveMap.values()) append(t, messages.length)
+      if (reply) stages.push(reply)
     }
-  })
-  if (liveMap.size) {
-    const reply =
-      stages.at(-1)?.msg?.role === 'assistant' && live?.state === 'final' ? stages.pop() : undefined
-    for (const t of liveMap.values()) append(t, messages.length)
-    if (reply) stages.push(reply)
-  }
+    return { stages, offsets }
+  }, [messages, live?.tools, live?.state])
   const current = turn == null ? offsets.length - 1 : Math.min(turn, offsets.length - 1)
   function move(delta: number) {
     const n = current + delta
@@ -468,10 +497,35 @@ export function Chat({
     const handle = window.setTimeout(() => expand((n) => n + 10), 75)
     return () => window.clearTimeout(handle)
   }, [hidden, turn])
-  const rows = turn == null ? stages.slice(hidden) : stages.slice(offsets[current], offsets[current + 1])
-  useEffect(() => {
+  const rows = useMemo(
+    () => (turn == null ? stages.slice(hidden) : stages.slice(offsets[current], offsets[current + 1])),
+    [turn, stages, hidden, offsets, current],
+  )
+  const historyRows = useMemo(() => {
+    return rows.map(({ msg: m, tools, idx: i }) =>
+      tools ? (
+        <ToolGroup key={'t' + i} calls={tools} preview={s ? preview : undefined} />
+      ) : (
+        m && (
+          <div className={'msg ' + m.role} key={i}>
+            <div className="who">
+              <b>{m.role === 'user' ? '你' : agent.name}</b>
+              <time>{time(m.time, true)}</time>
+              <button title="复制" onClick={() => copy(m)}>
+                <Copy size={13} />
+              </button>
+            </div>
+            <Rich text={m.text} preview={s ? preview : undefined} />
+            <FileStrip files={m.files} session={s} preview={s ? preview : undefined} />
+          </div>
+        )
+      ),
+    )
+  }, [rows, s, agent.name, preview, copy])
+  const followTail = useCallback(() => {
     if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
-  }, [messages, live?.text, live?.tools, loading, turn, hidden])
+  }, [])
+  useEffect(followTail, [messages, live?.tools, loading, turn, hidden, followTail])
   function updateFollow(el: HTMLDivElement) {
     // When reading from the keyboard, even one step up should pause live following.
     const threshold = el.matches(':focus-within') ? 4 : 84
@@ -659,25 +713,7 @@ export function Chat({
                 显示更早的 {hidden} 条记录
               </button>
             )}
-            {rows.map(({ msg: m, tools, idx: i }) =>
-              tools ? (
-                <ToolGroup key={'t' + i} calls={tools} preview={s ? preview : undefined} />
-              ) : (
-                m && (
-                  <div className={'msg ' + m.role} key={i}>
-                    <div className="who">
-                      <b>{m.role === 'user' ? '你' : agent.name}</b>
-                      <time>{time(m.time, true)}</time>
-                      <button title="复制" onClick={() => copy(m)}>
-                        <Copy size={13} />
-                      </button>
-                    </div>
-                    <Rich text={m.text} preview={s ? preview : undefined} />
-                    <FileStrip files={m.files} session={s} preview={s ? preview : undefined} />
-                  </div>
-                )
-              ),
-            )}
+            {historyRows}
             {isEnd &&
               !busy &&
               live?.state === 'final' &&
@@ -697,9 +733,7 @@ export function Chat({
                   <LoaderCircle className="spin" size={16} />
                   {agent.name} 正在处理
                 </div>
-                <div className="typing" aria-live="polite">
-                  <Rich text={live?.text || ''} preview={preview} />
-                </div>
+                <StreamingReply live={live} preview={preview} follow={followTail} />
               </div>
             )}
           </div>

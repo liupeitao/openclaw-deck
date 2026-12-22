@@ -10,6 +10,7 @@ export class ReadCache {
   private budget: number
   private lifetime: number
   private enabled = true
+  readonly stats = { hits: 0, reads: 0 }
   constructor(max: number, budget: number, lifetime: number) {
     this.max = max
     this.budget = budget
@@ -36,6 +37,7 @@ export class ReadCache {
     if (hit) hit.stamp = 'invalidated'
   }
   drop(prefix = '') {
+    if (!prefix) this.stats.hits = this.stats.reads = 0
     for (const k of this.entries.keys()) if (k.startsWith(prefix)) this.remove(k)
     for (const k of this.pending.keys()) if (k.startsWith(prefix)) this.pending.delete(k)
   }
@@ -68,6 +70,14 @@ export class ReadCache {
     this.entries.set(key, e)
     return e.value
   }
+  reuse<T>(key: string, fresh: number, stamp = '') {
+    const value = this.get<T>(key, fresh, stamp)
+    if (this.enabled) {
+      this.stats.reads++
+      if (value !== undefined) this.stats.hits++
+    }
+    return value
+  }
   read<T>(
     key: string,
     load: () => Promise<T>,
@@ -76,7 +86,7 @@ export class ReadCache {
     keep?: (value: T) => boolean,
   ): Promise<T> {
     if (!this.enabled) return load()
-    const cached = this.get<T>(key, fresh, stamp)
+    const cached = this.reuse<T>(key, fresh, stamp)
     if (cached !== undefined) return Promise.resolve(cached)
     const job = this.pending.get(key)
     if (job && job.stamp === stamp) return job.promise as Promise<T>
@@ -114,8 +124,15 @@ export function cacheEnabled(enabled: boolean) {
   historyReads.enable(enabled)
   lists.enable(enabled)
 }
-export function invalidateSession(id: string) {
+export function agentPrefix(agent?: string) {
+  return agent ? 'agentpage:' + JSON.stringify(agent) + ':' : 'agentpage:'
+}
+export function expireLists(agent?: string, id?: string) {
+  lists.expire(agentPrefix(agent))
+  if (id) lists.expire('arsenal:' + id + ':')
+  else if (!agent) lists.expire('arsenal:')
+}
+export function invalidateSession(id: string, agent?: string) {
   historyReads.drop(id + ':')
-  lists.expire('agentpage:')
-  lists.expire('arsenal:')
+  expireLists(agent, id)
 }

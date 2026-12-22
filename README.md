@@ -1,4 +1,4 @@
-# OpenClaw Deck 4.4.2 · 星港阅览室
+# OpenClaw Deck 4.5.0 · 星港阅览室
 
 适用于这台 Linux 工作站的本地单用户 OpenClaw 客户端。用 Three.js 构建可驾驶的立体城市，用 React 显示和操作实时数据。渲染资源、字体和前端构建产物都在项目内，启用时无须重新安装依赖。保留现有 OpenClaw 控制台和网关配置。
 
@@ -26,6 +26,14 @@
 - 列表缓存最多 64 份，合计约 6 MiB，最长留存 3 分钟。目录首页复用 3 秒，任务历史 5 秒，角色会话列表 10 秒，模型选择器 15 秒，可用的 MCP 清单 25 秒，技能浮窗节选 30 秒，档案目录和技能清单 60 秒。到期或收到任务变更时可先显示上次结果并后台核对。工具离线、发现中或未返回 MCP 时会重新探测。模型和技能在本地服务端另有 60 秒和 120 秒缓存。文件预览、目录深搜、转达权限和写操作单独请求。
 - 按 **I** 打开角色档案，点顶部的“缓存”或毫秒数查看最近一次读取的总耗时、服务端耗时（含网关）和其余耗时（含传输、排队与解析）。后者不能单独代表网络延迟。首次搜索的总计包含输入等待，展开可分别查看等待和请求耗时。按 **Alt+R** 强制重读，对照不同网络条件。
 - 浏览器可复用文件名带内容指纹的脚本、样式和字体。入口页面和 API 响应仍禁用 HTTP 缓存。
+
+## 性能监视器
+
+- 按 **F8** 或在系统设置里切换监视器。初始关闭，开关状态保存在本机。监视器每秒刷新一次，不抢输入焦点。屏幕较窄时省略三角面数。
+- FPS 统计实际绘制的场景帧。绘制和三角面数来自最近一帧的 WebGL 提交，含后处理。对话、文件预览和后台页面会限帧或暂停，静态背景下不显示 3D 数据。JS 堆为浏览器提供的估计值，不含显存，浏览器不提供时显示横线。
+- 同步显示本地服务最近一次总览读取的耗时，含等待网关的时间。首屏角色和会话先显示，定时任务独立补齐。缓存百分比是当前标签页对话与列表读取中直接命中新鲜缓存的比例，包含预取。清空缓存后重新统计。
+- 流式回复按会话更新，首次文字立即显示，后续变化短暂合并。较长的 Markdown 分段显示，遇到引用定义等跨段结构会保留整篇解析，完成时按完整消息排版。已生成的段落与历史记录会复用，打字不会重排整个对话。
+- 会话和工具清单可并行读取，只有确认角色、会话和版本后才显示工具。收到带来源的会话变更时只刷新受影响的缓存。来源不明的变更、重连和权限检查保留完整校验。
 
 ## 直接打字搜索
 
@@ -142,6 +150,7 @@
 | 空格、R 或 Home、H | 刹停并退出导航、回到甲板、沉浸模式 |
 | G、F、[ 或 ] | 协作小队、对话、切换智能体 |
 | 1 到 5 | 甲板、智能体、会话、任务、动态 |
+| F8 | 开关性能监视器 |
 | / 或 Ctrl+K | 搜索命令、智能体、已加载会话和任务 |
 | ↑ ↓、PgUp / PgDn、Enter | 搜索列表中移动、跳选、执行 |
 | Ctrl+F 或 Ctrl+K | 在带搜索框的窗口重新聚焦并选中查询 |
@@ -199,6 +208,9 @@ npm test
 CHROME=/opt/google/chrome/chrome npm run cache
 CHROME=/opt/google/chrome/chrome npm run bench:reopen
 CHROME=/opt/google/chrome/chrome npm run bench:profile
+CHROME=/opt/google/chrome/chrome npm run bench:search
+CHROME=/opt/google/chrome/chrome npm run bench:performance
+CHROME=/opt/google/chrome/chrome npm run bench:render
 CHROME=/opt/google/chrome/chrome FFMPEG=/usr/bin/ffmpeg npm run reading
 CHROME=/opt/google/chrome/chrome npm run keyboard
 CHROME=/opt/google/chrome/chrome npm run smoke

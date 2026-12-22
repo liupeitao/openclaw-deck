@@ -173,13 +173,14 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
     inst.instanceMatrix.setUsage(T.DynamicDrawUsage)
     inst.frustumCulled = false
     scene.add(inst)
-    lanes.forEach(({ side }, i) =>
-      inst.setColorAt(
-        i,
-        color.set(inst === traffic ? (side > 0 ? 0xcffaff : 0xffae6f) : side > 0 ? 0x1ac6ff : 0xff4a18),
-      ),
-    )
+    inst.setColorAt(0, color)
+    inst.instanceColor!.setUsage(T.DynamicDrawUsage)
   }
+  const view = new T.Frustum(),
+    projection = new T.Matrix4(),
+    vehicle = new T.Sphere(new V(), 5)
+  const carColors = [new T.Color(0xffae6f), new T.Color(0xcffaff)]
+  const tailColors = [new T.Color(0xff4a18), new T.Color(0x1ac6ff)]
   const beacons = new T.BufferGeometry()
   const positions = blocks.filter((b) => b.w < 1).flatMap((b) => [b.x, b.y + b.h + 0.25, b.z])
   beacons.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
@@ -434,23 +435,45 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
     cameraClearance,
     animate(t: number, camera: T.Camera, nextGate = -1) {
       rims.forEach((rim, i) => rim.color.set(i < nextGate ? 0x37ff9e : i === nextGate ? 0xff9930 : 0x2cdfff))
-      lanes.forEach(({ cross, side, offset, y, progress, speed }, i) => {
+      // Cull lanes outside the view. Fade distant trails into the fog while
+      // preserving the vehicle lights and the absolute-time flight paths.
+      view.setFromProjectionMatrix(
+        projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      )
+      traffic.count = trails.count = 0
+      for (const { cross, side, offset, y, progress, speed } of lanes) {
         const x = side * (((progress + t * speed) % 1000) - 500)
-        const tail = x - side * 2.27
+        const center = vehicle.center.set(cross ? x : offset, y, cross ? offset : x)
+        if (!view.intersectsSphere(vehicle)) continue
+        const hue = side > 0 ? 1 : 0
+        traffic.setColorAt(traffic.count, carColors[hue])
         traffic.setMatrixAt(
-          i,
-          tmp
-            .makeScale(cross ? 1.64 : 0.73, 0.48, cross ? 0.73 : 1.64)
-            .setPosition(cross ? x : offset, y, cross ? offset : x),
+          traffic.count++,
+          tmp.makeScale(cross ? 1.64 : 0.73, 0.48, cross ? 0.73 : 1.64).setPosition(center),
+        )
+        const dist = center.distanceToSquared(camera.position)
+        if (dist >= 400 * 400) continue
+        const tail = x - side * 2.27
+        trails.setColorAt(
+          trails.count,
+          color.copy(tailColors[hue]).multiplyScalar(1 - T.MathUtils.smoothstep(dist, 300 * 300, 400 * 400)),
         )
         trails.setMatrixAt(
-          i,
+          trails.count++,
           tmp
             .makeScale(cross ? 3.1 : 0.32, 0.22, cross ? 0.32 : 3.1)
             .setPosition(cross ? tail : offset, y, cross ? offset : tail),
         )
-      })
-      traffic.instanceMatrix.needsUpdate = trails.instanceMatrix.needsUpdate = true
+      }
+      for (const inst of [traffic, trails]) {
+        inst.visible = inst.count > 0
+        if (!inst.visible) continue
+        for (const attr of [inst.instanceMatrix, inst.instanceColor!]) {
+          attr.clearUpdateRanges()
+          attr.addUpdateRange(0, inst.count * attr.itemSize)
+          attr.needsUpdate = true
+        }
+      }
       pins.material.opacity = 0.62 + 0.36 * Math.sin(t * 2.73)
       for (const train of trains) train.rotation.y = train.userData.angle + t * train.userData.speed
       for (const obj of landmarks) obj.rotation.y = t * 0.27
