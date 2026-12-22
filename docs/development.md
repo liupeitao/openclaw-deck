@@ -43,6 +43,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
+[v5.2.0 索引验证](../evidence/codegraph-5.2.0.md)使用锁文件中的 CodeGraph 平台包。[解析测试](../tests/codegraph.test.mjs)会启动受限的 Node 子进程，需要保留对应平台的 optional 依赖。不要在被分析的仓库安装依赖。
+
 [v5.1.0 书院验证](../evidence/academy-5.1.0.md)覆盖代码脑图、最短路径、讲师回传和标注越界处理。对应[浏览器流程](../tests/academy.mjs)与[图谱单元测试](../tests/courseGraph.test.mjs)。
 
 [v5.0.0 验证记录](../evidence/atlas-5.0.0.md)覆盖地图导航、书院与讲师、悬赏令、飞靶和原场景回归。测试使用模拟网关、临时目录和替代请求函数。接入新来源前先看[任务接口说明](realms.md)。

@@ -1,5 +1,6 @@
 import { Bounties } from './bounties.mjs'
 import { fileURLToPath } from 'node:url'
+import { GraphJobs } from './codegraph.mjs'
 import { inspectRepo } from './academy.mjs'
 import { isEngineer } from './codex.mjs'
 import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
@@ -50,6 +51,7 @@ export class Board {
     this.sending = new Map()
     this.bounties = bounties
     this.library = library
+    this.graphs = new GraphJobs()
     this.emit = emit
     this.audit = audit
     this.orders = new Orders(receipts)
@@ -338,7 +340,11 @@ export class Board {
     if (action === 'discover') return this.bounties.discover(b)
     if (action === 'bounties') return this.bounties.list(b)
     if (action === 'bounty') return this.bounties.detail(b)
-    if (action === 'academy') return this.once('academy:' + b.path, () => inspectRepo(this.library, b.path))
+    if (action === 'academy') {
+      if (b.graphId) return this.graphs.take(b.path, b.graphId)
+      const jobs = b.enrich === true ? this.graphs : undefined
+      return this.once((jobs ? 'graph:' : 'academy:') + b.path, () => inspectRepo(this.library, b.path, jobs))
+    }
     if (action === 'local') return this.library.read(b.path)
     if (action === 'browse') return this.library.list(b)
     if (action === 'books') {

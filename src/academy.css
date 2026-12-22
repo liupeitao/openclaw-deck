@@ -1111,3 +1111,151 @@ dialog.scholar.mind {
     display: none;
   }
 }
+
+/* Let the chart take the viewport while preserving the rim of the book. */
+dialog.mind.wideMap {
+  width: calc(100vw - 16px);
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+}
+dialog.mind.wideMap > .inner {
+  height: calc(100dvh - 16px);
+  max-height: none;
+  border-radius: 12px;
+}
+.mindTop .windowSize[aria-pressed='true'],
+.mind .callJump {
+  background: #193e47;
+  color: var(--teal);
+}
+.mind .callJump {
+  min-width: 24px;
+  padding: 5px;
+  border-radius: 5px;
+}
+.graphLegend .callSelect {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 38%;
+  text-overflow: ellipsis;
+  border: 1px solid #6cc4b84f;
+  border-radius: 6px;
+  padding: 6px 9px;
+  color: #bbeddb;
+  background: #0c2731;
+  font: 13px var(--mono);
+  cursor: pointer;
+}
+.mind .graphStatus {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  color: var(--gold);
+  font: 12px var(--mono);
+}
+.mind .graphStatus[data-state='ready'] {
+  color: var(--teal);
+}
+.mind .graphStatus b {
+  font-weight: 500;
+}
+.mind .rootSeal small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (min-width: 911px) {
+  .wideMap .mentor {
+    padding: 7px 20px;
+  }
+  .wideMap .mentor .sage {
+    width: 46px;
+  }
+  .wideMap .mindTop {
+    height: 54px;
+  }
+  .wideMap .graphFoot,
+  .wideMap .graphLegend {
+    height: 40px;
+  }
+}
+@media (max-width: 1210px) {
+  .mapModes button {
+    padding: 0 7px;
+  }
+  .mindTop {
+    gap: 8px;
+  }
+}
+@media (max-width: 1010px) {
+  .mapModes button svg {
+    display: none;
+  }
+}
+@media (max-width: 810px) {
+  .mind .graphStatus b {
+    display: none;
+  }
+  .graphLegend .callSelect {
+    max-width: 34%;
+    font-size: 12px;
+    padding: 5px 3px;
+    left: 53%;
+  }
+  .graphLegend .from svg,
+  .graphLegend .to svg {
+    display: none;
+  }
+  .mindSearch .mindMatches {
+    right: -92px;
+  }
+  .mapModes button {
+    padding: 0 3px;
+    font-size: 12px;
+  }
+  .portraitMap .callJump {
+    min-width: 18px;
+    padding: 2px;
+  }
+}
+@media (max-width: 380px) {
+  .mindTop .switchShelf {
+    font-size: 0;
+    gap: 0;
+  }
+}
+.graphSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+}
+.graphSummary span {
+  display: grid;
+  gap: 5px;
+  color: #bcd3da;
+  font-size: 12px;
+}
+.graphSummary b {
+  font: 600 19px var(--mono);
+  color: var(--teal);
+}
+.graphNote {
+  color: #bcd3da;
+  line-height: 1.75;
+  font-size: 14px;
+}
+.hubRow > small {
+  flex: none;
+  margin-left: auto;
+  color: var(--teal);
+}
+.hubRow svg {
+  flex: none;
+  color: var(--gold);
+}
+.mind .graphStatus {
+  border: 1px solid #65bbac40;
+  padding: 0 8px;
+}

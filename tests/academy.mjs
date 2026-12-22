@@ -12,14 +12,15 @@ for (const dir of ['src', 'ocean', 'station', 'tests']) await mkdir(join(root, d
 for (const [file, body] of Object.entries({
   'README.md': '# 潮汐观测台',
   'package.json': '{"main":"src/main.ts"}',
-  'src/main.ts': "import { tide } from './tide'\nconsole.log(tide())",
-  'src/tide.ts': "import { phase } from './moon'\nexport function tide(){return phase()}",
+  'src/main.ts': "import { tide } from './tide'\nexport function forecast(){return tide()}\nforecast()",
+  'src/tide.ts':
+    "import { phase } from './moon'\nexport function tide(){\n  const angle = phase()\n  return smooth(angle) + correction(angle)\n}\nfunction smooth(angle:number){return angle}\nfunction correction(angle:number){return angle*0.02}",
   'src/moon.ts': 'export function phase(){return 0}',
-  'src/harbor.ts': "import {tide} from './tide'",
+  'src/harbor.ts': "import {tide} from './tide'\nexport function harborLevel(){return tide()}",
   'tests/tide.test.ts': "import { tide } from '../src/tide'\nassert(tide()===0)",
   'tests/wave.test.ts': "import '../ocean/wave'",
   'ocean/wave.ts': "import {phase} from '../src/moon'",
-  'station/sensor.ts': "import '../src/tide'",
+  'station/sensor.ts': "import {tide} from '../src/tide'\nexport function sampleSensor(){return tide()}",
   'station/decoder.ts': 'export const offset=0',
   'station/runtime-recovery.mjs': [
     ...Array.from({ length: 10 }, (_, i) => "import '../ocean/station-" + (i + 1) + ".mjs'"),
@@ -97,12 +98,24 @@ try {
     await page.locator('.lessonText .activeFile').filter({ hasText: path }).waitFor()
   }
   await page.waitForSelector('.graphWorld')
-  await page.waitForTimeout(500)
+  await page.waitForSelector('.graphStatus[data-state=ready]', { timeout: 50000 })
+  await page.waitForTimeout(320)
   await shot('panorama')
+  await page.locator('.graphStatus').click()
+  assert.match(await page.innerText('.graphSummary'), /静态调用/)
+  await page.locator('.hubRow').filter({ hasText: 'src/tide.ts' }).first().click()
+  await page.waitForSelector('.callSelect')
+  await key('Escape')
+  await page.waitForSelector('.mapFork')
+  await page.keyboard.type('harborLevel')
+  await key('Enter')
+  await page.locator('.rootSeal strong').filter({ hasText: 'harborLevel' }).waitFor()
+  await key('Escape')
+  await page.waitForSelector('.mapFork')
   if (process.env.DECK_ACADEMY_LARGE) {
-    assert.match(await page.innerText('.mindRepo'), /600 个文件.*部分采样/)
+    assert.match(await page.innerText('.mindRepo'), /616 个文件/)
     await page.keyboard.type('depth-recovery')
-    await page.waitForFunction(() => document.querySelectorAll('.mindMatches [role=option]').length === 574)
+    await page.waitForFunction(() => document.querySelectorAll('.mindMatches [role=option]').length === 590)
     await key('ArrowDown')
     await key('Enter')
     await centered('depth-recovery-0001.mts')
@@ -143,6 +156,52 @@ try {
   await page.locator('.mapTip .twig').filter({ hasText: 'tide' }).first().click()
   await page.locator('dialog.preview mark').filter({ hasText: 'function tide' }).waitFor()
   await key('Escape')
+  await page.locator('.callJump[aria-label="追踪调用 tide"]').click()
+  assert.match(await page.innerText('.rootSeal'), /tide/)
+  assert.equal(await page.locator('.east.linked').count(), 3)
+  assert.equal(await page.locator('.west.linked').count(), 4)
+  const frame = page.locator('dialog.mind')
+  const normal = await frame.boundingBox()
+  await page.getByRole('button', { name: '放大窗口' }).click()
+  await page.waitForSelector('dialog.wideMap')
+  assert.ok((await frame.boundingBox()).width > normal.width)
+  await page.mouse.move(4, 4)
+  await shot('calls')
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.waitForTimeout(300)
+  await shot('wide')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.waitForTimeout(250)
+  await shot('phone-calls')
+  assert.equal(
+    await page.locator('.mind>.inner').evaluate((el) => el.scrollWidth > el.clientWidth + 1),
+    false,
+  )
+  await page.setViewportSize({ width: 1380, height: 940 })
+  await page.locator('.east .twig[data-file="src/moon.ts"]').click()
+  await centered('src/moon.ts')
+  await page.locator('.west .edgeLine').first().click()
+  await page.locator('.preview mark').filter({ hasText: 'const angle = phase()' }).waitFor()
+  await key('Escape')
+  await page.waitForSelector('dialog.preview', { state: 'detached' })
+  assert.equal(await page.locator('.wideMap').count(), 1)
+  await key('Escape')
+  await page.waitForSelector('.wideMap', { state: 'detached' })
+  await centered('src/moon.ts')
+  await key('Escape')
+  await centered('src/tide.ts')
+  await page.selectOption('.callSelect', { label: 'smooth · L6' })
+  assert.match(await page.innerText('.rootSeal'), /smooth/)
+  await key('v')
+  await page.locator('.preview mark').filter({ hasText: 'function smooth' }).waitFor()
+  await key('Escape')
+  await key('Alt+Enter')
+  await page.waitForSelector('.wideMap')
+  await key('Alt+Enter')
+  await page.waitForSelector('.wideMap', { state: 'detached' })
+  await key('Alt+2')
+  await key('Alt+4')
+  await page.locator('.callSelect').waitFor()
   await key('Alt+2')
   await page.locator('[data-file="src/moon.ts"]').click()
   await centered('src/moon.ts')
@@ -178,6 +237,8 @@ try {
   await key('ArrowLeft')
   await key('ArrowRight')
   await centered('src/tide.ts')
+  await key('Alt+4')
+  await page.locator('.callSelect').waitFor()
   await page.locator('.passageBtn').click()
   await page.waitForSelector('.scholar input[type=checkbox]:enabled')
   await page.locator('.sheetOk').click()
@@ -186,15 +247,19 @@ try {
   const draft = await page.inputValue('.chat textarea')
   assert.match(draft, /问津导读.*[\s\S]+src\/tide.ts/)
   assert.match(draft, /入口到这里.*src\/main.ts/)
-  assert.ok(!draft.includes('return phase'))
+  assert.match(draft, /CodeGraph.*forecast.*phase/)
+  assert.ok(!draft.includes('const angle = phase()'))
   assert.match(await page.textContent('.chat h2'), /砚舟/)
   await key('Escape')
   await centered('src/tide.ts')
   assert.ok(!calls.some(([m]) => ['sessions.create', 'chat.send'].includes(m)))
   await key('Escape')
+  await key('Escape')
   await page.waitForSelector('.shelf .row')
   await key('Enter')
   await centered('src/tide.ts')
+  await key('Alt+4')
+  await page.waitForSelector('.callSelect')
   await key('t')
   await page.waitForSelector('.chat textarea:focus')
   await key('Enter')
@@ -211,6 +276,11 @@ try {
   await key('Escape')
   await centered('src/moon.ts')
   await key('Escape')
+  await centered('src/tide.ts')
+  await key('Escape')
+  await page.waitForSelector('.callSelect')
+  await key('Escape')
+  await page.waitForSelector('.callSelect', { state: 'detached' })
   await centered('src/tide.ts')
   await key('Escape')
   await page.waitForSelector('.shelf .row')

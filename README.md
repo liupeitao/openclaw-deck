@@ -16,7 +16,7 @@
 
 | 想做什么 | 在甲板上怎么做 |
 | --- | --- |
-| 看懂手头的代码 | 在项目目录按 **Alt+A** 展开[代码脑图](docs/realms.md)，沿分支查引用，按 **T** 请砚舟讲解 |
+| 看懂手头的代码 | 在项目目录按 **Alt+A** 展开[代码脑图](docs/realms.md)，按 **Alt+4** 追踪函数调用，按 **T** 请砚舟讲解 |
 | 查看近期项目的 Issue 和 PR | 在[云阙关](docs/realms.md)接入 Gitee，搜索、读详情、选智能体起草分析请求 |
 | 休息一下 | 去鸣镝泽打 45 秒飞靶，**Tab** 瞄准、**空格** 射击 |
 | 继续上次对话，或者另开话题 | 按 **X** 搭话，按 **Shift+X** 新开会话 |
@@ -36,9 +36,11 @@
 
 首次建议只读浏览，按 **?** 查快捷键。要发送消息，先在终端按 **Ctrl+C** 停止只读进程，再运行 `./start.sh`。实际派发会使用智能体的工具权限，可能产生模型费用。请勿分享一次性启动地址。
 
+启用本地 [CodeGraph 调用链](docs/realms.md)时，首次在 Deck 根目录执行 `npm ci --omit=dev --ignore-scripts`。未安装也能浏览基础图谱。
+
 ## Link
 
 - [启动与对话](docs/usage.md) · [快捷键速查](docs/keyboard.md) · [档案与转达](docs/agents.md) · [协作与汇报](docs/tasks.md)
 - [书院、悬赏与飞靶](docs/realms.md) · [街区与飞行](docs/city.md) · [附件与预览](docs/files.md) · [权限、缓存与排障](docs/operations.md)
-- [开发与验证](docs/development.md) · [验证记录](evidence/academy-5.1.0.md) · [美术资源](ASSETS.md)
+- [开发与验证](docs/development.md) · [验证记录](evidence/codegraph-5.2.0.md) · [美术资源](ASSETS.md)
 - [里程碑](MILESTONES.md) · [维护约定](AGENTS.md) · [当前基线](MEMORY.md) · [版本沿革](memory/2026-12-23.md)

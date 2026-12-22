@@ -107,16 +107,17 @@ function references(path, source, index) {
   }
 }
 // Walk only the existing Library view. No git, build tool, package hook or project code runs.
-export async function inspectRepo(library, input) {
+export async function inspectRepo(library, input, jobs) {
+  const sources = []
   const { full } = await library.entry(input, 'dir')
   const queue = [full],
     files = [],
     languages = {}
   let partial = false,
     dirs = 0,
-    budget = 8 * 1024 * 1024,
+    budget = 24 * 1024 * 1024,
     pages = 0
-  while (queue.length && dirs < 100 && pages < 130 && files.length < 600) {
+  while (queue.length && dirs < 512 && pages < 640 && files.length < 3000) {
     const path = queue.shift()
     dirs++
     let offset = 0
@@ -138,7 +139,7 @@ export async function inspectRepo(library, input) {
           !(code.test(path) || manifest.test(f.name) || /^README(?:\.md|\.rst|\.txt)?$/i.test(f.name))
         )
           continue
-        if (files.length === 600) {
+        if (files.length === 3000) {
           partial = true
           break
         }
@@ -150,8 +151,8 @@ export async function inspectRepo(library, input) {
         }
       }
       offset = page.next
-      if (page.partial || (offset != null && (files.length >= 600 || pages >= 130))) partial = true
-    } while (offset != null && pages < 130 && files.length < 600)
+      if (page.partial || (offset != null && (files.length >= 3000 || pages >= 640))) partial = true
+    } while (offset != null && pages < 640 && files.length < 3000)
   }
   if (queue.length) partial = true
   if (!files.length) throw Error('没有找到可读的源码、README 或构建清单。请换到项目根目录。')
@@ -206,11 +207,34 @@ export async function inspectRepo(library, input) {
             }
           } catch {}
         }
-        if (code.test(f.path)) Object.assign(f, references(f.path, file.content, index))
-        else f.lines = file.content.split('\n').length - Number(file.content.endsWith('\n'))
+        if (code.test(f.path)) {
+          Object.assign(f, references(f.path, file.content, index))
+          if (jobs && f.lines) sources.push({ path: f.path, lines: f.lines, content: file.content })
+        } else f.lines = file.content.split('\n').length - Number(file.content.endsWith('\n'))
       }),
     )
   }
+  const quick = course(files, index, declared)
+  const report = { name: basename(full), path: full, partial, dirs, languages, files, steps: quick }
+  if (jobs) {
+    // Parallel reads finish out of order. Feed identical snapshots to the resolver in a stable order.
+    sources.sort((a, b) => a.path.localeCompare(b.path, 'en'))
+    report.graph = jobs.start(input, sources, applyGraph(report, declared))
+  }
+  return report
+}
+
+function applyGraph(report, declared) {
+  return ({ parsed, ...graph }) => {
+    const patches = new Map(parsed.map((file) => [file.path, file]))
+    const files = report.files.map((file) => ({ ...file, ...patches.get(file.path), usedBy: [] }))
+    const index = new Map(files.map((file) => [file.path, file]))
+    const steps = course(files, index, declared)
+    return { ...report, files, steps, graph: { ...graph, parsed: parsed.length } }
+  }
+}
+
+function course(files, index, declared) {
   for (const file of files) for (const edge of file.imports) index.get(edge.path).usedBy.push(file.path)
   const steps = []
   function add(file, stage, why, prompt) {
@@ -294,5 +318,5 @@ export async function inspectRepo(library, input) {
       })
       .sort((a, b) => b.score - a.score)[0]?.file || first('test')
   add(spec, '验理解', '按测试目录、文件名和对路线的引用筛选。', '找一个断言，预测输入变化后它是否会失败。')
-  return { name: basename(full), path: full, partial, dirs, languages, files, steps }
+  return steps
 }

@@ -2,6 +2,8 @@ import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type Re
 import {
   ArrowRight,
   Braces,
+  GitFork,
+  Cpu,
   ChevronLeft,
   ChevronRight,
   Crosshair,
@@ -32,6 +34,7 @@ type Props = {
   move: (next: Focus) => void
   open: (path: string, line?: number) => void
   back?: () => void
+  explore: () => void
   explain: () => void
   pins: Pin[]
   visit: (n: number) => void
@@ -108,11 +111,39 @@ function branch(
 }
 const pos = (x: number, y: number, width: number, shade: string) =>
   ({ left: x, top: y, width, '--branch': shade }) as CSSProperties
-export function MindMap({ index, blocked, focus, move, open, back, explain, pins, visit, activePin }: Props) {
+export function MindMap({
+  index,
+  blocked,
+  focus,
+  move,
+  open,
+  back,
+  explain,
+  explore,
+  pins,
+  visit,
+  activePin,
+}: Props) {
   const { mode, dir, bucket } = focus
   const tree = mode === 'tree',
-    symbols = mode === 'symbols'
+    symbols = mode === 'symbols',
+    calls = mode === 'calls'
   const file = index.byPath.get(focus.file)!
+  const graph = index.report.graph
+  const fn = calls ? index.center(file, focus.node) : undefined
+  const analysis =
+    graph?.state === 'ready'
+      ? 'CodeGraph · ' +
+        graph.parsed +
+        '/' +
+        graph.total +
+        ' 份源码 · ' +
+        graph.calls.length +
+        ' 处静态调用' +
+        (graph.limited ? ' · 部分采样' : '')
+      : graph?.state === 'pending'
+        ? 'CodeGraph 正在解析…'
+        : (graph?.reason || '未启用 CodeGraph') + ' · 基础分析'
   const plane = useRef<HTMLDivElement>(null)
   const [{ width, height }, resize] = useState({ width: 1150, height: 550 })
   const [view, setView] = useState(home)
@@ -141,7 +172,7 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
   const files = tree ? (subset || groups[0])?.items || [] : []
   const pagesize = narrow ? 8 : 2 * clamp(Math.floor(h / 56), 7, 12)
   const groupsPerPage = narrow ? 4 : 6
-  const halves = useMemo(() => arms(file, mode, index), [file, mode, index])
+  const halves = useMemo(() => arms(file, mode, index, focus.node), [file, mode, index, focus.node])
   const per = pagesize / 2
   const total = tree
     ? Math.ceil(direct ? files.length / pagesize : groups.length / groupsPerPage)
@@ -150,11 +181,13 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
   const begin = current * (direct ? pagesize : groupsPerPage)
   const chosen = groups.slice(begin, begin + groupsPerPage)
   const entry = dir || bucket ? file.path : index.entry
-  const heading = tree ? bucket || leaf(dir) || index.report.name : leaf(file.path)
-  const sub = tree
-    ? (subset?.items.length ?? groups.reduce((n, g) => n + g.items.length, 0)) + ' 份文件'
-    : (entry === file.path ? '入口' : kindName[file.type]) +
-      (file.lines != null ? ' · ' + file.lines + ' 行' : '')
+  const heading = tree ? bucket || leaf(dir) || index.report.name : fn?.name || leaf(file.path)
+  const sub = fn
+    ? leaf(file.path) + ' · L' + fn.line
+    : tree
+      ? (subset?.items.length ?? groups.reduce((n, g) => n + g.items.length, 0)) + ' 份文件'
+      : (entry === file.path ? '入口' : kindName[file.type]) +
+        (file.lines != null ? ' · ' + file.lines + ' 行' : '')
   const links: ReactNode[] = [],
     labels: ReactNode[] = []
   const vertical = narrow
@@ -203,12 +236,14 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
     arm?: Arm,
   ) {
     const text = arm?.label || leaf(item.path)
-    const description = arm
-      ? arm.at +
-        '  L' +
-        arm.line +
-        (symbols ? ' · ' + arm.label : '  →  ' + (side < 0 ? file.path : item.path))
-      : item.path
+    const description =
+      arm?.description ||
+      (arm
+        ? arm.at +
+          '  L' +
+          arm.line +
+          (symbols ? ' · ' + arm.label : '  →  ' + (side < 0 ? file.path : item.path))
+        : item.path)
     const detail = arm?.hint || (arm && !symbols ? parent(item.path) : '')
     const marker = pins.findIndex((p) => p.path === item.path && (!symbols || p.line === arm?.line))
     return (
@@ -224,14 +259,30 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
           className="twig"
           data-file={item.path}
           aria-label={description}
-          onClick={() => (symbols && arm ? open(arm.at, arm.line) : pick(item.path))}
+          onClick={() =>
+            calls && arm
+              ? move({ mode: 'calls', node: arm.node, file: item.path, dir: '' })
+              : symbols && arm
+                ? open(arm.at, arm.line)
+                : pick(item.path)
+          }
         >
-          {symbols ? <Braces size={16} /> : <FileCode2 size={15} />}
+          {calls ? <GitFork size={15} /> : symbols ? <Braces size={16} /> : <FileCode2 size={15} />}
           <span>
             <strong>{text}</strong>
             {detail && <small>{detail}</small>}
           </span>
         </button>
+        {symbols && arm?.node && (
+          <button
+            className="callJump"
+            aria-label={'追踪调用 ' + text}
+            title={'追踪调用 ' + text}
+            onClick={() => move({ mode: 'calls', node: arm.node, file: item.path, dir: '' })}
+          >
+            <GitFork size={15} />
+          </button>
+        )}
         {marker >= 0 && (
           <button
             className="marked"
@@ -257,7 +308,7 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
             {item.imports.length} 个导入 · {item.usedBy.length} 个引用方
             {item.lines != null ? ' · ' + item.lines + ' 行' : ''}
           </small>
-          {!symbols && item.symbols.length > 0 && (
+          {!symbols && !calls && item.symbols.length > 0 && (
             <em>
               {item.symbols
                 .slice(0, 3)
@@ -412,7 +463,7 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
       <Landscape />
       <div className="graphLegend">
         {back && (
-          <button onClick={back} title="上一步 · Esc">
+          <button onClick={back} title="上一步 · 退格">
             <ChevronLeft size={16} />
             返回
           </button>
@@ -421,6 +472,32 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
           <span>
             {bucket || dir || '项目结构'}　{direct ? files.length + ' 个文件' : groups.length + ' 个分支'}
           </span>
+        ) : calls ? (
+          <>
+            <span className="from">
+              <ArrowRight size={15} />
+              调用方 {halves[0].length}
+            </span>
+            {fn && (
+              <select
+                className="callSelect"
+                aria-label="切换调用链起点"
+                value={fn.id}
+                title={file.path + ' · 切换函数'}
+                onChange={(e) => move({ ...focus, node: Number(e.target.value) })}
+              >
+                {index.functions(file).map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.name} · L{item.line}
+                  </option>
+                ))}
+              </select>
+            )}
+            <span className="to">
+              被调方 {halves[1].length}
+              <ArrowRight size={15} />
+            </span>
+          </>
         ) : symbols ? (
           <span>符号定位　{file.symbols.length} 处</span>
         ) : (
@@ -478,12 +555,16 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
           </svg>
           <button
             className="rootSeal"
-            title={tree ? '进入文件 · ' + (entry || file.path) : file.path + ' · 查看源码'}
+            title={
+              tree
+                ? '进入文件 · ' + (entry || file.path)
+                : file.path + (fn ? ' · L' + fn.line : '') + ' · 查看源码'
+            }
             style={{ left: cx, top: cy }}
             onClick={() =>
               tree
                 ? pick(entry || file.path)
-                : open(file.path, activePin != null ? pins[activePin].line : undefined)
+                : open(file.path, activePin != null ? pins[activePin].line : fn?.line)
             }
           >
             <Seal />
@@ -494,14 +575,44 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
           {labels}
           {!labels.length && (
             <div className="noArms">
-              <span>{symbols ? '未提取到静态符号' : '未解析到直接的本地引用'}</span>
-              <button onClick={() => move({ mode: 'tree', dir: '', file: file.path })}>查看仓库全景</button>
+              <span>
+                {calls
+                  ? graph?.state !== 'ready'
+                    ? analysis
+                    : file.top
+                      ? '未解析到直接函数调用'
+                      : '此文件仅有基础分析'
+                  : symbols
+                    ? '未提取到静态符号'
+                    : '未解析到直接的本地引用'}
+              </span>
+              {calls && graph?.state === 'ready' && graph.calls.length > 0 ? (
+                <button onClick={explore}>查看关键函数</button>
+              ) : (
+                <button onClick={() => move({ mode: 'tree', dir: '', file: file.path })}>查看仓库全景</button>
+              )}
               <button onClick={explain}>请砚舟指路</button>
             </div>
           )}
         </div>
       </div>
       <div className="graphFoot">
+        <button
+          className="graphStatus"
+          onClick={explore}
+          aria-label="解析范围与关键函数"
+          title={analysis + ' · 查看关键函数'}
+          data-state={graph?.state}
+        >
+          <Cpu size={15} />
+          <b>
+            {graph?.state === 'ready'
+              ? 'CodeGraph' + (graph.limited || graph.parsed < graph.total ? ' · 部分' : '')
+              : graph?.state === 'pending'
+                ? '解析中'
+                : '基础分析'}
+          </b>
+        </button>
         {activePin != null && (
           <div className="graphPages tour">
             <button aria-label="上一处标注" disabled={!activePin} onClick={() => visit(activePin - 1)}>
@@ -521,9 +632,11 @@ export function MindMap({ index, blocked, focus, move, open, back, explain, pins
           {detail ||
             (tree
               ? '选目录展开 · 选文件追踪引用'
-              : symbols
-                ? '点击符号定位源码'
-                : '左侧引用当前文件，当前文件导入右侧 · 点击行号核对')}
+              : calls
+                ? '点击函数继续追踪 · 行号查看调用处 · 中心查看定义'
+                : symbols
+                  ? '点击符号定位源码 · 分叉图标追踪调用'
+                  : '左侧引用当前文件，当前文件导入右侧 · 点击行号核对')}
         </span>
         {total > 1 && (
           <div className="graphPages">

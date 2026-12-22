@@ -1,13 +1,21 @@
 // Pure graph operations. Only the local, sampled report is authoritative for edges.
+export type SymbolRef = { id?: number; name: string; line: number; kind?: string }
+type Call = { from: number; to: number; line: number }
+export type Graph =
+  | { state: 'pending'; id: string }
+  | { state: 'fallback'; reason: string }
+  | { state: 'ready'; parsed: number; total: number; limited: boolean; calls: Call[] }
 export type Source = {
   path: string
   type: string
   lines?: number
   imports: { path: string; line: number; names?: string[] }[]
-  symbols: { name: string; line: number; kind?: string }[]
+  symbols: SymbolRef[]
+  top?: number
   usedBy: string[]
 }
 export type Report = {
+  graph?: Graph
   name: string
   path: string
   partial: boolean
@@ -16,8 +24,8 @@ export type Report = {
   files: Source[]
   steps: { stage: string; path: string; why: string; prompt: string }[]
 }
-export type Mode = 'tree' | 'links' | 'symbols'
-export type Focus = { mode: Mode; file: string; dir: string; bucket?: string }
+export type Mode = 'tree' | 'links' | 'symbols' | 'calls'
+export type Focus = { mode: Mode; file: string; dir: string; bucket?: string; node?: number }
 export type Pin = { path: string; line: number; label: string; note: string }
 export type Reader = (reply: string) => number
 export const leaf = (path: string) => path.split('/').pop()!
@@ -54,7 +62,82 @@ export function graphIndex(report: Report) {
     }
     return hops.reverse()
   }
-  return { report, byPath, entry, rank, route }
+  type Vertex = { path: string; name: string; line: number; id: number }
+  const vertices = new Map<number, Vertex>()
+  const outgoing = new Map<number, Call[]>(),
+    incoming = new Map<number, Call[]>()
+  for (const f of report.files) {
+    if (f.top) vertices.set(f.top, { path: f.path, name: '文件顶层', line: 1, id: f.top })
+    for (const s of f.symbols)
+      if (s.id) vertices.set(s.id, { path: f.path, name: s.name, line: s.line, id: s.id })
+  }
+  function record(map: Map<number, Call[]>, id: number, call: Call) {
+    if (!map.has(id)) map.set(id, [])
+    map.get(id)!.push(call)
+  }
+  if (report.graph?.state === 'ready')
+    for (const call of report.graph.calls) {
+      if (!vertices.has(call.from) || !vertices.has(call.to)) continue
+      record(outgoing, call.from, call)
+      record(incoming, call.to, call)
+    }
+  function connected(id?: number) {
+    return !!id && (incoming.has(id) || outgoing.has(id))
+  }
+  function functions(file: Source) {
+    const ids = file.symbols.filter((s) => connected(s.id)).map((s) => s.id!)
+    if (connected(file.top)) ids.push(file.top!)
+    return ids.map((id) => vertices.get(id)!)
+  }
+  function center(file: Source, node?: number) {
+    const hit = node && connected(node) ? vertices.get(node) : undefined
+    if (hit && hit.path === file.path) return hit
+    const list = functions(file)
+    return list.find((s) => incoming.has(s.id) && outgoing.has(s.id)) || list[0]
+  }
+  function calls(file: Source, node?: number): [Arm[], Arm[]] {
+    const item = center(file, node)
+    if (!item) return [[], []]
+    function side(list: Call[], left: boolean) {
+      return list.map((call) => {
+        const a = vertices.get(call.from)!,
+          b = vertices.get(call.to)!,
+          end = left ? a : b
+        return {
+          node: end.id,
+          path: end.path,
+          label: end.name,
+          hint: leaf(end.path) + ' · L' + end.line,
+          at: a.path,
+          line: call.line,
+          description:
+            a.name +
+            ' → ' +
+            b.name +
+            ' · 调用处 ' +
+            a.path +
+            ' L' +
+            call.line +
+            ' · 定义 ' +
+            end.path +
+            ' L' +
+            end.line,
+        }
+      })
+    }
+    return [side(incoming.get(item.id) || [], true), side(outgoing.get(item.id) || [], false)]
+  }
+  function hubs() {
+    return [...incoming.entries()]
+      .map(([id, list]) => ({
+        ...vertices.get(id)!,
+        from: list.length,
+        to: outgoing.get(id)?.length || 0,
+      }))
+      .sort((a, b) => b.from + b.to - (a.from + a.to) || a.path.localeCompare(b.path) || a.line - b.line)
+      .slice(0, 8)
+  }
+  return { report, byPath, entry, rank, route, connected, functions, center, calls, hubs }
 }
 export type Index = ReturnType<typeof graphIndex>
 export type Branch = { label: string; dir?: string; items: Source[] }
@@ -80,8 +163,17 @@ export function cluster(index: Index, dir: string): Branch[] {
     (a, b) => order(a.items[0]) - order(b.items[0]) || b.items.length - a.items.length,
   )
 }
-export type Arm = { path: string; line: number; at: string; label: string; hint?: string }
-export function arms(f: Source, mode: Mode, index: Index): [Arm[], Arm[]] {
+export type Arm = {
+  path: string
+  line: number
+  at: string
+  label: string
+  hint?: string
+  node?: number
+  description?: string
+}
+export function arms(f: Source, mode: Mode, index: Index, node?: number): [Arm[], Arm[]] {
+  if (mode === 'calls') return index.calls(f, node)
   if (mode === 'symbols') {
     const points = f.symbols.map((s) => ({
       path: f.path,
@@ -89,6 +181,7 @@ export function arms(f: Source, mode: Mode, index: Index): [Arm[], Arm[]] {
       line: s.line,
       label: s.name,
       hint: s.kind,
+      node: index.connected(s.id) ? s.id : undefined,
     }))
     const k = Math.ceil(points.length / 2)
     return [points.slice(0, k), points.slice(k)]

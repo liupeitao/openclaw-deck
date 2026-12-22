@@ -118,7 +118,11 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     redirect: 'error',
     body: JSON.stringify(params),
     signal: AbortSignal.timeout(
-      action === 'compact' || (action === 'send' && 'attachments' in params) ? 125000 : 24000,
+      action === 'academy'
+        ? 55000
+        : action === 'compact' || (action === 'send' && 'attachments' in params)
+          ? 125000
+          : 24000,
     ),
   })
   if (res.status === 401) {

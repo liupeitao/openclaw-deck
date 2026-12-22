@@ -98,7 +98,7 @@ export async function serve({ board, port, root, logReader = () => [], idle = 0 
       if (!/^\/api\/[a-z]+$/.test(path)) return end(404)
       const started = performance.now()
       const data = await board.handle(path.slice(5), body)
-      if (['/api/agentpage', '/api/skills', '/api/arsenal', '/api/dossier', '/api/snapshot'].includes(path)) {
+      if (['/api/academy', '/api/agentpage', '/api/skills', '/api/arsenal', '/api/dossier', '/api/snapshot'].includes(path)) {
         const json = JSON.stringify(data)
         let bytes = json
         if (json.length > 4096 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {

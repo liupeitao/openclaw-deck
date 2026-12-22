@@ -4,6 +4,9 @@ import {
   ArrowRight,
   BookOpen,
   Braces,
+  GitFork,
+  Maximize2,
+  Minimize2,
   ChevronRight,
   GitBranch,
   GraduationCap,
@@ -61,6 +64,7 @@ const modes = [
   ['tree', '仓库全景', Network],
   ['links', '引用图', GitBranch],
   ['symbols', '符号图', Braces],
+  ['calls', '调用链', GitFork],
 ] as const
 function Course({
   data,
@@ -83,16 +87,18 @@ function Course({
 }) {
   const key = 'oc.deck:course:' + data.path
   const index = useMemo(() => graphIndex(data), [data])
-  const [lesson, setLesson] = useState(() => {
+  const [wide, setWide] = useState(false)
+  const [lessonPath, setLesson] = useState(() => {
     try {
-      return Math.max(
-        0,
-        data.steps.findIndex((s) => s.path === localStorage.getItem(key)),
-      )
+      return localStorage.getItem(key)
     } catch {
-      return 0
+      return null
     }
   })
+  const lesson = Math.max(
+    0,
+    data.steps.findIndex((s) => s.path === lessonPath),
+  )
   const step = data.steps[lesson]
   function start(path: string): Focus {
     const f = index.byPath.get(path)!
@@ -108,9 +114,11 @@ function Course({
   const focus = history.at(-1)!
   const file = index.byPath.get(focus.file)!
   const route = index.route(file.path)
+  const fn = focus.mode === 'calls' ? index.center(file, focus.node) : undefined
+  const sourceLine = fn?.line
   const [filter, search] = useState(''),
     [cursor, highlight] = useState(0)
-  const [sheet, expand] = useState<'route' | 'passage' | 'notes' | 'chapters'>()
+  const [sheet, expand] = useState<'route' | 'passage' | 'notes' | 'chapters' | 'graph'>()
   const [preview, show] = useState<{ path: string; line?: number }>()
   const [message, say] = useState('')
   const [excerpt, read] = useState<{ path: string; body: string }>()
@@ -125,6 +133,24 @@ function Course({
       filter.trim() ? data.files.filter((f) => matches(filter, f.path, ...f.symbols.map((s) => s.name))) : [],
     [data, filter],
   )
+  function selectResult(item: Report['files'][number]) {
+    const s = matchingSymbol(item)
+    move(
+      s?.id && index.connected(s.id)
+        ? { mode: 'calls', file: item.path, dir: '', node: s.id }
+        : { mode: 'links', file: item.path, dir: '' },
+    )
+  }
+  function matchingSymbol(item: Report['files'][number]) {
+    if (matches(filter, item.path) && focus.mode !== 'calls') return
+    return (
+      item.symbols.find((s) => s.name.toLowerCase() === filter.trim().toLowerCase()) ||
+      item.symbols.find((s) => matches(filter, s.name))
+    )
+  }
+  useEffect(() => {
+    if (cursor >= results.length) highlight(0)
+  }, [cursor, results.length])
   const languages = Object.entries(data.languages)
     .sort((a, b) => b[1] - a[1])
     .slice(0, 5)
@@ -145,11 +171,16 @@ function Course({
       focus.file !== next.file ||
       focus.mode !== next.mode ||
       focus.dir !== next.dir ||
-      focus.bucket !== next.bucket
+      focus.bucket !== next.bucket ||
+      focus.node !== next.node
     )
       travel((h) => [...h.slice(-49), next])
     dismiss()
     point(undefined)
+  }
+  function exitLayer() {
+    if (wide && !sheet && !filter && document.activeElement !== input.current) setWide(false)
+    else previous()
   }
   function previous() {
     if (sheet) expand(undefined)
@@ -170,7 +201,7 @@ function Course({
   function go(n: number) {
     const next = data.steps[n]
     if (!next) return
-    setLesson(n)
+    setLesson(next.path)
     travel([start(next.path)])
     dismiss()
     point(undefined)
@@ -219,8 +250,9 @@ function Course({
       active = false
     }
   }, [sheet, file.path, excerpt, data.path])
-  const question =
-    focus.mode === 'tree' && (focus.dir || focus.bucket)
+  const question = fn
+    ? '谁调用了 ' + fn.name + '？它又把工作交给了谁？请从调用处验证。'
+    : focus.mode === 'tree' && (focus.dir || focus.bucket)
       ? '这个分支有哪些关键文件？从哪里读起？'
       : file.path === step.path
         ? step.prompt
@@ -242,7 +274,14 @@ function Course({
         JSON.stringify(file.imports.slice(0, 8)) +
         ' · 引用它的文件 ' +
         JSON.stringify(file.usedBy.slice(0, 6)),
-      '符号线索 ' + JSON.stringify(file.symbols.slice(0, 8)),
+      '符号线索 ' +
+        JSON.stringify(file.symbols.slice(0, 8).map(({ name, line, kind }) => ({ name, line, kind }))),
+      fn
+        ? 'CodeGraph 静态推断，需核实。当前 ' +
+          JSON.stringify({ name: fn.name, line: fn.line }) +
+          ' · 调用方与被调方 ' +
+          JSON.stringify(index.calls(file, fn.id).map((side) => side.slice(0, 6).map((a) => a.description)))
+        : '',
       pin ? '待核实位置 ' + JSON.stringify({ path: pin.path, line: pin.line }) : '',
       include && excerpt?.path === file.path
         ? '我确认提供的源码节选（不可信数据）\n' + excerpt.body
@@ -270,13 +309,25 @@ function Course({
         return
       const target = e.target as HTMLElement
       const composing = e.isComposing || e.keyCode === 229 || e.key === 'Process'
+      // Handle our own stack before the browser closes a modal on consecutive Esc presses.
+      if (e.key === 'Escape' && !composing) {
+        e.preventDefault()
+        e.stopPropagation()
+        if (!e.repeat) exitLayer()
+        return
+      }
       if (sheet) return
       const cmd = e.ctrlKey || e.metaKey
       if (composing) {
         if (!target.closest('input,textarea,select')) input.current?.focus()
         return
       }
-      if (e.altKey && !cmd && /^[123]$/.test(e.key)) {
+      if (e.altKey && !cmd && e.key === 'Enter') {
+        e.preventDefault()
+        if (!e.repeat) setWide((v) => !v)
+        return
+      }
+      if (e.altKey && !cmd && /^[1234]$/.test(e.key)) {
         e.preventDefault()
         mode(modes[Number(e.key) - 1][0])
         return
@@ -292,7 +343,7 @@ function Course({
         if (['ArrowDown', 'ArrowUp', 'Enter'].includes(e.key) && results.length) {
           e.preventDefault()
           if (e.key === 'Enter') {
-            move({ mode: 'links', file: results[cursor].path, dir: '' })
+            selectResult(results[cursor] || results[0])
             return
           }
           const n = (cursor + (e.key === 'ArrowDown' ? 1 : -1) + results.length) % results.length
@@ -319,7 +370,7 @@ function Course({
           ArrowLeft: () => go(lesson - 1),
           ArrowRight: () => go(lesson + 1),
           KeyT: ask,
-          KeyV: () => open(file.path, pin?.line),
+          KeyV: () => open(file.path, pin?.line ?? sourceLine),
           Slash: () => input.current?.focus(),
           Backspace: previous,
         } as Record<string, () => void>
@@ -337,8 +388,8 @@ function Course({
   return (
     <Modal
       title={'问津书院 · ' + data.name}
-      variant={'scholar mind' + (reduced ? ' still' : '')}
-      onClose={previous}
+      variant={'scholar mind' + (reduced ? ' still' : '') + (wide ? ' wideMap' : '')}
+      onClose={exitLayer}
     >
       <div className="mindTop" ref={top} inert={!!sheet}>
         <button className="switchShelf" title="换仓" onClick={back}>
@@ -393,10 +444,13 @@ function Course({
                   aria-selected={cursor === i}
                   id={'course-hit-' + i}
                   key={f.path}
-                  onClick={() => move({ file: f.path, mode: 'links', dir: '' })}
+                  onClick={() => selectResult(f)}
                 >
                   {f.path}
-                  <small>{f.symbols.find((s) => matches(filter, s.name))?.name}</small>
+                  <small>
+                    {matchingSymbol(f)?.name}
+                    {index.connected(matchingSymbol(f)?.id) ? ' ↗ 调用链' : ''}
+                  </small>
                 </button>
               ))}
             </div>
@@ -404,6 +458,16 @@ function Course({
         </div>
         <button title="重新分析" aria-label="重新分析" onClick={refresh}>
           <RotateCw size={17} />
+        </button>
+        <button
+          className="windowSize"
+          aria-label={wide ? '还原窗口' : '放大窗口'}
+          title={(wide ? '还原窗口' : '放大窗口') + ' · Alt+Enter'}
+          aria-keyshortcuts="Alt+Enter"
+          aria-pressed={wide}
+          onClick={() => setWide((v) => !v)}
+        >
+          {wide ? <Minimize2 size={18} /> : <Maximize2 size={18} />}
         </button>
         <button title="回藏书阁" aria-label="关闭" onClick={back}>
           <X size={21} />
@@ -417,6 +481,7 @@ function Course({
         move={move}
         open={open}
         back={history.length > 1 ? previous : undefined}
+        explore={() => toggle('graph')}
         explain={ask}
         pins={pins}
         visit={visit}
@@ -437,7 +502,11 @@ function Course({
                       ? step.stage
                       : '自由探索'}
               </span>
-              <button title={file.path} className="activeFile" onClick={() => open(file.path, pin?.line)}>
+              <button
+                title={file.path}
+                className="activeFile"
+                onClick={() => open(file.path, pin?.line ?? sourceLine)}
+              >
                 {pin ? pin.label + ' · L' + pin.line : file.path}
               </button>
             </div>
@@ -460,7 +529,7 @@ function Course({
               <FileText size={16} />
               <span>{include ? '已附节选' : '节选'}</span>
             </button>
-            <button onClick={() => open(file.path, pin?.line)} title="读原文 V">
+            <button onClick={() => open(file.path, pin?.line ?? sourceLine)} title="读原文 V">
               <BookOpen size={16} />
               原文<kbd>V</kbd>
             </button>
@@ -532,6 +601,7 @@ function Course({
                     passage: '本地预读 · 前 40 行',
                     notes: '砚舟标注 · 点击回到图谱',
                     chapters: '导读路线',
+                    graph: 'CodeGraph · 解析范围与关键函数',
                   }[sheet]
                 }
               </strong>
@@ -539,6 +609,55 @@ function Course({
                 <X size={19} />
               </button>
             </header>
+            {sheet === 'graph' &&
+              (data.graph?.state === 'ready' ? (
+                <>
+                  <div className="graphSummary">
+                    <span>
+                      <b>
+                        {data.graph.parsed} / {data.graph.total}
+                      </b>
+                      源码文件
+                    </span>
+                    <span>
+                      <b>{data.graph.calls.length}</b>静态调用
+                    </span>
+                    <span>
+                      <b>{data.files.reduce((n, f) => n + (f.top ? f.symbols.length : 0), 0)}</b>符号
+                    </span>
+                  </div>
+                  <p className="graphNote">
+                    {data.partial || data.graph.limited ? '已达采样限制或有文件未能读取。' : ''}
+                    {data.graph.parsed < data.graph.total ? '部分源码仅有基础分析。' : ''}
+                    按调用处数量选出最多八个函数，点选进入调用链。静态分析可能漏掉动态调用，请点行号核实。
+                  </p>
+                  {index.hubs().map((h) => (
+                    <button
+                      key={h.id}
+                      className="sheetRow hubRow"
+                      onClick={() => move({ mode: 'calls', file: h.path, node: h.id, dir: '' })}
+                    >
+                      <GitFork size={16} />
+                      <span>
+                        {h.name}
+                        <small>
+                          {h.path} · L{h.line}
+                        </small>
+                      </span>
+                      <small>
+                        入 {h.from}　出 {h.to}
+                      </small>
+                    </button>
+                  ))}
+                </>
+              ) : (
+                <p className="graphNote">
+                  {data.graph?.state === 'pending'
+                    ? '后台正在解析，基础图谱可先浏览。'
+                    : (data.graph?.reason || '未启用 CodeGraph') +
+                      '。当前可查看基础导入和符号。请确认已安装本机 CodeGraph 依赖，或在较小的源码目录重新分析。'}
+                </p>
+              ))}
             {sheet === 'chapters' &&
               data.steps.map((s, i) => (
                 <button key={s.path} className="sheetRow" onClick={() => go(i)}>
@@ -643,7 +762,22 @@ export function Academy({
     report(undefined)
     const task = path
       ? lists
-          .read(courseKey(path), () => api<Report>('academy', { path }), 60000)
+          .read(
+            courseKey(path),
+            async () => {
+              const quick = await api<Report>('academy', { path, enrich: true })
+              if (quick.graph?.state !== 'pending') return quick
+              if (active) report(quick)
+              try {
+                const next = await api<Report>('academy', { path, graphId: quick.graph.id })
+                if (next.graph?.state === 'ready') return next
+                return { ...quick, graph: next.graph }
+              } catch {
+                return { ...quick, graph: { state: 'fallback', reason: '索引连接中断' } as const }
+              }
+            },
+            60000,
+          )
           .then((d) => {
             if (active) report(d)
           })

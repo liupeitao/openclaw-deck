@@ -1,6 +1,6 @@
 # OpenClaw Deck 项目记忆
 
-应用基线为 **v5.1.0**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-23.md)，实测条件与数据见[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
+应用基线为 **v5.2.0**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-23.md)，实测条件与数据见[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
 
 ## 运行方式
 
@@ -12,7 +12,7 @@
 
 | 现象 | 优先查看 |
 | --- | --- |
-| 代码脑图分枝或讲师标注异常 | [仓库分析](server/academy.mjs)、[图谱数据](src/courseGraph.ts)、[画布](src/mindMap.tsx)和[导读界面](src/academy.tsx)。仅允许回跳采样过的文件和有效行号 |
+| 代码脑图分枝或讲师标注异常 | [仓库分析](server/academy.mjs)、[后台索引](server/codegraph.mjs)、[CodeGraph 解析](server/codegraph-worker.cjs)、[图谱数据](src/courseGraph.ts)、[画布](src/mindMap.tsx)和[导读界面](src/academy.tsx)。仅允许回跳采样过的文件和有效行号 |
 | 新地区导航、读码、待办或飞靶异常 | [三地指南](docs/realms.md)、[地标](src/realms.ts)、[静态分析](server/academy.mjs)、[任务适配器](server/bounties.mjs)、[靶场物理](src/rangePhysics.ts) |
 | Clawdex 无法呼叫或未登录 | [接入说明](docs/codex.md)、[插件提示](server/codex.mjs)、[角色动作](src/engineer.ts)。角色 ID 为 `clawdex`，运行时 ID 为 `codex`。配置与实际推理分开核对 |
 | 首屏、缓存或跨页搜索慢 | [缓存](src/cache.ts)、[标题匹配](src/sessionSearch.ts)、[智能体档案](src/vault.tsx)和[性能监视器](docs/operations.md) |
