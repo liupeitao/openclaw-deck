@@ -1,3 +1,4 @@
+import { isEngineer } from './codex.mjs'
 import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
 import { profile, prepareRelay } from './profile.mjs'
 import { Orders } from './orders.mjs'
@@ -286,7 +287,7 @@ export class Board {
           theme: clean(a.identity?.theme, 180),
           emoji: clean(a.identity?.emoji, 10),
           runtime: clean(a.agentRuntime?.id || a.agentRuntime, 40),
-          ...(a.id === 'codex' && this.client.codexBlocked?.length
+          ...(isEngineer(a.id) && this.client.codexBlocked?.length
             ? { codexBlocked: this.client.codexBlocked }
             : {}),
           model: clean(a.model?.primary || a.model, 100)

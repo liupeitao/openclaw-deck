@@ -11,14 +11,14 @@ import {
   X,
 } from 'lucide-react'
 import { Modal, Empty } from './ui'
-const groups = [
+const buildGroups = (engineer: string) => [
   [
     '常用操作',
     Command,
     '场景里用单键打开功能。列表里直接输入即可搜索。',
     [
       ['?', '打开操作指南'],
-      ['Alt C', '呼叫 Codex · 需网关已配置该角色'],
+      ['Alt C', '呼叫 ' + engineer + ' · 需网关已配置该角色'],
       ['F8', '性能监视器 · 帧率、绘制调用、内存、同步耗时和缓存命中率'],
       ['/ · Ctrl K', '全局搜索与命令'],
       ['1 · 2 · 3', '甲板、智能体、会话'],
@@ -115,7 +115,7 @@ const groups = [
       ['Alt ↑', '目录上一级'],
       ['退格', '搜索为空时返回父目录'],
       ['Alt ← · Alt Home', '回到上次位置、回到入口'],
-      ['Alt C', '在当前目录起草 Codex 审查请求，确认后发送'],
+      ['Alt C', '在当前目录起草 ' + engineer + ' 审查请求，确认后发送'],
       ['Alt D', '选中目录完整路径'],
       ['Ctrl Enter', '深搜当前目录下的文件名'],
     ],
@@ -141,7 +141,8 @@ const groups = [
   ],
 ] as const
 const norm = (s: string) => s.toLowerCase().replace(/[\s+·]/g, '')
-export function Help({ close }: { close: () => void }) {
+export function Help({ close, engineer = 'Clawdex' }: { close: () => void; engineer?: string }) {
+  const groups = buildGroups(engineer)
   const [tab, set] = useState(0),
     [q, search] = useState('')
   const input = useRef<HTMLInputElement>(null),

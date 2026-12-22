@@ -1,3 +1,4 @@
+import { isEngineer } from '../server/codex.mjs'
 import { useStreamText } from './streamText'
 import { readChat } from './readKeys'
 import { accept, checkFiles } from '../server/formats.mjs'
@@ -110,7 +111,7 @@ export function Chat({
   outbox: () => void
 }) {
   const { agent, session: s } = thread
-  const engineer = agent.id === 'codex'
+  const engineer = isEngineer(agent.id)
   const draftKey = s?.id || thread.draft || agent.id
   const [text, setText] = useState(drafts.get(draftKey) || '')
   const {
@@ -694,7 +695,7 @@ export function Chat({
                 <div className="intro launchSpeech">
                   {!s && engineer && !model && agent.runtime === 'codex' ? (
                     <span className="engineerTag">
-                      <Cpu size={15} /> CODEX　/　{agent.model}
+                      <Cpu size={15} /> {agent.name.toUpperCase()}　/　{agent.model}
                     </span>
                   ) : (
                     <span className="speechWave">
@@ -722,8 +723,8 @@ export function Chat({
                   {blocked && blocked.length > 0 && (
                     <details className="codexWarning">
                       <summary>本机已禁用 {blocked.join('、')} 插件 · 查看接入步骤</summary>
-                      <p>请先确认网关允许使用该插件，再为 Codex 单独登录。重启 Deck 后重新检测。</p>
-                      <code>openclaw models auth login --agent codex --provider openai</code>
+                      <p>请先确认网关允许使用该插件，再为 {agent.name} 单独登录。重启 Deck 后重新检测。</p>
+                      <code>openclaw models auth login --agent {agent.id} --provider openai</code>
                     </details>
                   )}
                   {!s && !restricted && !text && (

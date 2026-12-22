@@ -12,7 +12,14 @@ await mkdir(project, { recursive: true })
 await writeFile(join(project, 'package.json'), '{}')
 const { b, calls, sessions } = fixture({ library: new Library(home, '') })
 const rpc = b.client.request
-const agent = { id: 'codex', name: 'Codex', model: { primary: 'openai/test' }, agentRuntime: { id: 'codex' } }
+const agent = {
+  id: 'clawdex',
+  name: 'Clawdex',
+  model: { primary: 'openai/gpt-6.3-astra' },
+  thinkingDefault: 'medium',
+  thinkingLevels: ['low', 'medium', 'high'],
+  agentRuntime: { id: 'codex' },
+}
 let installed = true,
   finish
 b.client.request = async (method, p) => {
@@ -29,7 +36,7 @@ b.client.request = async (method, p) => {
   }
   if (method === 'chat.send') {
     const session = sessions.find((x) => x.key === p.sessionKey)
-    assert.equal(session.agentId, 'codex')
+    assert.equal(session.agentId, 'clawdex')
     session.status = 'running'
     session.activeRunIds = [p.idempotencyKey]
     const payload = { sessionKey: session.key, runId: p.idempotencyKey }
@@ -92,7 +99,8 @@ try {
   await key('Escape')
   await key('Alt+c')
   await page.waitForSelector('.chat textarea:focus')
-  await page.locator('.chat .nameBio').filter({ hasText: 'Codex' }).waitFor()
+  await page.locator('.chat .nameBio').filter({ hasText: 'Clawdex' }).waitFor()
+  assert.match(await page.locator('.chat .engineerTag').innerText(), /CLAWDEX.*gpt-6\.3-astra/i)
   await shot('codex-call')
   await page.getByRole('button', { name: '定位故障' }).click()
   assert.match(await chat.inputValue(), /复现/)
@@ -102,6 +110,7 @@ try {
   await key('p')
   await page.locator('.libraryList .row').filter({ hasText: '星图工作室' }).click()
   await review.waitFor()
+  assert.match(await review.innerText(), /Clawdex 审查/)
   await key('Alt+c')
   await page.waitForSelector('.chat textarea:focus')
   const draft = await chat.inputValue()
@@ -121,13 +130,13 @@ try {
   await page.waitForSelector('.stage[data-busy=true]')
   await shot('codex-work')
   assert.equal(sent().length, 1)
-  assert.equal(calls.find(([m]) => m === 'sessions.create')[1].agentId, 'codex')
+  assert.equal(calls.find(([m]) => m === 'sessions.create')[1].agentId, 'clawdex')
   assert.equal(sent()[0][1].message, draft + '保留我的备注')
   await key('Escape')
-  await page.locator('.questDock').filter({ hasText: 'Codex' }).waitFor()
+  await page.locator('.questDock').filter({ hasText: 'Clawdex' }).waitFor()
   holding = false
   finish()
-  await page.locator('.returnSignal[data-landed]').filter({ hasText: 'Codex' }).waitFor()
+  await page.locator('.returnSignal[data-landed]').filter({ hasText: 'Clawdex' }).waitFor()
   await shot('codex-report')
   await page.locator('.loot button').filter({ hasText: 'hello.md' }).first().click()
   await page.getByRole('heading', { name: '本地预览成功' }).waitFor()
@@ -138,13 +147,13 @@ try {
   await page.waitForSelector('.port .codexCall')
   await key('Alt+c')
   await page.locator('.codexWarning summary').click()
-  assert.match(await page.locator('.codexWarning code').innerText(), /--agent codex/)
+  assert.match(await page.locator('.codexWarning code').innerText(), /--agent clawdex/)
   assert.equal(sent().length, 1)
   b.readonly = true
   await page.reload()
   await page.waitForSelector('.port .codexCall')
   await key('Alt+c')
-  await page.locator('dialog.vault').filter({ hasText: 'Codex' }).waitFor()
+  await page.locator('dialog.vault').filter({ hasText: 'Clawdex' }).waitFor()
   assert.equal(await chat.count(), 0)
   installed = false
   await page.reload()

@@ -4,9 +4,20 @@ import { mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
-import { blockedPlugins } from '../server/codex.mjs'
+import { blockedPlugins, findEngineer, isEngineer } from '../server/codex.mjs'
 
-test('Codex setup uses only an additive CLI operation, preserves the fleet and redacts login metadata', (t) => {
+test('the shortcut prioritizes Clawdex and still works with a legacy fleet', () => {
+  const old = { id: 'codex' },
+    current = { id: 'clawdex' },
+    other = { id: 'pilot', name: 'Clawdex' }
+  assert.equal(findEngineer([other, old, current]), current)
+  assert.equal(findEngineer([other, old]), old)
+  assert.equal(findEngineer([other]), undefined)
+  assert.equal(isEngineer(current.id), true)
+  assert.equal(isEngineer(other.id), false)
+})
+
+test('Clawdex setup uses only an additive CLI operation, preserves the fleet and redacts login metadata', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'deck-codex-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
   const cli = join(root, 'fake.mjs'),
@@ -23,16 +34,16 @@ import {readFileSync,writeFileSync} from 'node:fs'
 import assert from 'node:assert/strict'
 const args=process.argv.slice(2)
 if(args[0]==='config'){
-  assert.deepEqual(args.slice(0,3),['config','set','agents.entries.codex'])
+  assert.deepEqual(args.slice(0,3),['config','set','agents.entries.clawdex'])
   assert.equal(args[4],'--strict-json')
   if(!args.includes('--dry-run')){
     const target=process.env.OPENCLAW_CONFIG_PATH
     const config=JSON.parse(readFileSync(target))
-    config.agents.entries.codex=JSON.parse(args[3])
+    config.agents.entries.clawdex=JSON.parse(args[3])
     writeFileSync(target,JSON.stringify(config))
   }
 }else{
-  assert.deepEqual(args,['models','auth','list','--agent','codex','--provider','openai','--json'])
+  assert.deepEqual(args,['models','auth','list','--agent','clawdex','--provider','openai','--json'])
   console.log(JSON.stringify({profiles:[{label:'PRIVATE_FIXTURE'}]}))
 }
 `,
@@ -57,13 +68,18 @@ if(args[0]==='config'){
   assert.match(result.stdout, /openai/)
   assert.doesNotMatch(result.stdout + result.stderr, /PRIVATE_FIXTURE/)
   const after = JSON.parse(readFileSync(config))
-  const role = after.agents.entries.codex
+  const role = after.agents.entries.clawdex
+  assert.equal(role.name, 'Clawdex')
+  assert.equal(role.identity.name, 'Clawdex')
+  assert.equal(role.model.primary, 'openai/gpt-6.3-astra')
+  assert.equal(role.thinkingDefault, 'medium')
   assert.equal(role.newSessionPermissionMode, 'guarded')
   assert.equal(role.models[role.model.primary].agentRuntime.id, 'codex')
   assert.deepEqual(role.model.fallbacks, [])
-  assert.equal(role.workspace, join(root, 'workspace-codex'))
+  assert.equal(role.workspace, join(root, 'workspace-clawdex'))
   assert.ok(existsSync(join(role.workspace, 'AGENTS.md')))
-  delete after.agents.entries.codex
+  assert.match(readFileSync(join(role.workspace, 'IDENTITY.md'), 'utf8'), /Clawdex/)
+  delete after.agents.entries.clawdex
   assert.deepEqual(after, original)
   const previous = readFileSync(config)
   assert.notEqual(run('--apply').status, 0)

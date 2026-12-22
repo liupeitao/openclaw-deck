@@ -1,3 +1,4 @@
+import { isEngineer } from '../server/codex.mjs'
 import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mat, lit, mesh, group, box, disk, batch, canvasMap, type Flare, lobster, tau } from './model'
@@ -12,7 +13,7 @@ type Vehicle = {
   animate: (t: number, spin: number, mx: number, my: number, active: boolean) => void
 }
 function automaton(parent: T.Scene, glow: Flare, index: number, id: string): Vehicle {
-  const engineer = id === 'codex'
+  const engineer = isEngineer(id)
   const type = engineer ? 7 : 1 + ((index - 1) % 6)
   const coat = new T.Color(suit(id, index))
   const shell = mat(engineer ? 0xe9f3ff : coat.getHex(), 0.42, 0.23)
@@ -223,7 +224,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
     let c = craft.get(a.id)
     if (c) return c
     const frame = group(scene)
-    const ship = index === 0 && a.id !== 'codex' ? lobster(scene, glow) : automaton(scene, glow, index, a.id)
+    const ship = index === 0 && !isEngineer(a.id) ? lobster(scene, glow) : automaton(scene, glow, index, a.id)
     frame.add(ship.actor)
     frame.userData.agent = a.id
     const map = canvasMap(512, 80, (ctx) => {
@@ -374,7 +375,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
         main ? spin : 0,
         main ? mx : 0,
         main ? my : 0,
-        active || (agent.id !== 'codex' && lastPointed === agent.id),
+        active || (!isEngineer(agent.id) && lastPointed === agent.id),
       )
       if (flight && (main || assigned)) {
         ship.actor.rotation.z += roll

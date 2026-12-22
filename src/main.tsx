@@ -4,6 +4,7 @@ import { Help } from './help'
 import { cacheEnabled, clearReads, lists, historyReads } from './cache'
 import { Vault, warmAgent, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
+import { findEngineer } from '../server/codex.mjs'
 import { hubs, type WorkSite } from './atlas'
 import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
@@ -202,7 +203,7 @@ function App() {
     timer.current = window.setTimeout(() => tell(''), 3600)
   }, [])
   const { agents, jobs, online } = data
-  const engineer = agents.find((a) => a.id === 'codex')
+  const engineer = findEngineer(agents)
   const selected =
     agents.find((a) => a.id === picked) || agents.find((a) => a.id === data.defaultId) || agents[0]
   useEffect(() => {
@@ -823,7 +824,7 @@ function App() {
     }
     const note =
       (dir
-        ? target.id === 'codex'
+        ? target.id === engineer?.id
           ? '请只读审查下面的项目，按优先级列出风险、文件位置和验证建议。若无权访问，请说明所需权限并停下。'
           : '请先只读查看这个项目，概括用途、结构和下一步建议。'
         : '请阅读这个文件，概括重点并标注依据。') +
@@ -1287,7 +1288,11 @@ function App() {
               className="ico codexCall"
               onClick={callEngineer}
               aria-keyshortcuts="Alt+C"
-              title={data.write && online ? '与 Codex 对话 · Alt+C' : 'Codex 的会话 · Alt+C'}
+              title={
+                data.write && online
+                  ? '与 ' + engineer.name + ' 对话 · Alt+C'
+                  : engineer.name + ' 的会话 · Alt+C'
+              }
             >
               <CodeXml />
             </button>
@@ -1566,7 +1571,8 @@ function App() {
           go={visit}
           ask={online && data.write && selected ? askAbout : undefined}
           review={online && data.write && engineer ? (path) => askAbout(path, true, engineer) : undefined}
-          isEngineer={selected?.id === 'codex'}
+          engineerName={engineer?.name}
+          isEngineer={!!engineer && selected?.id === engineer.id}
           notify={notify}
           restore={fromSite}
         />
@@ -1966,7 +1972,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 4.6.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 4.6.1 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -2066,7 +2072,7 @@ function App() {
           </div>
         </Modal>
       )}
-      {panel === 'help' && <Help close={close} />}
+      {panel === 'help' && <Help close={close} engineer={engineer?.name} />}
       {confirm && (
         <Modal
           title={confirm.title}

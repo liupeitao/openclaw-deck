@@ -1,3 +1,4 @@
+import { isEngineer } from '../server/codex.mjs'
 export const districts = [
   { name: '天穹港', code: 'ORBIT', x: 0, z: -256, y: -8, color: '#37e1ff', info: '穿过五重光环，抵达空港' },
   { name: '星火工坊', code: 'FORGE', x: 274, z: -125, y: 26, color: '#ff7640', info: '赤焰熔炉与环形反应堆' },
@@ -95,5 +96,5 @@ export type WorkSite = {
 
 // A named role keeps its suit when the Gateway changes roster order.
 export function suit(id: string, index: number) {
-  return id === 'codex' ? '#9ebaff' : skins[index % skins.length]
+  return isEngineer(id) ? '#9ebaff' : skins[index % skins.length]
 }

@@ -1,3 +1,4 @@
+import { isEngineer } from '../server/codex.mjs'
 import { useState, type CSSProperties } from 'react'
 import {
   ChevronRight,
@@ -21,7 +22,7 @@ const place = (x: number, z: number, color: string): CSSProperties => ({
   color,
 })
 const badge = (id: string, index: number) =>
-  id === 'codex' ? '代码工程师' : index === 0 ? frames[0] : frames[1 + ((index - 1) % 6)]
+  isEngineer(id) ? '代码工程师' : index === 0 ? frames[0] : frames[1 + ((index - 1) % 6)]
 function Radar({
   where,
   agents,

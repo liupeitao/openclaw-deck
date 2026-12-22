@@ -259,6 +259,7 @@ export function Facility({
   go,
   ask,
   review,
+  engineerName,
   isEngineer,
   notify,
   restore,
@@ -271,6 +272,7 @@ export function Facility({
   go: (hub: number) => void
   ask?: (path: string, dir: boolean) => void
   review?: (path: string) => void
+  engineerName?: string
   isEngineer: boolean
   notify: (msg: string) => void
   restore: boolean
@@ -750,9 +752,9 @@ export function Facility({
                     className="btn codexCall"
                     onClick={() => review(path)}
                     aria-keyshortcuts="Alt+C"
-                    title="给 Codex 起草只读审查请求 · Alt+C"
+                    title={'给 ' + engineerName + ' 起草只读审查请求 · Alt+C'}
                   >
-                    <CodeXml size={16} /> Codex 审查 <kbd>Alt C</kbd>
+                    <CodeXml size={16} /> {engineerName} 审查 <kbd>Alt C</kbd>
                   </button>
                 )}
                 {!isEngineer && (

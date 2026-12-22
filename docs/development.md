@@ -39,7 +39,7 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
-[v4.6.0 验证记录](../evidence/codex-4.6.0.md)覆盖 [Codex 浏览器测试](../tests/codex.mjs)和[配置脚本测试](../tests/codex-setup.test.mjs)。前者使用模拟网关，后者使用临时目录与模拟 CLI。
+[v4.6.1 验证记录](../evidence/clawdex-4.6.1.md)覆盖 [Clawdex 浏览器测试](../tests/codex.mjs)和[配置脚本测试](../tests/codex-setup.test.mjs)。前者使用模拟网关，后者使用临时目录与模拟 CLI。
 
 [v4.5.0 验证记录](../evidence/2026-12-22.md)列出了测试环境、测量条件、结果和演示视频复核命令。
 

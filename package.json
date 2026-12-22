@@ -1,7 +1,7 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "4.6.0",
+  "version": "4.6.1",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
@@ -11,6 +11,7 @@
     "integration": "node tests/gateway.mjs",
     "flight": "node tests/flight.mjs",
     "district": "node tests/district.mjs",
+    "clawdex:setup": "node scripts/codex.mjs",
     "codex:setup": "node scripts/codex.mjs",
     "codex": "node tests/codex.mjs",
     "return": "node tests/return.mjs",

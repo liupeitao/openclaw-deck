@@ -1,3 +1,4 @@
+import { isEngineer } from '../server/codex.mjs'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
@@ -28,7 +29,7 @@ export function Avatar({ agent, index }: { agent: Agent; index: number }) {
   const color = suit(agent.id, index)
   return (
     <span className="avatar" style={{ color }} aria-hidden="true">
-      {agent.id === 'codex' ? (
+      {isEngineer(agent.id) ? (
         <CodeXml strokeWidth={2.25} />
       ) : index === 0 ? (
         <img src="/claw.svg" alt="" />
