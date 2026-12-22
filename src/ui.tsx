@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
+  CodeXml,
   CalendarClock,
   Check,
   CircleAlert,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react'
 import { time, status, failed, type Session, type Job, type Agent } from './api'
 import { useSearchRouting } from './search'
-import { skins as palette } from './atlas'
+import { suit } from './atlas'
 const sprites = [
   ['  X    X  ', '   XXXX   ', 'X XXXXXX X', 'XXXXXXXXXX', 'X XX..XX X', '  XXXXXX  ', '  XX  XX  '],
   ['    XX    ', '     X    ', ' XXXXXXXX ', 'XX......XX', 'XX.C..C.XX', ' XXXXXXXX ', '   X  X   '],
@@ -24,10 +25,12 @@ const sprites = [
   ['  X    X  ', '  XXXXXX  ', ' XXX..XXX ', 'XX.C..C.XX', 'XXXXXXXXXX', '  XXXXXX  ', ' XX    XX '],
 ]
 export function Avatar({ agent, index }: { agent: Agent; index: number }) {
-  const color = palette[index % palette.length]
+  const color = suit(agent.id, index)
   return (
     <span className="avatar" style={{ color }} aria-hidden="true">
-      {index === 0 ? (
+      {agent.id === 'codex' ? (
+        <CodeXml strokeWidth={2.25} />
+      ) : index === 0 ? (
         <img src="/claw.svg" alt="" />
       ) : (
         <svg viewBox="0 0 10 8" shapeRendering="crispEdges">

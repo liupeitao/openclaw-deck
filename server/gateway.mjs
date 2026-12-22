@@ -1,3 +1,4 @@
+import { blockedPlugins } from './codex.mjs'
 import { readFileSync, realpathSync, existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
@@ -10,7 +11,7 @@ export async function connect(handlers, readonly = false) {
   if (!bin) throw new Error('找不到 OpenClaw 可执行文件')
   const root = dirname(realpathSync(bin))
   const { GatewayClient } = await import(pathToFileURL(join(root, 'dist/plugin-sdk/gateway-runtime.js')).href)
-  const { gateway = {} } = JSON.parse(
+  const { gateway = {}, plugins } = JSON.parse(
     readFileSync(
       process.env.OPENCLAW_CONFIG_PATH ||
         join(process.env.OPENCLAW_STATE_DIR || join(homedir(), '.openclaw'), 'openclaw.json'),
@@ -28,7 +29,7 @@ export async function connect(handlers, readonly = false) {
     clientName: 'cli',
     mode: 'cli',
     clientDisplayName: 'OpenClaw Deck',
-    clientVersion: '4.5.0',
+    clientVersion: '4.6.0',
     caps: ['tool-events'],
     role: 'operator',
     scopes: readonly ? ['operator.read'] : ['operator.read', 'operator.write', 'operator.cron'],
@@ -36,6 +37,7 @@ export async function connect(handlers, readonly = false) {
     requestTimeoutMs: 16000,
     ...handlers,
   })
+  client.codexBlocked = blockedPlugins(plugins)
   // Resolve only the short-lived artifact grant bound to this loopback connection.
   client.readArtifact = async (path, max) => {
     if (!/^\/api\/artifacts\/download\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(path))

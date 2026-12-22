@@ -12,7 +12,7 @@ import {
   Map as MapIcon,
   Plane,
 } from 'lucide-react'
-import { hubs, gates, districts, skins, frames, locationOf, type Flight } from './atlas'
+import { hubs, gates, districts, suit, frames, locationOf, type Flight } from './atlas'
 import { matches, type Agent } from './api'
 import { Modal, SearchBox, Empty } from './ui'
 const place = (x: number, z: number, color: string): CSSProperties => ({
@@ -20,7 +20,8 @@ const place = (x: number, z: number, color: string): CSSProperties => ({
   top: 50 + z / 10 + '%',
   color,
 })
-const badge = (index: number) => (index === 0 ? frames[0] : frames[1 + ((index - 1) % 6)])
+const badge = (id: string, index: number) =>
+  id === 'codex' ? '代码工程师' : index === 0 ? frames[0] : frames[1 + ((index - 1) % 6)]
 function Radar({
   where,
   agents,
@@ -50,7 +51,7 @@ function Radar({
       </svg>
       {!small && <span className="north">N</span>}
       {dots.map(({ a, x, z, i }) => (
-        <i key={a.id} style={place(x, z, skins[i % skins.length])} />
+        <i key={a.id} style={place(x, z, suit(a.id, i))} />
       ))}
       {districts.map((d, i) =>
         small ? (
@@ -93,7 +94,7 @@ export function Atlas({
   const zones = districts.map((d, i) => ({ ...d, i })).filter((d) => matches(q, d.code, d.name))
   const pilots = agents
     .map((a, i) => ({ a, i }))
-    .filter(({ a, i }) => a.id !== selected && matches(q, a.name, a.id, badge(i)))
+    .filter(({ a, i }) => a.id !== selected && matches(q, a.name, a.id, badge(a.id, i)))
   return (
     <Modal title="星港地图  /  自动导航" variant="atlas" onClose={close}>
       <div className="mapbody">
@@ -153,11 +154,11 @@ export function Atlas({
             ))}
             {pilots.map(({ a, i }) => (
               <button className="row" key={a.id} onClick={() => go(undefined, i)}>
-                <Radio size={18} color={skins[i % skins.length]} />
+                <Radio size={18} color={suit(a.id, i)} />
                 <span className="crop fill">
                   <strong>{a.name}</strong>
                   <small>
-                    {districts[locationOf(i).station].name} · {badge(i)}
+                    {districts[locationOf(i).station].name} · {badge(a.id, i)}
                   </small>
                 </span>
                 <ChevronRight size={16} />
@@ -250,7 +251,7 @@ export function Crew({
       <div className="scroll list">
         {agents
           .map((a, i) => ({ a, i }))
-          .filter(({ a, i }) => matches(q, a.id, a.name, badge(i)))
+          .filter(({ a, i }) => matches(q, a.id, a.name, badge(a.id, i)))
           .map(({ a, i }) => (
             <button
               key={a.id}
@@ -258,10 +259,10 @@ export function Crew({
               className="row"
               onClick={() => toggle(a.id)}
             >
-              <Waypoints size={18} color={skins[i % skins.length]} />
+              <Waypoints size={18} color={suit(a.id, i)} />
               <span className="crop fill">
                 <strong>
-                  {a.name} · {badge(i)}
+                  {a.name} · {badge(a.id, i)}
                 </strong>
                 <small>{a.model || '网关默认'}</small>
               </span>

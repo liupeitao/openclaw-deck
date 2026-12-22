@@ -24,6 +24,7 @@ export type Agent = ModelInfo & {
   theme?: string
   emoji?: string
   runtime?: string
+  codexBlocked?: string[]
 }
 export type Session = ModelInfo & {
   generation?: string

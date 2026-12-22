@@ -19,6 +19,7 @@ import {
   ChevronRight,
   Compass,
   Crosshair,
+  CodeXml,
   Fullscreen,
   HelpCircle,
   Keyboard,
@@ -201,6 +202,7 @@ function App() {
     timer.current = window.setTimeout(() => tell(''), 3600)
   }, [])
   const { agents, jobs, online } = data
+  const engineer = agents.find((a) => a.id === 'codex')
   const selected =
     agents.find((a) => a.id === picked) || agents.find((a) => a.id === data.defaultId) || agents[0]
   useEffect(() => {
@@ -230,6 +232,12 @@ function App() {
     const run = live[s.id]
     if (run && (run.state === 'sending' || run.state === 'delta') && Date.now() - lastUpdate(run) < 120000)
       busy.add(s.agent)
+  }
+  // A new conversation can stream before it appears on the first sessions page.
+  if (thread?.session) {
+    const run = live[thread.session.id]
+    if (run && ['sending', 'delta'].includes(run.state) && Date.now() - lastUpdate(run) < 120000)
+      busy.add(thread.agent.id)
   }
   const active = selected && busy.has(selected.id)
   const events = useMemo(() => feed(sessions, jobs), [sessions, jobs])
@@ -802,21 +810,30 @@ function App() {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     world.current.street(hub)
   }
-  function askAbout(path: string, dir: boolean) {
-    if (!selected || !online || !data.write) return
-    if (drafts.get(selected.id)?.trim()) {
-      notify('当前智能体已有草稿，请先处理再关联项目')
+  function callEngineer() {
+    if (!engineer) return
+    if (online && data.write) start(engineer)
+    else dossier(engineer, 'sessions')
+  }
+  function askAbout(path: string, dir: boolean, target = selected) {
+    if (!target || !online || !data.write) return
+    if (drafts.get(target.id)?.trim()) {
+      notify(target.name + ' 已有草稿，请先处理再关联项目')
       return
     }
     const note =
-      (dir ? '请先只读查看这个项目，概括用途、结构和下一步建议。' : '请阅读这个文件，概括重点并标注依据。') +
+      (dir
+        ? target.id === 'codex'
+          ? '请只读审查下面的项目，按优先级列出风险、文件位置和验证建议。若无权访问，请说明所需权限并停下。'
+          : '请先只读查看这个项目，概括用途、结构和下一步建议。'
+        : '请阅读这个文件，概括重点并标注依据。') +
       '\n' +
       JSON.stringify(path) +
       '\n'
-    drafts.set(selected.id, note)
-    bases.set(selected.id, dir ? path : path.slice(0, path.lastIndexOf('/')))
+    drafts.set(target.id, note)
+    bases.set(target.id, dir ? path : path.slice(0, path.lastIndexOf('/')))
     restore(true)
-    start(selected)
+    start(target)
   }
   function leaveChat() {
     if (backToOrders.current) {
@@ -981,7 +998,30 @@ function App() {
         preference({ monitor: !prefs.monitor })
         return
       }
-      if (e.isComposing || e.altKey || e.repeat || panel || readingReport || confirm) return
+      if (
+        e.isComposing ||
+        e.keyCode === 229 ||
+        e.repeat ||
+        panel ||
+        readingReport ||
+        confirm ||
+        e.defaultPrevented
+      )
+        return
+      if (e.altKey) {
+        if (
+          engineer &&
+          e.code === 'KeyC' &&
+          !e.shiftKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !(e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable]')
+        ) {
+          e.preventDefault()
+          callEngineer()
+        }
+        return
+      }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
         open('quick')
@@ -1242,6 +1282,16 @@ function App() {
           <h2>智能体</h2>
           <em>{agents.length}</em>
           <span className="fill" />
+          {engineer && (
+            <button
+              className="ico codexCall"
+              onClick={callEngineer}
+              aria-keyshortcuts="Alt+C"
+              title={data.write && online ? '与 Codex 对话 · Alt+C' : 'Codex 的会话 · Alt+C'}
+            >
+              <CodeXml />
+            </button>
+          )}
           {!flat && (
             <button className="ico" onClick={() => fly(0)} title="飞向智能体面板">
               <Crosshair />
@@ -1515,6 +1565,8 @@ function App() {
           }}
           go={visit}
           ask={online && data.write && selected ? askAbout : undefined}
+          review={online && data.write && engineer ? (path) => askAbout(path, true, engineer) : undefined}
+          isEngineer={selected?.id === 'codex'}
           notify={notify}
           restore={fromSite}
         />
@@ -1914,7 +1966,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 4.5.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 4.6.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

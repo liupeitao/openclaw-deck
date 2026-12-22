@@ -76,7 +76,7 @@ import {
   type Job,
   type Live,
 } from './api'
-import { skins } from './atlas'
+import { suit } from './atlas'
 import { FilePreview } from './content'
 import { depth } from './chooser'
 import { Modal, Empty, Avatar } from './ui'
@@ -1031,7 +1031,7 @@ export function Vault(p: Props) {
       .join(' ')
   return (
     <Modal title={'智能体档案 / ' + agent.name} variant="vault" onClose={p.close}>
-      <div className="vaultDeck" style={{ '--suit': skins[i % skins.length] } as CSSProperties}>
+      <div className="vaultDeck" style={{ '--suit': suit(id, i) } as CSSProperties}>
         <section className="portrait">
           <div className="rosterPick">
             <button title="上一个角色 Alt+[" onClick={() => shift(-1)}>

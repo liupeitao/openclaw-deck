@@ -17,6 +17,7 @@ npm test
 浏览器脚本使用 Playwright。下面以 Linux 安装路径为例，按实际情况设置 Chrome 和 FFmpeg 路径。集成测试还依赖能从 PATH 启动的 OpenClaw CLI。请在独立测试环境中运行。
 
 ```bash
+CHROME=/opt/google/chrome/chrome npm run codex
 CHROME=/opt/google/chrome/chrome npm run cache
 CHROME=/opt/google/chrome/chrome npm run bench:reopen
 CHROME=/opt/google/chrome/chrome npm run bench:profile
@@ -37,6 +38,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 ```
 
 ## 验证范围
+
+[v4.6.0 验证记录](../evidence/codex-4.6.0.md)覆盖 [Codex 浏览器测试](../tests/codex.mjs)和[配置脚本测试](../tests/codex-setup.test.mjs)。前者使用模拟网关，后者使用临时目录与模拟 CLI。
 
 [v4.5.0 验证记录](../evidence/2026-12-22.md)列出了测试环境、测量条件、结果和演示视频复核命令。
 

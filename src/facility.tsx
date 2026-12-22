@@ -5,6 +5,7 @@ import {
   Building2,
   ChevronRight,
   Clock,
+  CodeXml,
   Cpu,
   Database,
   File,
@@ -257,6 +258,8 @@ export function Facility({
   close,
   go,
   ask,
+  review,
+  isEngineer,
   notify,
   restore,
   touch,
@@ -267,6 +270,8 @@ export function Facility({
   close: () => void
   go: (hub: number) => void
   ask?: (path: string, dir: boolean) => void
+  review?: (path: string) => void
+  isEngineer: boolean
   notify: (msg: string) => void
   restore: boolean
 }) {
@@ -493,6 +498,11 @@ export function Facility({
       if (e.altKey && !e.ctrlKey && ['ArrowUp', 'ArrowLeft', 'Home'].includes(e.key)) {
         e.preventDefault()
         if (!e.repeat) back(e.key === 'Home' ? 0 : e.key === 'ArrowLeft' ? here?.via : undefined)
+        return
+      }
+      if (e.altKey && !e.ctrlKey && e.code === 'KeyC' && path && review) {
+        e.preventDefault()
+        if (!e.repeat) review(path)
         return
       }
       if (e.altKey && !e.ctrlKey && e.code === 'KeyD' && path) {
@@ -734,10 +744,24 @@ export function Facility({
               {showing.length} 项{items.partial ? ' · 部分目录' : ''}
             </span>
             {path && ask ? (
-              <button className="btn" onClick={() => ask(path, true)}>
-                <MessageCircle size={15} />
-                与智能体讨论
-              </button>
+              <>
+                {review && (
+                  <button
+                    className="btn codexCall"
+                    onClick={() => review(path)}
+                    aria-keyshortcuts="Alt+C"
+                    title="给 Codex 起草只读审查请求 · Alt+C"
+                  >
+                    <CodeXml size={16} /> Codex 审查 <kbd>Alt C</kbd>
+                  </button>
+                )}
+                {!isEngineer && (
+                  <button className="btn" onClick={() => ask(path, true)}>
+                    <MessageCircle size={15} />
+                    与智能体讨论
+                  </button>
+                )}
+              </>
             ) : (
               <small>只读 · Enter 进入</small>
             )}

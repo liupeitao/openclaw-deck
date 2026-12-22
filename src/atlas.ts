@@ -92,3 +92,8 @@ export type WorkSite = {
   action?: string
   cursor?: number
 }
+
+// A named role keeps its suit when the Gateway changes roster order.
+export function suit(id: string, index: number) {
+  return id === 'codex' ? '#9ebaff' : skins[index % skins.length]
+}

@@ -285,7 +285,10 @@ export class Board {
           name: clean(a.name || a.identity?.name, 64) || a.id,
           theme: clean(a.identity?.theme, 180),
           emoji: clean(a.identity?.emoji, 10),
-          runtime: clean(a.agentRuntime, 40),
+          runtime: clean(a.agentRuntime?.id || a.agentRuntime, 40),
+          ...(a.id === 'codex' && this.client.codexBlocked?.length
+            ? { codexBlocked: this.client.codexBlocked }
+            : {}),
           model: clean(a.model?.primary || a.model, 100)
             .split('/')
             .pop(),

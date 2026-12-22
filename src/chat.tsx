@@ -18,6 +18,11 @@ import { useSlash, sessionCommand } from './slash'
 
 import { streamBlocks } from './streamMarkdown'
 
+const engineeringPrompts: Record<string, string> = {
+  审查代码: '请只读审查以下改动，按严重度给出风险、位置和复现方式。\n',
+  定位故障: '请分析以下故障，先给出最小复现步骤和验证方法。\n',
+  设计测试: '请为以下行为设计测试，覆盖正常路径、边界条件和回归风险。\n',
+}
 const StreamingReply = memo(function StreamingReply({
   live,
   preview,
@@ -105,6 +110,7 @@ export function Chat({
   outbox: () => void
 }) {
   const { agent, session: s } = thread
+  const engineer = agent.id === 'codex'
   const draftKey = s?.id || thread.draft || agent.id
   const [text, setText] = useState(drafts.get(draftKey) || '')
   const {
@@ -169,6 +175,13 @@ export function Chat({
   const chosen = models.find((m) => m.id === model)
   const levels = chosen?.levels || base.levels || []
   const actual = chosen?.name || s?.model || agent.model || '默认模型'
+  const blocked =
+    !s &&
+    !model &&
+    engineer &&
+    agent.codexBlocked?.filter((id) =>
+      id === 'openai' ? agent.modelId?.startsWith('openai/') : agent.runtime === 'codex',
+    )
   const thought = thinking || chosen?.thinking || base.thinking
   const items: Record<Pick, Choice[]> = {
     agent: agents.map((a) => ({ id: a.id, label: a.name, detail: a.id + ' · ' + (a.model || '默认模型') })),
@@ -336,6 +349,7 @@ export function Chat({
   function edit(value: string) {
     setText(value)
     drafts.set(draftKey, value)
+    if (!s && !value.trim()) bases.delete(draftKey)
   }
   function chatCommand(id: string, draft = '') {
     if (posting || restricted) return
@@ -678,25 +692,50 @@ export function Chat({
               !busy &&
               !error && (
                 <div className="intro launchSpeech">
-                  <span className="speechWave">
-                    {Array.from({ length: 21 }, (_, i) => (
-                      <i
-                        key={i}
-                        style={{ height: 6 + 18 * Math.sin(i * 0.62) ** 2, animationDelay: i * -0.17 + 's' }}
-                      />
-                    ))}
-                  </span>
-                  <b>{s ? '这个会话还没有文字消息' : '我在。想一起做点什么？'}</b>
+                  {!s && engineer && !model && agent.runtime === 'codex' ? (
+                    <span className="engineerTag">
+                      <Cpu size={15} /> CODEX　/　{agent.model}
+                    </span>
+                  ) : (
+                    <span className="speechWave">
+                      {Array.from({ length: 21 }, (_, i) => (
+                        <i
+                          key={i}
+                          style={{
+                            height: 6 + 18 * Math.sin(i * 0.62) ** 2,
+                            animationDelay: i * -0.17 + 's',
+                          }}
+                        />
+                      ))}
+                    </span>
+                  )}
+                  <b>
+                    {s ? '这个会话还没有文字消息' : engineer ? '一起看看代码。' : '我在。想一起做点什么？'}
+                  </b>
                   <p>
-                    {baseDir ? '已关联项目路径 · 发送前可编辑草稿' : '输入消息开始对话，或先选一个起点。'}
+                    {baseDir
+                      ? '路径已写入草稿，工作目录和访问权限保持不变。'
+                      : engineer
+                        ? '独立的 OpenClaw 会话 · 可附上文件，或从项目目录发起审查。'
+                        : '输入消息开始对话，或先选一个起点。'}
                   </p>
+                  {blocked && blocked.length > 0 && (
+                    <details className="codexWarning">
+                      <summary>本机已禁用 {blocked.join('、')} 插件 · 查看接入步骤</summary>
+                      <p>请先确认网关允许使用该插件，再为 Codex 单独登录。重启 Deck 后重新检测。</p>
+                      <code>openclaw models auth login --agent codex --provider openai</code>
+                    </details>
+                  )}
                   {!s && !restricted && !text && (
                     <div className="starters">
-                      {['规划今天的工作', '检查项目进度', '整理最近的文件'].map((q) => (
+                      {(engineer
+                        ? Object.keys(engineeringPrompts)
+                        : ['规划今天的工作', '检查项目进度', '整理最近的文件']
+                      ).map((q) => (
                         <button
                           key={q}
                           onClick={() => {
-                            edit(q)
+                            edit(engineeringPrompts[q] || q)
                             input.current?.focus()
                           }}
                         >

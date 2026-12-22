@@ -793,3 +793,26 @@ main:has(.companion) .atGate {
   border-radius: 8px;
   font-size: 13px;
 }
+.engineerTag {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  font: 500 13px 'IBM Plex Mono', monospace;
+  color: #a4d5ff;
+}
+.launchSpeech:has(.engineerTag) {
+  height: auto;
+  min-height: 100%;
+}
+.codexWarning {
+  color: #ffd498;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.codexWarning summary {
+  cursor: pointer;
+}
+.codexWarning code {
+  user-select: text;
+  color: #cbdaff;
+}

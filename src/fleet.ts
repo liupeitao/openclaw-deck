@@ -2,7 +2,8 @@ import * as T from 'three'
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js'
 import { mat, lit, mesh, group, box, disk, batch, canvasMap, type Flare, lobster, tau } from './model'
 import { GroundPose, surface, thigh, shin } from './gait'
-import { skins, locationOf } from './atlas'
+import { consoleRig } from './engineer'
+import { suit, locationOf } from './atlas'
 import type { Agent } from './api'
 type Vehicle = {
   actor: T.Group
@@ -10,10 +11,11 @@ type Vehicle = {
   jets: T.Sprite[]
   animate: (t: number, spin: number, mx: number, my: number, active: boolean) => void
 }
-function automaton(parent: T.Scene, glow: Flare, index: number): Vehicle {
-  const type = 1 + ((index - 1) % 6)
-  const coat = new T.Color(skins[index % skins.length])
-  const shell = mat(coat.getHex(), 0.42, 0.23)
+function automaton(parent: T.Scene, glow: Flare, index: number, id: string): Vehicle {
+  const engineer = id === 'codex'
+  const type = engineer ? 7 : 1 + ((index - 1) % 6)
+  const coat = new T.Color(suit(id, index))
+  const shell = mat(engineer ? 0xe9f3ff : coat.getHex(), 0.42, 0.23)
   const trim = mat(coat.clone().multiplyScalar(0.48).getHex(), 0.67, 0.33)
   const edge = mat(0xc8d7e8, 0.78, 0.26),
     carbon = mat(0x121c32, 0.64, 0.34)
@@ -50,14 +52,15 @@ function automaton(parent: T.Scene, glow: Flare, index: number): Vehicle {
   for (let j = 0; j < 3; j++)
     box(body, j % 2 ? edge : emitter, 0.37 - j * 0.07, 0.038, 0.045, 0, -0.36 - j * 0.068, 0.433)
   // Vent and tail lights remain visible in chase view.
-  for (let j = 0; j < 4; j++)
-    armor(body, j === 1 ? plasma : carbon, 0.55, 0.058, 0.068, 0, 0.06 + j * 0.104, -0.583, 0.023)
+  if (!engineer)
+    for (let j = 0; j < 4; j++)
+      armor(body, j === 1 ? plasma : carbon, 0.55, 0.058, 0.068, 0, 0.06 + j * 0.104, -0.583, 0.023)
   for (const side of [-1, 1]) {
     const wing = group(actor, side * (width * 0.5 - 0.05), -0.13, 0)
     joints.push(wing)
     disk(body, edge, 0.19, 0.095, side * width * 0.5, 0.204, -0.045, 16).rotation.z = 1.57
     disk(body, emitter, 0.126, 0.11, side * width * 0.5, 0.204, -0.045, 16).rotation.z = 1.57
-    if (type !== 5) {
+    if (type !== 5 && !engineer) {
       const visor = armor(
         face,
         plasma,
@@ -76,7 +79,13 @@ function automaton(parent: T.Scene, glow: Flare, index: number): Vehicle {
       box(face, emitter, 0.044, 0.023, 0.024, side * (0.29 + j * 0.055), -0.155, 0.016)
     const pad = armor(wing, carbon, 0.257, 0.47, 0.47, side * 0.115, -0.16, 0)
     pad.rotation.z = side * 0.51
-    if (type === 1) {
+    if (engineer) {
+      armor(wing, shell, 0.4, 0.41, 0.54, side * 0.21, 0.035, -0.095, 0.13)
+      armor(wing, carbon, 0.32, 0.43, 0.38, side * 0.292, -0.329, 0.065, 0.126)
+      armor(wing, shell, 0.37, 0.224, 0.48, side * 0.29, -0.41, 0.09)
+      box(wing, plasma, 0.24, 0.046, 0.042, side * 0.29, -0.404, 0.32)
+      armor(body, trim, 0.134, 0.454, 0.35, side * 0.653, 0.385, -0.102, 0.05).rotation.z = -side * 0.16
+    } else if (type === 1) {
       for (let j = 0; j < 3; j++) {
         const fin = armor(
           wing,
@@ -141,15 +150,16 @@ function automaton(parent: T.Scene, glow: Flare, index: number): Vehicle {
     disk(face, black, 0.069, 0.121, 0, 0, 0.035, 32).rotation.x = Math.PI * 0.5
     glow(face, coat.getHex(), 0, 0, 0.104, 0.98)
   }
-  if (index > 6 || type === 4) {
+  if (!engineer && (index > 6 || type === 4)) {
     const ring = mesh(body, new T.TorusGeometry(0.36 + (index % 3) * 0.1, 0.026, 6, 36), plasma, 0, 1.077, 0)
     ring.rotation.x = Math.PI / 2 + 0.1
     ring.rotation.y = ((index % 4) - 2) * 0.21
   }
-  if (index > 12)
+  if (!engineer && index > 12)
     for (const side of [-1, 1])
       armor(body, edge, 0.156, 0.55, 0.24, side * 0.726, 0.37, -0.286).rotation.z = -side * 0.5
-  if (index > 18) box(body, emitter, 0.11, 0.73, 0.11, 0, 0.69, -0.27)
+  if (!engineer && index > 18) box(body, emitter, 0.11, 0.73, 0.11, 0, 0.69, -0.27)
+  const rig = engineer ? consoleRig(actor, body, face, glow) : undefined
   batch(body)
   batch(face)
   return {
@@ -157,6 +167,7 @@ function automaton(parent: T.Scene, glow: Flare, index: number): Vehicle {
     arms: joints,
     jets,
     animate(t, spin, mx, my, active) {
+      rig?.(t, active)
       for (const jet of jets) jet.visible = true
       actor.position.x = actor.position.z = 0
       const phase = t * 1.93 + index
@@ -212,7 +223,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
     let c = craft.get(a.id)
     if (c) return c
     const frame = group(scene)
-    const ship = index === 0 ? lobster(scene, glow) : automaton(scene, glow, index)
+    const ship = index === 0 && a.id !== 'codex' ? lobster(scene, glow) : automaton(scene, glow, index, a.id)
     frame.add(ship.actor)
     frame.userData.agent = a.id
     const map = canvasMap(512, 80, (ctx) => {
@@ -223,7 +234,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
       ctx.beginPath()
       ctx.roundRect(256 - width * 0.5, 4, width, 70, 19)
       ctx.fill()
-      ctx.strokeStyle = skins[index % skins.length]
+      ctx.strokeStyle = suit(a.id, index)
       ctx.lineWidth = 3
       ctx.stroke()
       ctx.fillStyle = '#e2f5ff'
@@ -358,7 +369,13 @@ export function fleet(scene: T.Scene, glow: Flare) {
         0,
       )
       const active = busyIds.has(agent.id)
-      ship.animate(t, main ? spin : 0, main ? mx : 0, main ? my : 0, active || lastPointed === agent.id)
+      ship.animate(
+        t,
+        main ? spin : 0,
+        main ? mx : 0,
+        main ? my : 0,
+        active || (agent.id !== 'codex' && lastPointed === agent.id),
+      )
       if (flight && (main || assigned)) {
         ship.actor.rotation.z += roll
         ship.actor.rotation.x += Math.min(0.46, speed * 0.012)
@@ -387,7 +404,7 @@ export function fleet(scene: T.Scene, glow: Flare) {
         signal.scale.set(1, 1, 1)
         const pos = line.geometry.getAttribute('position')
         line.visible = signal.visible = true
-        line.material.color.set(skins[i % skins.length])
+        line.material.color.set(suit(agent.id, i))
         line.material.opacity = active ? 0.98 : 0.72
         function curve(f: number) {
           tmp.copy(point).lerp(frame.position, f)

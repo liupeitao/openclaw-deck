@@ -502,3 +502,21 @@ button.device[aria-pressed='true'] {
     display: none;
   }
 }
+button.codexCall {
+  color: #b6caff;
+  border: 1px solid #879eff50;
+  background: linear-gradient(120deg, #639df628, #8669e51f);
+}
+button.codexCall:hover {
+  background: #537add4f;
+  color: #edf7ff;
+}
+@media (max-width: 560px) {
+  .libraryFoot .codexCall kbd,
+  .libraryFoot:has(.codexCall) > span {
+    display: none;
+  }
+  .libraryFoot:has(.codexCall) {
+    flex-wrap: wrap;
+  }
+}
