@@ -1,0 +1,213 @@
+dialog.atlas {
+  width: min(1210px, 96vw);
+}
+dialog.atlas .inner {
+  height: min(89dvh, 820px);
+  background: #091c2b;
+  border-color: #998969;
+}
+.atlas .bar {
+  height: 55px;
+  flex-shrink: 0;
+  background: linear-gradient(100deg, #123131, #0d2130);
+  border-color: #ac966e55;
+}
+.atlas .bar h2 {
+  color: #f9d99d;
+  letter-spacing: 5px;
+  font: 700 21px serif;
+}
+.atlas .bar .accent {
+  width: 7px;
+  background: #e07650;
+  box-shadow: none;
+}
+.atlas .mapbody {
+  grid-template-columns: minmax(0, 1.9fr) minmax(318px, 1fr);
+}
+.atlas .chart {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  container-type: size;
+  background: radial-gradient(ellipse at 42% 42%, #184557, #061927 85%);
+  gap: 10px;
+  overflow: hidden;
+}
+.atlas .chart > small {
+  font-size: 12px;
+  color: #c1d9d4;
+}
+.scrollMap {
+  position: relative;
+  width: min(99cqw, 104cqh);
+  aspect-ratio: 1.12;
+  isolation: isolate;
+  container-type: inline-size;
+}
+.province {
+  inset: 0;
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.routeInk {
+  fill: none;
+  stroke: #ffed9f;
+  stroke-width: 3;
+  stroke-dasharray: 10 12;
+  filter: drop-shadow(0 0 5px #ffe48c);
+  animation: routeTo 1.8s linear infinite;
+}
+@keyframes routeTo {
+  to {
+    stroke-dashoffset: -66;
+  }
+}
+.scrollMap button,
+.originMark,
+.mapSelf,
+.scrollMap i {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+}
+.scrollMap i {
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  box-shadow: 0 0 5px currentColor;
+  border-radius: 100%;
+}
+.scrollMap .cityMark {
+  font-size: clamp(11px, 2.1cqw, 16px);
+  background: #071d2de6;
+  border: 1px solid #95d1c277;
+  padding: 4px 8px;
+  transform: translate(-50%, -154%);
+  box-shadow: 0 3px 8px #08182b66;
+  letter-spacing: 0.06em;
+}
+.scrollMap .capital {
+  border: 1px solid currentColor;
+  font: 700 clamp(13px, 2.65cqw, 22px) serif;
+  letter-spacing: 0.14em;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translate(-50%, -1px);
+  border-radius: 1px;
+  outline: 1px solid #dcb98766;
+  outline-offset: 3px;
+  padding: 0.26em 0.55em;
+  background: #092531;
+}
+.scrollMap .cityMark:is(:hover, :focus-visible, [data-lit='true']) {
+  z-index: 2;
+  box-shadow: 0 0 24px #ffd78270;
+  background: #54382a;
+  border-color: #ffdc94;
+}
+.mapSelf {
+  filter: drop-shadow(0 0 6px #ffbd5b);
+  pointer-events: none;
+}
+.originMark {
+  transform: translate(-50%, 66%);
+  font-size: clamp(10px, 1.9cqw, 15px);
+  text-shadow: 1px 2px 3px #000;
+}
+.atlas .provinceRow {
+  display: flex;
+  position: relative;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+  color: var(--region);
+}
+.provinceRow .row:first-child {
+  flex: 1;
+  min-width: 0;
+}
+.provinceRow .row strong {
+  color: var(--region);
+  font-size: 17px;
+}
+.provinceRow .row b {
+  font: 18px serif;
+  color: var(--region);
+  border: 1px solid color-mix(in srgb, var(--region) 55%, transparent);
+  padding: 4px;
+}
+.atlas .row.voyage {
+  margin: 0;
+  width: 62px;
+  padding: 7px 2px;
+  display: grid;
+  place-items: center;
+  gap: 3px;
+  color: var(--region);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.row.voyage small {
+  margin: 0;
+  font: 11px var(--mono);
+}
+@media (max-width: 740px) {
+  .atlas .mapbody {
+    display: grid;
+    grid-template-columns: 1fr;
+    grid-template-rows: min(39dvh, 82vw) 1fr;
+  }
+  .atlas .chart > small {
+    display: none;
+  }
+  .atlas .bar {
+    height: 43px;
+  }
+  .atlas .places .tools {
+    padding: 6px 12px;
+  }
+  .atlas .row {
+    padding-block: 7px;
+  }
+  .scrollMap {
+    width: min(99cqw, 110cqh);
+  }
+}
+@media (max-height: 500px) {
+  .atlas .mapbody {
+    grid-template-columns: 1fr minmax(285px, 42%);
+    grid-template-rows: 1fr;
+  }
+  .atlas .chart > small {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .routeInk {
+    animation: none;
+  }
+}
+.provinceRow .row strong,
+.provinceRow .row span small {
+  display: block;
+}
+.provinceRow .row span small {
+  margin-top: 4px;
+}
+@media (max-width: 740px) {
+  .scrollMap .cityMark:not(.capital) {
+    transform: translate(-50%, -65%);
+    font-size: 10px;
+    padding: 2px 3px;
+  }
+  .scrollMap .capital {
+    letter-spacing: 0.04em;
+    font-size: 12px;
+    padding: 3px 4px;
+    outline-offset: 1px;
+  }
+}

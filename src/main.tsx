@@ -6,6 +6,8 @@ import { Vault, warmAgent, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
 import { findEngineer } from '../server/codex.mjs'
 import { hubs, type WorkSite } from './atlas'
+import { realms, type Realm } from './realms'
+import { districts } from './atlas'
 import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
 import type { Flight } from './atlas'
@@ -106,7 +108,7 @@ type Confirm = { title: string; detail: string; fn: () => Promise<void> }
 const commands = [
   { id: 'missions', name: '任务追踪 · 查看进度与汇报', icon: Radio, key: 'u' },
   { id: 'orders', name: '已发指令 · 查看原文和回复', icon: SendHorizontal, key: 'l' },
-  { id: 'atlas', name: '星港地图 · 自动导航', icon: MapIcon, key: 'm' },
+  { id: 'atlas', name: '星港地图 · 全舆图与自动导航', icon: MapIcon, key: 'm' },
   { id: 'crew', name: '协作小队 · 编队跟随', icon: Waypoints, key: 'g' },
   { id: 'agents', name: '切换智能体', icon: Users, key: '2' },
   { id: 'sessions', name: '打开会话', icon: MessageSquare, key: '3' },
@@ -287,6 +289,7 @@ function App() {
     field: () => reportRef.current || floatingRef.current,
     site: panel === 'facility' ? site : undefined,
     arrive,
+    enter: enterRealm,
     fromSite,
     dialogue: panel === 'chat' || panel === 'vault',
     voice:
@@ -790,6 +793,9 @@ function App() {
       if (last?.session) return resume(last.session)
     }
     start(a)
+  }
+  function enterRealm(id: Realm) {
+    launch(districts.length + realms.findIndex((d) => d.id === id))
   }
   function arrive(hub: number) {
     restore(false)
@@ -1577,9 +1583,10 @@ function App() {
           restore={fromSite}
         />
       )}
-      {flight && <Instruments where={flight} agents={agents} map={() => open('atlas')} />}
+      {flight && <Instruments enter={enterRealm} where={flight} agents={agents} map={() => open('atlas')} />}
       {panel === 'atlas' && (
         <Atlas
+          enter={enterRealm}
           visit={visit}
           selected={selected?.id}
           agents={agents}
@@ -1829,6 +1836,15 @@ function App() {
                     <c.icon size={17} className="cyan" />
                     <span className="fill">{c.name}</span>
                     {c.key && <kbd>{c.key}</kbd>}
+                  </button>
+                ))}
+            {panel === 'quick' &&
+              realms
+                .filter((d) => matches(query, d.name, d.code, d.info))
+                .map((d) => (
+                  <button key={d.id} className="row" onClick={() => enterRealm(d.id)}>
+                    <MapIcon size={18} color={d.color} />
+                    {d.name} · {d.info}
                   </button>
                 ))}
             {panel === 'quick' &&

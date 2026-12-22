@@ -1,3 +1,4 @@
+import { realms, gateZ, nearGate, type Realm } from './realms'
 import { campus } from './campus'
 import { hubs, type WorkSite } from './atlas'
 import { frames as sceneStats } from './renderStats'
@@ -29,6 +30,7 @@ export type Options = {
   quality: number
   fromSite?: boolean
   site?: WorkSite
+  enter?: (id: Realm) => void
   arrive?: (n: number) => void
   dialogue?: boolean
   partner?: string
@@ -269,13 +271,14 @@ export function world(
     }
     cruise = false
     const a = agent != null ? opts.roster?.agents[agent] : undefined
-    const to = agent != null ? locationOf(agent) : target != null ? districts[target] : undefined
+    const realm = target != null ? realms[target - districts.length] : undefined
+    const to = agent != null ? locationOf(agent) : target != null ? realm || districts[target] : undefined
     if (to) {
       pitch = 0.19
       waypoint = {
-        point: new T.Vector3(to.x + (a ? 3.5 : 0), to.y + (a ? 0 : 4), to.z + (a ? 4.2 : 28)),
+        point: new T.Vector3(to.x + (a ? 3.5 : 0), to.y + (a ? 0 : 4), to.z + (a ? 4.2 : realm ? gateZ : 28)),
         encounter: a?.id,
-        name: a?.name || districts[target!].name,
+        name: a?.name || realm?.name || districts[target!].name,
       }
     }
     lastHud = -1000
@@ -501,7 +504,11 @@ export function world(
       }
       if (!e.repeat && e.code === 'KeyF') {
         e.preventDefault()
-        if (nearHub >= 0) {
+        const gate = flight && nearGate(pilot.x, pilot.y, pilot.z)
+        if (gate && opts.enter) {
+          stop()
+          opts.enter(gate)
+        } else if (nearHub >= 0) {
           stop()
           walkTo = -1
           opts.arrive?.(nearHub)
@@ -896,7 +903,9 @@ export function world(
       }
       nearest = flight && seen.range < 9 ? seen.near : ''
       if (flight && !opts.panel && now - lastHud > 96) {
-        const d = districts.find((d) => Math.hypot(d.x - pilot.x, d.z - pilot.z) < 85)
+        const d =
+          realms.find((d) => Math.hypot(d.x - pilot.x, d.z - pilot.z) < d.radius + 10) ||
+          districts.find((d) => Math.hypot(d.x - pilot.x, d.z - pilot.z) < 85)
         const district = d?.name || (Math.hypot(pilot.x, pilot.z) < 28 ? '指挥甲板' : '星港城区')
         opts.onFlight?.({
           trial: trial ? { ...trial } : undefined,
@@ -907,6 +916,7 @@ export function world(
           speed: Math.round(velocity.length()),
           district: walking ? (pilot.x < 53 ? '星港天桥' : '项目街区') : district,
           walking,
+          gate: nearGate(pilot.x, pilot.y, pilot.z),
           hub: nearHub,
           near: nearest,
           range: seen.range,

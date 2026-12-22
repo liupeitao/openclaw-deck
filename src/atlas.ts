@@ -55,6 +55,7 @@ export const gates = [
 ].map(([x, y], i) => ({ x, y, z: -62 - i * 38 }))
 export type Trial = { count: number; seconds: number; best: number; guide: string }
 export type Flight = {
+  gate?: import('./realms').Realm
   walking?: boolean
   hub?: number
   trial?: Trial

@@ -1,3 +1,5 @@
+import { realms, type Realm } from './realms'
+import { ScrollMap } from './scrollMap'
 import { isEngineer } from '../server/codex.mjs'
 import { useState, type CSSProperties } from 'react'
 import {
@@ -23,22 +25,12 @@ const place = (x: number, z: number, color: string): CSSProperties => ({
 })
 const badge = (id: string, index: number) =>
   isEngineer(id) ? '代码工程师' : index === 0 ? frames[0] : frames[1 + ((index - 1) % 6)]
-function Radar({
-  where,
-  agents,
-  small,
-  go,
-}: {
-  where: Flight | null
-  agents: Agent[]
-  small?: boolean
-  go?: (station?: number, unit?: number) => void
-}) {
+function Radar({ where, agents }: { where: Flight; agents: Agent[] }) {
   const x = where?.x || 0,
     z = where?.z || 0
   const dots = agents.map((a, i) => ({ a, ...locationOf(i), i }))
   return (
-    <div className={'radar ' + (small ? 'mini' : '')}>
+    <div className="radar mini">
       <svg viewBox="-500 -500 1000 1000" aria-hidden="true">
         {[74, 179, 340].map((n) => (
           <circle key={n} r={n} />
@@ -50,19 +42,13 @@ function Radar({
           </g>
         ))}
       </svg>
-      {!small && <span className="north">N</span>}
+
       {dots.map(({ a, x, z, i }) => (
         <i key={a.id} style={place(x, z, suit(a.id, i))} />
       ))}
-      {districts.map((d, i) =>
-        small ? (
-          <i key={i} style={place(d.x, d.z, d.color)} />
-        ) : (
-          <button className="mapPin" style={place(d.x, d.z, d.color)} key={i} onClick={() => go?.(i)}>
-            {d.name}
-          </button>
-        ),
-      )}
+      {[...districts, ...realms].map((d, i) => (
+        <i key={i} style={place(d.x, d.z, d.color)} />
+      ))}
       <Navigation
         fill="currentColor"
         style={{
@@ -70,7 +56,7 @@ function Radar({
           transform:
             'translate(-50%,-50%) rotate(' + (-45 - ((where?.heading || 0) * 180) / Math.PI) + 'deg)',
         }}
-        size={small ? 14 : 22}
+        size={14}
       />
     </div>
   )
@@ -78,6 +64,7 @@ function Radar({
 type Navigate = (station?: number, unit?: number) => void
 export function Atlas({
   visit,
+  enter,
   agents,
   where,
   go,
@@ -86,28 +73,59 @@ export function Atlas({
 }: {
   agents: Agent[]
   where: Flight | null
+  enter: (id: Realm) => void
   visit: (i: number) => void
   go: Navigate
   close: () => void
   selected: string
 }) {
   const [q, set] = useState('')
+  const [focus, highlight] = useState('')
+  const destinations = realms.map((d, i) => ({ ...d, i })).filter((d) => matches(q, d.code, d.name, d.info))
   const zones = districts.map((d, i) => ({ ...d, i })).filter((d) => matches(q, d.code, d.name))
   const pilots = agents
     .map((a, i) => ({ a, i }))
     .filter(({ a, i }) => a.id !== selected && matches(q, a.name, a.id, badge(a.id, i)))
   return (
-    <Modal title="星港地图  /  自动导航" variant="atlas" onClose={close}>
+    <Modal title="星港全舆图" variant="atlas" onClose={close} onHighlight={highlight}>
       <div className="mapbody">
         <div className="chart">
-          <Radar where={where} agents={agents} go={go} />
-          <small>选择目的地开始飞行 · 空格刹停 · F 交互</small>
+          <ScrollMap where={where} agents={agents} go={go} enter={enter} focus={focus} />
+          <small>点地名直达新区　·　选航线亲自飞抵　·　F 入场</small>
         </div>
         <div className="places">
           <div className="tools">
-            <SearchBox value={q} change={set} hint="定位城区或智能体…" />
+            <SearchBox value={q} change={set} hint="搜地点、任务或智能体…" />
           </div>
           <div className="scroll list">
+            {destinations.map((d) => (
+              <div className="provinceRow" key={d.id} style={{ '--region': d.color } as CSSProperties}>
+                <button
+                  data-path={d.code}
+                  className="row"
+                  onClick={() => enter(d.id)}
+                  onMouseEnter={() => highlight(d.code)}
+                >
+                  <b>{['壹', '贰', '叁'][d.i]}</b>
+                  <span className="fill">
+                    <strong>{d.name}</strong>
+                    <small>
+                      {['学院 · Git 仓库拆解', '悬赏令 · 问题与合并请求', '游艺场 · 飞靶挑战'][d.i]}
+                    </small>
+                  </span>
+                </button>
+                <button
+                  className="row voyage"
+                  data-path={d.code}
+                  onMouseEnter={() => highlight(d.code)}
+                  onClick={() => go(districts.length + d.i)}
+                  title={'飞往' + d.name}
+                >
+                  <Plane size={16} />{' '}
+                  <small>{Math.round(Math.hypot(d.x - (where?.x || 0), d.z - (where?.z || 0)))} m</small>
+                </button>
+              </div>
+            ))}
             {matches(q, '环城巡航', 'tour') && (
               <button className="row" onClick={() => go(-1)}>
                 <Plane size={21} className="cyan" />
@@ -142,7 +160,13 @@ export function Atlas({
                 ),
             )}
             {zones.map((d) => (
-              <button key={d.i} className="row" onClick={() => go(d.i)}>
+              <button
+                key={d.i}
+                data-path={d.code}
+                onMouseEnter={() => highlight(d.code)}
+                className="row"
+                onClick={() => go(d.i)}
+              >
                 <Orbit size={21} color={d.color} />
                 <span className="crop fill">
                   <strong>
@@ -166,6 +190,7 @@ export function Atlas({
               </button>
             ))}
             {!hubs.some((h) => matches(q, h.name, h.en, h.desc)) &&
+              !destinations.length &&
               !zones.length &&
               !pilots.length &&
               !matches(q, '环城巡航', 'tour', '穿环计时', 'race') && <Empty>没有找到地点</Empty>}
@@ -175,11 +200,25 @@ export function Atlas({
     </Modal>
   )
 }
-export function Instruments({ where, agents, map }: { where: Flight; agents: Agent[]; map: () => void }) {
+export function Instruments({
+  where,
+  agents,
+  map,
+  enter,
+}: {
+  where: Flight
+  agents: Agent[]
+  map: () => void
+  enter: (id: Realm) => void
+}) {
   return (
     <>
-      <button className="telemetry" onClick={map} title="星港地图 M">
-        <Radar where={where} agents={agents} small />
+      <button
+        className="telemetry"
+        onClick={where.gate && !where.target ? () => enter(where.gate!) : map}
+        title={where.gate ? '进入 ' + where.district : '星港地图 M'}
+      >
+        <Radar where={where} agents={agents} />
         <span>
           <b>
             {where.district} <MapIcon size={15} />
@@ -192,9 +231,11 @@ export function Instruments({ where, agents, map }: { where: Flight; agents: Age
               ? '巡航中 · 空格刹停'
               : where.target
                 ? where.target + ' · ' + where.distance + ' m'
-                : where.walking
-                  ? 'B 步行 · F 进入'
-                  : 'M 导航 · Shift 加速'}
+                : where.gate
+                  ? 'F 进入' + where.district
+                  : where.walking
+                    ? 'B 步行 · F 进入'
+                    : 'M 导航 · Shift 加速'}
           </small>
         </span>
       </button>

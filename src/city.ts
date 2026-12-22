@@ -1,3 +1,5 @@
+import { realms } from './realms'
+import { buildIslands } from './islands'
 import { skyline } from './deck'
 import * as T from 'three'
 import { tau, mat, lit, mesh, group, box, disk, orb, batch, canvasMap, type Flare } from './model'
@@ -82,6 +84,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
       if (
         [74, 179, 340].some((r) => Math.abs(Math.hypot(x, z) - r) < 11) ||
         Math.hypot(x, z) < 44 ||
+        realms.some((q) => Math.hypot(q.x - x, q.z - z) < q.radius + 12) ||
         districts.some((q) => Math.hypot(q.x - x, q.z - z) < 64)
       )
         continue
@@ -367,6 +370,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
     plates.push(plate)
     batch(spindle)
   }
+  const islands = buildIslands(scene)
   batch(staticParts)
   function collide(p: T.Vector3) {
     if ((p.x >= 52 && p.x <= 113 && Math.abs(p.z) < 41) || (p.x >= 11 && p.x <= 55 && Math.abs(p.z) < 5))
@@ -397,6 +401,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
         p.z = d.z + (range ? z / range : 1) * core
       }
     })
+    islands.collide(p)
     const r = Math.hypot(p.x, p.z)
     if (r < 14) p.y = Math.max(p.y, 1.7)
     for (const [i, dist] of [74, 179, 340].entries()) {
@@ -478,6 +483,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
       for (const train of trains) train.rotation.y = train.userData.angle + t * train.userData.speed
       for (const obj of landmarks) obj.rotation.y = t * 0.27
       water.uniforms.clock.value = t
+      islands.update(camera, t)
       plates.forEach((p) => p.quaternion.copy(camera.quaternion))
     },
   }
