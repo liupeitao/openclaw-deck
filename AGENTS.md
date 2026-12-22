@@ -13,5 +13,6 @@
 
 1. 用 [fixture](tests/fixture.mjs) 和临时文件做浏览器测试。需要协议写入时参考[隔离网关测试](tests/gateway.mjs)，避免操作日常网关、真实任务和用户文件。
 2. 运行 `npm test`，再按[测试范围](docs/development.md)选择浏览器或集成测试。改权限、文件读取或写操作时验证拒绝路径，保留只读模式和管理操作的二次确认。
-3. README 面向用户，按 Motivation、Effect、Highlight、Usage、Link 排列。详细步骤写在 `docs/`，当前状态写在 [MEMORY.md](MEMORY.md)，带日期的历史记录放在 `memory/`。更新入口后检查相对链接和命令。
-4. 录屏使用独立浏览器和模拟数据。隐私显示仍可能露出名称和完整正文。检查视频、封面及 `git diff --cached`，排除配置、启动地址、凭据、真实会话及 `.local/`。用 `git diff --cached --check` 检查格式。
+3. README 面向用户，按 Motivation、Effect、Highlight、Usage、Link 排列，尽量控制在 80 行内。AGENTS.md 保持在 100 行内。详细步骤写在 `docs/`。
+4. [MEMORY.md](MEMORY.md) 记录当前基线，[MILESTONES.md](MILESTONES.md) 区分已交付能力和待验证项。按日期将变更过程放在 `memory/`，脱敏验证结果放在 `evidence/`，注明对应版本、条件和复核方法。更新入口后检查相对链接和命令。
+5. 录屏使用独立浏览器和模拟数据。隐私显示仍可能露出名称和完整正文。检查视频、封面及 `git diff --cached`，排除配置、启动地址、凭据、真实会话及 `.local/`。用 `git diff --cached --check` 检查格式。

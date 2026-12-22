@@ -1,6 +1,6 @@
 # OpenClaw Deck 项目记忆
 
-应用基线为 **v4.5.0**（`b5bbf61`），与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。本轮整理文档和演示，应用版本沿用原值。历史提交与验证范围见[版本记录](memory/2026-12-22.md)。
+应用基线为 **v4.5.0**（`b5bbf61`），与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)，实测条件与数据见[验证记录](evidence/2026-12-22.md)。
 
 ## 运行方式
 

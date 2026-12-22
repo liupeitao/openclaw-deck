@@ -38,6 +38,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
+[v4.5.0 验证记录](../evidence/2026-12-22.md)列出了测试环境、测量条件、结果和演示视频复核命令。
+
 - server/ 提供回环 HTTP、认证、事件订阅、审计和网关适配。src/ 是前端与实时 3D 源码。dist/ 包括构建后资源与第三方许可。public/ 保存原始运行素材。
 - [tests/missions.test.mjs](../tests/missions.test.mjs) 与 [tests/return.mjs](../tests/return.mjs) 验证并行追踪、飞回排队、文件预览、飞行中异常提醒、原会话追问、会话命令、权限复核和并发互斥。
 - [tests/reopen.mjs](../tests/reopen.mjs) 在关闭 WebGL 的隔离浏览器中使用 100 条模拟消息，记录三次从点击到末条回复进入可视区的耗时和累计历史请求次数。可用 DECK_DELAY_MS 修改模拟网关延迟，默认 25 毫秒。
