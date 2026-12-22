@@ -1,0 +1,20 @@
+# OpenClaw Deck 项目记忆
+
+应用基线为 **v4.5.0**（`b5bbf61`），与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。本轮整理文档和演示，应用版本沿用原值。历史提交与验证范围见[版本记录](memory/2026-12-22.md)。
+
+## 运行方式
+
+- [启动脚本](start.sh)调用 [Node 服务](server/main.mjs)，从提交到仓库的 `dist/` 加载前端。服务只监听本机回环地址，连接 PATH 中 OpenClaw 提供的 GatewayClient。面向一名已授权的 Linux 桌面用户。
+- [会话与任务](docs/tasks.md)由网关提供。已受理的指令可借助本机审计索引重新定位，重启后能否恢复原文取决于可读的会话记录。界面没有模拟数据回退。
+- [预览](docs/files.md)区分本机目录、会话工作区和网关附件。将路径带进草稿不会扩大智能体的文件权限。
+
+## 排查入口
+
+| 现象 | 优先查看 |
+| --- | --- |
+| 首屏、缓存或跨页搜索慢 | [缓存](src/cache.ts)、[标题匹配](src/sessionSearch.ts)、[智能体档案](src/vault.tsx)和[性能监视器](docs/operations.md) |
+| 流式回复或工具显示异常 | [消息转换](server/conversation.mjs)、[流式文本](src/streamText.ts)、[对话框](src/chat.tsx) |
+| 任务和飞回汇报状态不一致 | [指令索引](server/orders.mjs)、[追踪与队列](src/missions.tsx)、[角色动画](src/fleet.ts) |
+| 场景绘制或操控异常 | [三维场景](src/world.ts)、[步态](src/gait.ts)、[批量灯光](src/sceneLights.ts) |
+
+[项目首页](README.md) · [维护约定](AGENTS.md) · [开发与验证](docs/development.md)

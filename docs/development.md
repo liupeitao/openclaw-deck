@@ -1,0 +1,60 @@
+# 开发与验证
+
+[返回项目首页](../README.md) · [使用指南](usage.md) · [快捷键](keyboard.md)
+
+## 构建
+
+预编译版本可直接启动。开发时建议用 Node.js 24。在仓库根目录安装锁定的依赖，执行类型检查、构建和单元测试。`npm run build` 会更新仓库跟踪的 `dist/`。
+
+```bash
+npm ci --ignore-scripts
+npm run build
+npm test
+```
+
+## 浏览器与网关验证
+
+浏览器脚本使用 Playwright。下面以 Linux 安装路径为例，按实际情况设置 Chrome 和 FFmpeg 路径。集成测试还依赖能从 PATH 启动的 OpenClaw CLI。请在独立测试环境中运行。
+
+```bash
+CHROME=/opt/google/chrome/chrome npm run cache
+CHROME=/opt/google/chrome/chrome npm run bench:reopen
+CHROME=/opt/google/chrome/chrome npm run bench:profile
+CHROME=/opt/google/chrome/chrome npm run bench:search
+CHROME=/opt/google/chrome/chrome npm run bench:performance
+CHROME=/opt/google/chrome/chrome npm run bench:render
+CHROME=/opt/google/chrome/chrome FFMPEG=/usr/bin/ffmpeg npm run reading
+CHROME=/opt/google/chrome/chrome npm run keyboard
+CHROME=/opt/google/chrome/chrome npm run smoke
+CHROME=/opt/google/chrome/chrome npm run orders
+CHROME=/opt/google/chrome/chrome npm run return
+CHROME=/opt/google/chrome/chrome npm run search
+CHROME=/opt/google/chrome/chrome npm run flight
+CHROME=/opt/google/chrome/chrome npm run district
+CHROME=/opt/google/chrome/chrome npm run vault
+CHROME=/opt/google/chrome/chrome npm run catalog
+FFMPEG=/usr/bin/ffmpeg npm run integration
+```
+
+## 验证范围
+
+- server/ 提供回环 HTTP、认证、事件订阅、审计和网关适配。src/ 是前端与实时 3D 源码。dist/ 包括构建后资源与第三方许可。public/ 保存原始运行素材。
+- [tests/missions.test.mjs](../tests/missions.test.mjs) 与 [tests/return.mjs](../tests/return.mjs) 验证并行追踪、飞回排队、文件预览、飞行中异常提醒、原会话追问、会话命令、权限复核和并发互斥。
+- [tests/reopen.mjs](../tests/reopen.mjs) 在关闭 WebGL 的隔离浏览器中使用 100 条模拟消息，记录三次从点击到末条回复进入可视区的耗时和累计历史请求次数。可用 DECK_DELAY_MS 修改模拟网关延迟，默认 25 毫秒。
+- [tests/cache.test.mjs](../tests/cache.test.mjs) 与 [tests/cache.mjs](../tests/cache.mjs) 检查会话重进、后台同步、晚到响应、跨会话隔离、清空和隐私显示。
+- [tests/orders.test.mjs](../tests/orders.test.mjs) 和 [tests/orders.mjs](../tests/orders.mjs) 检查跨轮次匹配、重启恢复、晚到事件、现场续聊、键盘与手机触点、按角色筛选和隐私模式。
+- [tests/board.test.mjs](../tests/board.test.mjs) 与 [tests/http.test.mjs](../tests/http.test.mjs) 覆盖分页、去重、权限、断线恢复、版本复核及请求隔离。[tests/browser.mjs](../tests/browser.mjs) 和 [tests/flight.mjs](../tests/flight.mjs) 使用隔离数据检查浏览器操作、网关模拟事件、PDF 渲染、自动飞行、穿环和无 WebGL 降级，测试数据不会打包到应用。
+- [tests/library.test.mjs](../tests/library.test.mjs) 与 [tests/district.mjs](../tests/district.mjs) 校验目录边界、真实 3D 屏幕点击、楼层、深搜、草稿、工具合并、文件与行号、随行、返回原会话和竖屏布局。
+- [tests/gait.test.mjs](../tests/gait.test.mjs) 验证不同帧率下的支撑脚位置、朝向、起跳和落地。
+- [tests/catalog.mjs](../tests/catalog.mjs) 检查 MCP 空清单、会话隔离、异步加载与跨页键盘浏览。
+- [tests/profile.test.mjs](../tests/profile.test.mjs) 与 [tests/vault.mjs](../tests/vault.mjs) 检查档案归属、会话筛选与返回、技能和 MCP、文件名定位、预览与转达权限。
+- [tests/gateway.mjs](../tests/gateway.mjs) 使用临时目录、随机本机端口、独立 OpenClaw 进程和本机模拟模型测试真实协议写入。不会在日常网关中建会话或执行任务。使用完毕会终止临时进程。临时目录仅含测试数据。
+- [tests/profile-speed.mjs](../tests/profile-speed.mjs) 使用 280 毫秒模拟延迟，记录角色停留后首次打开档案、会话、技能、MCP 和重新打开的耗时、请求次数。
+- [tests/reading.mjs](../tests/reading.mjs) 和 [tests/media.test.mjs](../tests/media.test.mjs) 验证阅读按键、窄屏、工具展示、上传、同名文件和跨会话隔离。[tests/gateway.mjs](../tests/gateway.mjs) 在临时网关和本机模拟模型间逐字节核对附件。设置 FFMPEG 后加入 MP4 样本。
+
+- [即时搜索](../tests/instant-search.mjs)检查网关延迟、乱序和失败时本地命中与键盘选择的保留。[性能回归](../tests/performance.mjs)覆盖总览分批返回、MCP 并行预取和性能监视器。[绘制统计](../tests/render-speed.mjs)按帧记录 WebGL 提交次数与三角面数，数据受场景与环境影响。
+- [演示](demo.mp4)使用[模拟网关](../tests/fixture.mjs)提供的角色，按[汇报测试](../tests/return.mjs)的方式注入工具事件与完成回复。录制时使用临时目录、独立浏览器和虚构的潮位报告。录制画面仅包含应用页面和操作字幕。
+
+## 设计与素材
+
+设计参考 [HackMatrix](https://github.com/collinalexbell/HackMatrix) 的空间导航方式。保留网页的文本输入和快捷键。对接参考 [OpenClaw Gateway 协议](https://docs.openclaw.ai/gateway/protocol) 以及本机安装的 SDK。城市远景生成说明见[美术资源](../ASSETS.md)，第三方许可见[构建许可清单](../dist/bundled-licenses.md)。
