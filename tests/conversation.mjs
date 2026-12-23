@@ -1,0 +1,197 @@
+import { chromium } from 'playwright'
+import { serve } from '../server/http.mjs'
+import { fixture } from './fixture.mjs'
+import assert from 'node:assert/strict'
+import { setTimeout as delay } from 'node:timers/promises'
+
+const { b, sessions } = fixture()
+const root = sessions[0]
+Object.assign(root, { key: 'agent:nova:main', displayName: '工作日志', status: 'done', activeRunIds: [] })
+sessions.splice(1)
+const messages = [
+  { timestamp: 100000, role: 'user', content: '今天的进度' },
+  {
+    timestamp: 100001,
+    role: 'assistant',
+    content: [
+      { type: 'thinking', thinking: '正在汇总今天的记录。' },
+      { type: 'text', text: '检查日志。' },
+      { type: 'toolCall', id: 'read', name: 'read' },
+      { type: 'thinking', thinking: '记录已就绪。' },
+    ],
+  },
+  { timestamp: 100002, role: 'toolResult', toolCallId: 'read', content: '完成' },
+  { timestamp: 100003, role: 'assistant', content: '已完成测试。' },
+]
+const sends = []
+const rpc = b.client.request
+const event = (state, content) =>
+  b.handlers.onEvent({
+    event: 'chat',
+    payload: { sessionKey: root.key, runId: root.activeRunIds[0], state, message: { content } },
+  })
+function finish(state = 'final') {
+  messages.push({ timestamp: Date.now(), role: 'assistant', content: '回合完成' })
+  root.status = state === 'final' ? 'done' : 'error'
+  event(state, '回合完成')
+  root.activeRunIds = []
+}
+b.client.request = async (m, p) => {
+  const row = sessions.find((s) => s.key === p.key)
+  if (m === 'sessions.groups.list') return { groups: [{ name: '设计' }] }
+  if (m === 'sessions.list') {
+    const filtered = sessions.filter(
+      (s) => (!p.search || s.displayName.includes(p.search)) && (p.group == null || p.group === s.category),
+    )
+    return { sessions: filtered, totalCount: filtered.length, hasMore: false }
+  }
+  if (m === 'chat.history') {
+    if (p.sessionKey !== root.key) return { messages: [] }
+    if (p.cursor === 'before')
+      return {
+        messages: Array.from({ length: 22 }, (_, i) => ({
+          timestamp: i + 10,
+          role: 'user',
+          content: '过往记录 ' + i,
+        })),
+        hasMore: false,
+      }
+    return { messages, olderCursor: 'before', hasMore: true }
+  }
+  if (m === 'sessions.patch') {
+    if ('category' in p) row.category = p.category
+    if ('permissionMode' in p) row.permissionMode = p.permissionMode
+    return { ok: true, entry: row }
+  }
+  if (m === 'sessions.create') {
+    const result = await rpc(m, p)
+    Object.assign(sessions[0], {
+      parentSessionKey: p.parentSessionKey,
+      category: p.category,
+      displayName: '新分支',
+    })
+    return result
+  }
+  if (m === 'chat.send') {
+    sends.push(p)
+    messages.push({ role: 'user', content: p.message, timestamp: Date.now() })
+    if (p.queueMode === 'steer') return { status: 'accepted', runId: root.activeRunIds[0] }
+    root.status = 'running'
+    root.activeRunIds = [p.idempotencyKey]
+    event('delta', '正在整理')
+    return { status: 'started', runId: p.idempotencyKey }
+  }
+  return rpc(m, p)
+}
+const app = await serve({ board: b, port: 0, root: import.meta.dirname + '/../dist' })
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME || undefined,
+  args: ['--disable-webgl'],
+})
+const page = await browser.newPage({ viewport: { width: 1366, height: 840 } })
+page.setDefaultTimeout(5200)
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+const key = (k) => page.keyboard.press(k)
+const shot = (name) => process.env.SHOTS && page.screenshot({ path: process.env.SHOTS + '/' + name + '.png' })
+const box = page.locator('.chat textarea')
+const row = page.locator('#vault-results [data-record]')
+const confirm = async () => {
+  await page.click('.confirm .primary')
+  await page.locator('dialog.confirm').waitFor({ state: 'detached' })
+}
+const submit = async (msg, k = 'Enter') => {
+  await box.fill(msg)
+  await key(k)
+  await page.waitForFunction(() => document.querySelector('.chat textarea')?.value === '')
+}
+try {
+  await page.goto(app.url)
+  await page.waitForSelector('.port .agent')
+  await key('j')
+  await row.first().waitFor()
+  const search = page.locator('.vaultSearch input')
+  await search.fill('主会话')
+  await page.locator('.localMatch').waitFor()
+  assert.equal(await row.count(), 1)
+  await key('ArrowDown')
+  await key('Alt+g')
+  await page.fill('.groupForm input', '航线')
+  await key('Enter')
+  await page.locator('.groupTag').first().waitFor()
+  assert.equal(root.category, '航线')
+  await search.fill('')
+  await row.first().click()
+  await page.waitForSelector('.mindNote')
+  assert.equal(await page.locator('.mindNote').count(), 2)
+  await page.locator('.mindNote summary').first().click()
+  await page.locator('.mindNote[open] p').waitFor()
+  await key('Alt+PageUp')
+  await page.getByText('过往记录 0', { exact: true }).waitFor()
+  await key('Alt+r')
+  await delay(280)
+  assert.equal(await page.getByText('过往记录 0', { exact: true }).count(), 1)
+  assert.equal(await page.getByText('今天的进度', { exact: true }).count(), 1)
+  await key('Alt+p')
+  assert.equal(await page.locator('.chooser .row').count(), 5)
+  await delay(260)
+  await shot('permission')
+  await page.getByText('只读', { exact: true }).click()
+  assert.equal(root.permissionMode, undefined)
+  await confirm()
+  assert.equal(root.permissionMode, 'read-only')
+  await page.locator('.permBtn.read-only').waitFor()
+  await submit('开始')
+  await page.locator('.followMode').waitFor()
+  await submit('补充约束')
+  assert.equal(sends[1].queueMode, 'steer')
+  await submit('下个任务', 'Control+Enter')
+  await submit('/queue 再下一个')
+  assert.equal(sends.length, 2)
+  await page.locator('.pendingTurns>div').nth(1).waitFor()
+  await page.waitForTimeout(170)
+  await shot('busy')
+  await key('Escape')
+  await page.locator('.chat textarea').waitFor({ state: 'detached' })
+  finish()
+  await delay(500)
+  assert.equal(sends[2]?.message, '下个任务')
+  assert.equal(sends.length, 3)
+  finish()
+  await delay(500)
+  assert.equal(sends[3]?.message, '再下一个')
+  finish()
+  await delay(250)
+  if (!(await search.count())) await key('j')
+  await row.first().click()
+  await submit('再启动一次')
+  await page.locator('.followMode').waitFor()
+  await submit('/queue 暂停的任务')
+  finish('aborted')
+  await page.locator('.pendingTurns .coral').waitFor()
+  assert.equal(sends.length, 5)
+  await page.click('[title="移出队列"]')
+  await page.locator('.pendingTurns').waitFor({ state: 'detached' })
+  await box.fill('/branch')
+  await key('Enter')
+  await confirm()
+  assert.equal(sessions[0].parentSessionKey, root.key)
+  assert.equal(sessions[0].category, '航线')
+  await key('Escape')
+  await box.waitFor({ state: 'detached' })
+  if (!(await search.count())) await key('j')
+  await page.waitForSelector('.nestedSession')
+  await delay(240)
+  await shot('tree')
+  assert.equal(await row.count(), 2)
+  assert.deepEqual(errors, [])
+  console.log(
+    'Main alias, native group, history, notes, permission, steer, FIFO after leaving chat and child tree passed',
+  )
+} catch (error) {
+  await shot('failed')
+  throw error
+} finally {
+  await browser.close()
+  app.close()
+}

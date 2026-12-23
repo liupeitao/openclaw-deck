@@ -14,6 +14,7 @@ import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
 import type { Flight } from './atlas'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTurnQueue } from './turnQueue'
 import { createRoot } from 'react-dom/client'
 import {
   Activity,
@@ -420,6 +421,11 @@ function App() {
       if (evt.state === 'sending' && evt.run === last?.run) return old
       const same = !!last && last.run === evt.run
       const tools = same ? (evt.tool ? [...(last.tools || [])] : last.tools || []) : []
+      if (evt.state === 'note') {
+        if (same && !['sending', 'delta'].includes(last.state)) return old
+        evt = { ...evt, state: same ? last.state : 'delta', text: same ? last.text : '' }
+      } else if (same && !evt.tool && ['sending', 'delta'].includes(evt.state))
+        evt = { ...evt, note: last.note }
       if (evt.tool) {
         const incoming = evt.tool
         const idx = tools.findIndex((t) => t.id === incoming.id)
@@ -442,6 +448,7 @@ function App() {
       }
     })
   }
+  const turnQueue = useTurnQueue(live, sessions, online && data.write, watch, refresh, notify)
   const latest = orders[0]
   const field = useField(live, orders, watch, refresh)
   const missions = useMissions(orders, live, sessions, refresh)
@@ -1000,7 +1007,8 @@ function App() {
     lock(true)
     try {
       await confirm.fn()
-      if (confirm.title !== '压缩上下文')
+      if (confirm.title.startsWith('预设权限 · ')) notify('将在首次发送时设置权限')
+      else if (confirm.title !== '压缩上下文')
         notify(
           confirm.title === '派发协作任务'
             ? '已提交小队任务 · 按 L 查看每位成员的指令和回复'
@@ -1086,6 +1094,7 @@ function App() {
       if (e.key === 'Escape') {
         if (document.activeElement === quick.current) quick.current?.blur()
         else if (hidden) hide(false)
+        else if (world.current?.brake()) e.preventDefault()
         else if (returning) missions.ack(returning.ref)
         else if (field.route) field.clear()
         return
@@ -1174,7 +1183,17 @@ function App() {
     return () => window.removeEventListener('keydown', key)
   })
   const fits = (s: Session) =>
-    (matches(query, prefs.privateMode ? '' : s.title, s.agent, s.model) ||
+    (matches(
+      query,
+      prefs.privateMode ? '' : s.title,
+      s.agent,
+      s.model,
+      s.category,
+      prefs.privateMode ? '' : s.group || '',
+      s.parent ? '子会话' : '',
+      s.main ? '主会话 main' : '',
+      s.id.slice(0, 6),
+    ) ||
       (!prefs.privateMode && orders.some((r) => r.id === s.id && matches(query, r.text, r.to)))) &&
     [true, s.status === 'running', failed(s.status), s.unread][filter]
   const info = online
@@ -1979,6 +1998,11 @@ function App() {
       )}
       {panel === 'chat' && thread && (
         <Chat
+          queue={turnQueue}
+          child={(session) => {
+            setThread({ agent: thread.agent, session })
+            setChatKey((n) => n + 1)
+          }}
           toMap={
             returnRoom.current === 'academy'
               ? (text) => {
@@ -2076,7 +2100,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 5.2.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 5.3.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

@@ -1134,3 +1134,82 @@ main.hidden .radioNear {
     display: none;
   }
 }
+.vaultPane .vaultSearch select {
+  max-width: min(28%, 210px);
+  text-overflow: ellipsis;
+}
+.treeMode,
+.moveGroup,
+.groupTags button {
+  border-radius: 8px;
+  color: #a8c9dc;
+  padding: 7px;
+}
+.treeMode {
+  font-size: 13px;
+  border: 1px solid #8adfff30;
+  flex: none;
+  gap: 6px;
+  min-height: 36px;
+}
+.treeMode[aria-pressed='true'],
+.groupTags button[aria-pressed='true'],
+.moveGroup:hover {
+  background: #59ddff16;
+  color: var(--cyan);
+}
+.groupTag {
+  color: var(--mint);
+}
+.nestedSession {
+  border-left: 1px solid #6befff45;
+}
+.localMatch {
+  font-size: 12px;
+  color: #a1c9df;
+  margin: 8px 26px 0;
+}
+dialog.groupEditor .inner {
+  width: min(94vw, 480px);
+  height: auto;
+  max-height: 80dvh;
+}
+.groupForm {
+  padding: 18px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-height: 0;
+  overflow: auto;
+}
+.groupForm input {
+  border-radius: 9px;
+  background: #041727;
+  color: white;
+  padding: 13px;
+  border: 1px solid #82d2ff55;
+}
+.groupForm small {
+  color: #abc8dc;
+}
+.groupTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 24vh;
+}
+.groupTags button {
+  background: #7ccaff10;
+  border: 1px solid #92d3fa20;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+@media (max-width: 650px) {
+  .vaultSearch .treeMode {
+    font-size: 0;
+    gap: 0;
+  }
+  .moveGroup {
+    padding: 5px;
+  }
+}

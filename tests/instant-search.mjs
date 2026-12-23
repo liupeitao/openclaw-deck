@@ -36,6 +36,7 @@ b.client.request = async (method, p) => {
       data = [records[2]]
     } else if (q === 'xiao') await sleep(280)
     else if (q === '进度') data = [records[1]]
+    else if (q === '部署文档 5') data = [{ ...records[5], sessionId: randomUUID() }]
     else if (q === '查询' && fail) throw Error('timeout')
     else if (q === '处理') throw Error('没有权限')
   }
@@ -162,6 +163,13 @@ try {
   assert.equal(queries.filter((q) => q === '查询').length, 2)
   assert.equal(await box.getAttribute('aria-activedescendant'), first)
   await box.fill('进度')
+  await key('ArrowDown')
+  await done()
+  assert.equal(await box.getAttribute('aria-activedescendant'), first)
+  assert.equal(await rows.count(), 2)
+  await page.locator('.localMatch').waitFor()
+  // A new generation with the same id must still invalidate the keyboard selection.
+  await box.fill('部署文档 5')
   await key('ArrowDown')
   await done()
   await page.getByText(/请按 ↑ ↓ 重新选择/).waitFor()

@@ -12,6 +12,7 @@ import { fleet, type Roster } from './fleet'
 import { districts, locationOf, gates, type Flight, type Trial } from './atlas'
 
 export type WorldControls = {
+  brake: () => boolean
   launch: (target?: number, agent?: number) => void
   street: (hub?: number) => void
   touch: (x: number, y: number) => number | undefined
@@ -102,6 +103,8 @@ export function world(
     up = new T.Vector3(0, 1, 0),
     heading = new T.Vector3()
   let flight = false,
+    lookYaw = 0,
+    holdLook = 0,
     yaw = 0,
     pitch = 0.165,
     zoom = 8,
@@ -200,6 +203,7 @@ export function world(
     rise = new T.Quaternion(),
     rightAxis = new T.Vector3(1, 0, 0)
   function stop() {
+    lookYaw = holdLook = 0
     pair = ''
     blend = 0
     cruise = false
@@ -390,9 +394,11 @@ export function world(
       drag = true
       if (flight) {
         pair = ''
-        if (waypoint) stop()
-        walkTo = -1
-        yaw -= (e.clientX - px) * 0.004
+        if (waypoint || walkTo >= 0) {
+          lookYaw -= (e.clientX - px) * 0.004
+          lookYaw = Math.atan2(Math.sin(lookYaw), Math.cos(lookYaw))
+          holdLook = 1.25
+        } else yaw -= (e.clientX - px) * 0.004
         pitch = T.MathUtils.clamp(pitch + (e.clientY - py) * 0.003, -0.56, 1.14)
         px = e.clientX
         py = e.clientY
@@ -642,11 +648,13 @@ export function world(
         down('ArrowLeft') ||
         down('ArrowRight')
       ) {
+        yaw += lookYaw
+        lookYaw = holdLook = 0
         waypoint = undefined
         pair = ''
         cruise = false
+        walkTo = -1
       }
-      if (strafe || forward || lift || down('ArrowLeft') || down('ArrowRight')) walkTo = -1
       if (walking && lift) walking = false
       const top = walking ? (sprint ? 8.4 : 2.85) : sprint ? 62 : 20
       heading.set(strafe, lift, -forward).applyAxisAngle(up, yaw).normalize().multiplyScalar(top)
@@ -748,10 +756,14 @@ export function world(
       look.x -= blend * 1.52
       look.z -= blend * 1.9
       look.y += walking ? 2.03 + bounce * 0.45 : 3.14
+      if (!pressed) {
+        holdLook = Math.max(0, holdLook - dt)
+        if (!holdLook) lookYaw *= Math.exp(-dt * 3.6)
+      }
       dest
         .set(0, Math.sin(pitch), Math.cos(pitch))
         .multiplyScalar(zoom + blend * T.MathUtils.clamp((1 - ratio) * 10, 0, 6))
-        .applyAxisAngle(up, yaw)
+        .applyAxisAngle(up, yaw + lookYaw)
         .add(look)
       dest.y = Math.max(-32, dest.y)
       city.cameraClearance(look, dest)
@@ -964,6 +976,13 @@ export function world(
   id = requestAnimationFrame(frame)
   return {
     launch,
+    brake() {
+      if (!flight || (!waypoint && walkTo < 0)) return false
+      yaw += lookYaw
+      stop()
+      walkTo = -1
+      return true
+    },
     street,
     touch: (x, y) => district.touch(camera, (2 * x) / innerWidth - 1, (2 * y) / innerHeight - 1),
     home,

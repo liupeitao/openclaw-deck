@@ -2,8 +2,41 @@ import { useEffect, useRef, useState } from 'react'
 import { api, type Live, type Session, type Msg } from './api'
 import { historyReads } from './cache'
 
-type History = { messages: Msg[] }
-type View = { key: string; messages?: Msg[]; error?: string; syncing?: boolean; settled?: string }
+type Edge = { cursor: string } | { offset: number }
+type History = { messages: Msg[]; older?: Edge }
+// The tail can slide while reading older pages. Match a common boundary, never global text.
+function joinPages(left: Msg[], right: Msg[], fallback = left.length) {
+  const first = right[0]
+  if (!first) return left
+  const back = left
+    .slice()
+    .reverse()
+    .findIndex(
+      (m) =>
+        m.role === first.role &&
+        (m.tool?.id
+          ? m.tool.id === first.tool?.id
+          : (m.seq != null ? m.seq === first.seq : m.time != null && m.time === first.time) &&
+            m.text === first.text),
+    )
+  const i = back < 0 ? -1 : left.length - 1 - back
+  if (i >= 0 && first.tool && left[i].tool) {
+    right = [
+      { ...first, tool: { ...first.tool, args: first.tool.args || left[i].tool!.args } },
+      ...right.slice(1),
+    ]
+  }
+  return [...left.slice(0, i < 0 ? fallback : i), ...right]
+}
+type View = {
+  key: string
+  older?: Edge
+  tailSize?: number
+  messages?: Msg[]
+  error?: string
+  syncing?: boolean
+  settled?: string
+}
 const empty: Msg[] = []
 const hot = 5000
 export function useHistory(s?: Session, live?: Live, brief = false, locate?: { time: number; text: string }) {
@@ -24,6 +57,40 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
   const cached = id ? historyReads.peek<History>(key) : undefined
   const current = view.key === key ? view : undefined
   const messages = current?.messages || cached?.value.messages
+  const older = current?.messages ? current.older : cached?.value.older
+  const [paging, page] = useState(false)
+  const pending = useRef(false)
+  async function loadOlder() {
+    if (!older || pending.current || !id) return
+    pending.current = true
+    page(true)
+    warn('')
+    const active = generation.current
+    try {
+      const data = await api<History>('history', { id, generation: s?.generation, ...older })
+      if (active !== generation.current) return
+      set((prev) =>
+        prev.key === key
+          ? {
+              ...prev,
+              tailSize: prev.tailSize ?? prev.messages?.length ?? 0,
+              older: data.older,
+              messages: joinPages(data.messages, prev.messages || []),
+            }
+          : prev,
+      )
+    } catch (e) {
+      if (active !== generation.current) return
+      const msg = (e as Error).message
+      if (/会话已切换|无权|拒绝|forbidden|unauthorized/i.test(msg)) {
+        historyReads.drop(key)
+        set({ key, error: msg })
+      } else warn('无法读取更早记录 · ' + msg)
+    } finally {
+      pending.current = false
+      page(false)
+    }
+  }
   const [error, warn] = useState('')
   const fresh = !!cached && cached.stamp === stamp && Date.now() - cached.time < hot
   const generation = useRef(0)
@@ -34,10 +101,32 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
     reload((n) => n + 1)
   }
   function append(message: Msg) {
-    set({ key, messages: [...(messages || []), message] })
+    set((prev) => ({
+      ...(prev.key === key ? prev : {}),
+      key,
+      older,
+      messages: [...(messages || []), message],
+    }))
   }
   useEffect(() => {
     if (!id) return
+    const update = (r: History, completed?: string) =>
+      set((prev) =>
+        prev.key === key && prev.tailSize != null
+          ? {
+              ...prev,
+              error: undefined,
+              syncing: false,
+              settled: completed,
+              messages: joinPages(
+                prev.messages || [],
+                r.messages,
+                Math.max(0, (prev.messages?.length || 0) - prev.tailSize),
+              ),
+              tailSize: r.messages.length || prev.tailSize,
+            }
+          : { key, ...r, settled: completed },
+      )
     const gen = ++generation.current
     let timer = 0,
       active = false,
@@ -53,7 +142,7 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
       let next = brief ? 18000 : busy ? 4500 : 30000
       clearTimeout(timer)
       set((prev) => ({
-        ...(prev.key === key ? prev : { key, messages: historyReads.peek<History>(key)?.value.messages }),
+        ...(prev.key === key ? prev : { key, ...historyReads.peek<History>(key)?.value }),
         syncing: true,
       }))
       historyReads
@@ -65,13 +154,18 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
             retried = true
             next = 900
           }
-          set({ key, messages: r.messages, settled: completed })
+          update(r, completed)
         })
         .catch((e) => {
           if (!valid()) return
           const denied = /入口已过期|找不到会话|会话已切换|无权|拒绝|forbidden|unauthorized/i.test(e.message)
           if (denied) historyReads.drop(key)
-          set((prev) => ({ key, messages: denied ? undefined : prev.messages, error: e.message }))
+          set((prev) => ({
+            ...(!denied && prev.key === key ? prev : {}),
+            key,
+            syncing: false,
+            error: e.message,
+          }))
         })
         .finally(() => {
           active = false
@@ -82,7 +176,7 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
       locate && !messages?.some((m) => m.role === 'user' && m.time === locate.time && m.text === locate.text)
     if (fresh && !busy && !missingTurn) {
       historyReads.reuse<History>(key, hot, stamp)
-      set({ key, messages: cached.value.messages, settled: settled(cached.value.messages) })
+      update(cached.value, settled(cached.value.messages))
       schedule(hot - (Date.now() - cached.time))
     } else read()
     function visibility() {
@@ -98,6 +192,9 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
   }, [key, stamp, revision, locate?.time, locate?.text, finalText])
   const historyError = current?.error
   return {
+    older,
+    paging,
+    loadOlder,
     messages: messages || empty,
     loading: !!id && !messages && !historyError,
     syncing: !!messages && (!current || !!current.syncing),

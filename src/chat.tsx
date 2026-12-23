@@ -3,7 +3,9 @@ import { useStreamText } from './streamText'
 import { readChat } from './readKeys'
 import { accept, checkFiles } from '../server/formats.mjs'
 import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachments'
-import { Paperclip, FolderOpen } from 'lucide-react'
+import './conversation.css'
+import type { TurnQueue } from './turnQueue'
+import { Paperclip, FolderOpen, Shield, GitBranch, ListOrdered, CornerDownLeft } from 'lucide-react'
 import { lists } from './cache'
 import { useHistory } from './history'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -61,7 +63,28 @@ export type Thread = {
   turn?: import('./orders').Turn
 }
 export const drafts = new Map<string, string>()
+const permissions: Choice[] = [
+  { id: '', label: '角色默认', detail: '沿用当前智能体的权限设置' },
+  { id: 'read-only', label: '只读', detail: '仅查看工作区文件，不可编辑或执行命令' },
+  { id: 'guarded', label: '先询问我', detail: '工作区外的操作需先征得你的同意' },
+  { id: 'workspace', label: '自动审核', detail: '工作区外的操作由 AI 审核' },
+  { id: 'full', label: '完全访问', detail: '可在任意目录编辑文件、执行命令，无需审核' },
+]
+function Note({ text }: { text: string }) {
+  return (
+    <details className="mindNote">
+      <summary>
+        <BrainCircuit size={16} />
+        <span className="crop">{text}</span>
+        <ChevronDown size={14} />
+      </summary>
+      <p>{text}</p>
+    </details>
+  )
+}
 export function Chat({
+  queue,
+  child,
   toMap,
   dossier,
   relay,
@@ -87,6 +110,8 @@ export function Chat({
   fresh,
   tasks,
 }: {
+  queue: TurnQueue
+  child: (s: Session) => void
   toMap?: (text: string) => void
   dossier: (page: 'bio' | 'sessions') => void
   relay?: () => void
@@ -119,6 +144,9 @@ export function Chat({
   const [text, setText] = useState(drafts.get(draftKey) || '')
   const {
     messages,
+    older,
+    paging,
+    loadOlder,
     loading,
     syncing,
     error,
@@ -128,6 +156,10 @@ export function Chat({
     warn: setError,
     busy,
   } = useHistory(s, live, false, thread.turn)
+  const [mode, setMode] = useState<'steer' | 'queue'>('steer')
+  const [permission, setPermission] = useState(s?.permission || '')
+  useEffect(() => setPermission(s?.permission || ''), [s?.id, s?.generation, s?.permission])
+  const waiting = queue.tickets.filter((t) => t.payload.id === s?.id)
   const [posting, setPosting] = useState(false)
   const [size, zoom] = useState(() => {
     try {
@@ -188,6 +220,7 @@ export function Chat({
     )
   const thought = thinking || chosen?.thinking || base.thinking
   const items: Record<Pick, Choice[]> = {
+    permission: permissions,
     agent: agents.map((a) => ({ id: a.id, label: a.name, detail: a.id + ' · ' + (a.model || '默认模型') })),
     model: [
       { id: '', label: '保持当前模型', detail: base.modelId || base.model || '网关默认' },
@@ -234,8 +267,66 @@ export function Chat({
     } else if (picker === 'model') {
       chooseModel(id)
       think('')
+    } else if (picker === 'permission') {
+      if (permission === id) return
+      const item = permissions.find((p) => p.id === id)!
+      confirmAction(
+        (s ? '切换权限 · ' : '预设权限 · ') + item.label,
+        item.detail + '。仅作用于' + (s ? '当前会话。' : '即将创建的会话。'),
+        async () => {
+          if (s) {
+            await api('permission', {
+              id: s.id,
+              generation: s.generation,
+              permission: id || null,
+              previous: permission || null,
+              confirm: true,
+              requestId: requestId(),
+            })
+            refresh()
+            refreshHistory()
+          }
+          setPermission(id)
+        },
+      )
     } else think(id)
     requestAnimationFrame(() => input.current?.focus())
+  }
+  function branch() {
+    if (!s?.generation || restricted || posting) return notify('请选择一个可写的父会话')
+    confirmAction(
+      '新建子会话',
+      '新会话权限为「' +
+        (permissions.find((p) => p.id === permission)?.label || '未知') +
+        '」。' +
+        (permission === 'full' ? '可在任意目录执行命令，无需审核。' : '') +
+        '保留父会话，不复制历史消息。',
+      async () => {
+        const res = await api('create', {
+          agent: agent.id,
+          parent: s.id,
+          parentGeneration: s.generation,
+          parentPermission: permission || null,
+          confirm: true,
+          requestId: requestId(),
+        })
+        child({
+          id: res.id,
+          generation: res.generation,
+          parent: s.id,
+          parentGeneration: s.generation,
+          permission: res.permission,
+          title: '子会话',
+          category: '子任务',
+          agent: agent.id,
+          model: agent.model,
+          levels: agent.levels,
+          status: '',
+          updated: Date.now(),
+        })
+        refresh()
+      },
+    )
   }
   function accompany() {
     if (!s || !travel || posting) return
@@ -298,6 +389,11 @@ export function Chat({
         return
       }
       if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (e.code === 'PageUp' && older && !paging) {
+          e.preventDefault()
+          if (!e.repeat) earlier()
+          return
+        }
         if (e.code === 'KeyU' && !restricted) {
           e.preventDefault()
           pickerFile.current?.click()
@@ -308,13 +404,17 @@ export function Chat({
           listFiles(true)
           return
         }
-        const kind = ({ KeyA: 'agent', KeyM: 'model', KeyT: 'thinking' } as Record<string, Pick>)[e.code]
+        const kind = (
+          { KeyA: 'agent', KeyM: 'model', KeyT: 'thinking', KeyP: 'permission' } as Record<string, Pick>
+        )[e.code]
         if (kind) {
           e.preventDefault()
           if (
             kind === 'agent' ||
             (!busy &&
               !restricted &&
+              (kind !== 'permission' ||
+                (!s?.permissionPending && (!s || !!s.generation) && !waiting.length)) &&
               (kind !== 'model' || !s?.locked) &&
               (kind !== 'thinking' || levels.length > 0))
           )
@@ -342,7 +442,23 @@ export function Chat({
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
-  }, [picker, file, shelf, posting, busy, restricted, s?.locked, levels.length, turn, messages, travel])
+  }, [
+    picker,
+    file,
+    shelf,
+    posting,
+    busy,
+    restricted,
+    s?.locked,
+    levels.length,
+    turn,
+    messages,
+    travel,
+    older,
+    paging,
+    s?.permissionPending,
+    waiting.length,
+  ])
   const initiated = useRef(false)
   useEffect(() => {
     if (thread.submit && !initiated.current) {
@@ -357,6 +473,14 @@ export function Chat({
   }
   function chatCommand(id: string, draft = '') {
     if (posting || restricted) return
+    if (id.startsWith('/')) return void send(undefined, id)
+    if (id === 'queue' || id === 'steer') {
+      if (draft) return void send(id, draft)
+      setMode(id)
+      edit('')
+      input.current?.focus()
+      return
+    }
     if (uploads.length) {
       setError('请先发送或移除待发送附件，再执行会话命令。')
       return
@@ -366,7 +490,17 @@ export function Chat({
       return
     }
     edit('')
-    if (id === 'compact') compact(s, refreshHistory)
+    if (['model', 'think', 'permissions'].includes(id)) {
+      if (busy) return notify('请等待本轮结束')
+      if (id === 'permissions' && (s?.permissionPending || waiting.length || (s && !s.generation)))
+        return notify('请等待队列结束或刷新会话')
+      if (id === 'model' && s?.locked) return notify('网关已锁定模型')
+      showPicker(id === 'permissions' ? 'permission' : id === 'model' ? 'model' : 'thinking')
+    } else if (id === 'branch') branch()
+    else if (id === 'sessions') dossier('sessions')
+    else if (id === 'files') s ? listFiles(true) : notify('请先打开已有会话')
+    else if (id === 'stop') busy ? stop() : notify('没有正在进行的任务')
+    else if (id === 'compact') compact(s, refreshHistory)
     else if (id === 'tasks') tasks()
     else if (id === 'continue') {
       if (s) {
@@ -375,12 +509,12 @@ export function Chat({
       } else dossier('sessions')
     } else fresh(draft)
   }
-  const slash = useSlash(text, chatCommand, () => edit(''))
-  async function send() {
-    const message = text.trim() || (uploads.length ? '请查看所附文件。' : '')
-    const cmd = sessionCommand(message)
+  const slash = useSlash(text, chatCommand, () => edit(''), true)
+  async function send(via?: 'queue' | 'steer', override?: string) {
+    const message = override || text.trim() || (uploads.length ? '请查看所附文件。' : '')
+    const cmd = !override && sessionCommand(message, true)
     if (cmd) return chatCommand(cmd.id, cmd.draft)
-    if (!message || message === '/' || busy || posting || restricted) return
+    if (!message || message === '/' || posting || restricted) return
     setPosting(true)
     setError('')
     let session = s
@@ -388,10 +522,17 @@ export function Chat({
       const payload = await Promise.all(uploads.map(readUpload))
       if (!session) {
         creating.current ||= requestId()
-        const res = await api('create', { agent: agent.id, model, thinking, requestId: creating.current })
+        const res = await api('create', {
+          agent: agent.id,
+          model,
+          thinking,
+          ...(permission ? { permission, confirm: true } : {}),
+          requestId: creating.current,
+        })
         session = {
           id: res.id,
           generation: res.generation,
+          permission: res.permission,
           title: message.slice(0, 60),
           agent: agent.id,
           model: actual,
@@ -410,7 +551,7 @@ export function Chat({
       const id = session.id
       if (lastReq.current.key !== id || lastReq.current.text !== message)
         lastReq.current = { key: id, text: message, id: requestId() }
-      const result = await api('send', {
+      const outgoing = {
         id,
         text: message,
         generation: session.generation,
@@ -419,8 +560,22 @@ export function Chat({
         thinking: s ? thinking : '',
         requestId: lastReq.current.id,
         kind: thread.submit ? 'deck' : 'chat',
+      }
+      const followUp = via || mode
+      if ((busy || waiting.length) && followUp === 'queue') {
+        queue.add(outgoing)
+        lastReq.current.key = ''
+        edit('')
+        attach([])
+        notify('已排到下一轮 · 保持此窗口打开')
+        return
+      }
+      const result = await api('send', {
+        ...outgoing,
+        ...(busy ? { queueMode: 'steer', busy: true, activeRun: live?.run } : {}),
       })
       chooseModel('')
+      think('')
       lastReq.current.key = ''
       focusTurn(null)
       sticky.current = true
@@ -429,16 +584,17 @@ export function Chat({
       attach([])
       setText('')
       addMessage({ text: message, role: 'user', time: Date.now() })
-      watch({ id, state: 'sending', run: result.run, text: '' })
+      if (!result.followUp) watch({ id, state: 'sending', run: result.run, text: '' })
+      else notify(result.queued ? '网关已排队' : '已补充到当前任务')
       sent(session, message, result.run, result.ref)
       refresh()
       refreshHistory()
     } catch (e) {
       setError((e as Error).message)
-      notify('发送未确认，请核对历史后重试')
+      notify((e as Error).message.includes('队列') ? (e as Error).message : '发送未确认，请核对历史后重试')
     } finally {
       setPosting(false)
-      input.current?.focus()
+      requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
     }
   }
   function stop() {
@@ -452,7 +608,7 @@ export function Chat({
   const exportLog = () =>
     download(
       messages
-        .filter((m) => !m.tool)
+        .filter((m) => !m.tool && m.role !== 'reasoning')
         .map(
           (m) =>
             '### ' + (m.role === 'user' ? '我' : agent.name) + ' · ' + time(m.time, true) + '\n\n' + m.text,
@@ -520,12 +676,21 @@ export function Chat({
     [turn, stages, hidden, offsets, current],
   )
   const historyRows = useMemo(() => {
+    const counts = new Map<string, number>()
+    function rowKey(m: Msg) {
+      const base = m.role + ':' + (m.seq ?? m.time ?? '') + ':' + m.text.slice(0, 25)
+      const n = (counts.get(base) || 0) + 1
+      counts.set(base, n)
+      return base + ':' + n
+    }
     return rows.map(({ msg: m, tools, idx: i }) =>
       tools ? (
-        <ToolGroup key={'t' + i} calls={tools} preview={s ? preview : undefined} />
+        <ToolGroup key={'t' + (tools[0]?.id || i)} calls={tools} preview={s ? preview : undefined} />
+      ) : m?.role === 'reasoning' ? (
+        <Note key={rowKey(m)} text={m.text} />
       ) : (
         m && (
-          <div className={'msg ' + m.role} key={i}>
+          <div className={'msg ' + m.role} key={rowKey(m)}>
             <div className="who">
               <b>{m.role === 'user' ? '你' : agent.name}</b>
               <time>{time(m.time, true)}</time>
@@ -545,10 +710,38 @@ export function Chat({
       ),
     )
   }, [rows, s, agent.name, preview, copy, lecturer, toMap])
+  const anchor = useRef<number | undefined>(undefined)
+  function earlier() {
+    if (!older || paging) return
+    const el = scroller.current
+    if (el) anchor.current = el.scrollHeight - el.scrollTop
+    sticky.current = false
+    setFollow(false)
+    focusTurn(null)
+    expand(Number.MAX_SAFE_INTEGER)
+    void loadOlder()
+  }
+  useLayoutEffect(() => {
+    const el = scroller.current
+    if (!paging && anchor.current != null && el) {
+      el.scrollTop = el.scrollHeight - anchor.current
+      anchor.current = undefined
+    }
+  }, [paging, messages])
   const followTail = useCallback(() => {
     if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }, [])
-  useEffect(followTail, [messages, live?.tools, loading, turn, hidden, followTail])
+  // The dialog opens in a passive effect. Cached rows have no layout until showModal().
+  useEffect(followTail, [
+    messages,
+    live?.tools,
+    loading,
+    turn,
+    hidden,
+    followTail,
+    waiting.length,
+    busy,
+  ])
   function updateFollow(el: HTMLDivElement) {
     // When reading from the keyboard, even one step up should pause live following.
     const threshold = el.matches(':focus-within') ? 4 : 84
@@ -698,6 +891,7 @@ export function Chat({
               <Empty loading>读取最近 100 条记录</Empty>
             ) : (
               !messages.length &&
+              !older &&
               !busy &&
               !error && (
                 <div className="intro launchSpeech">
@@ -766,12 +960,23 @@ export function Chat({
                 </div>
               )
             )}
+            {older && !hidden && turn === null && (
+              <button className="olderMessages fetchOlder" onClick={earlier} disabled={paging}>
+                {paging ? '正在读取…' : '加载更早记录 · Alt PageUp'}
+              </button>
+            )}
             {hidden > 0 && (
               <button className="olderMessages" onClick={() => expand(stages.length)}>
                 显示更早的 {hidden} 条记录
               </button>
             )}
             {historyRows}
+            {isEnd &&
+              busy &&
+              live?.note &&
+              !messages.slice(-4).some((m) => m.role === 'reasoning' && m.text === live.note) && (
+                <Note text={live.note} />
+              )}
             {isEnd &&
               !busy &&
               live?.state === 'final' &&
@@ -883,6 +1088,34 @@ export function Chat({
               }}
             />
           )}
+          {waiting.length > 0 && (
+            <div className="pendingTurns" aria-label="本窗口待发送">
+              {waiting.map((t, index) => (
+                <div key={t.payload.requestId}>
+                  <ListOrdered size={14} />
+                  <b>{index + 1}</b>
+                  <span className="crop fill">
+                    {t.payload.text}
+                    {t.payload.attachments?.length ? ' · 含附件' : ''}
+                  </span>
+                  {t.blocked && (
+                    <small className="coral crop" title={t.blocked}>
+                      {t.blocked}
+                    </small>
+                  )}
+                  <button
+                    disabled={restricted || t.sending || posting || t.payload.generation !== s?.generation}
+                    onClick={() => void queue.deliver(t, busy)}
+                  >
+                    {t.sending ? '发送中' : busy ? '立即补充' : '现在发送'}
+                  </button>
+                  <button title="移出队列" disabled={t.sending} onClick={() => queue.remove(t)}>
+                    <X size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
           <div className="chatControls">
             <button onClick={() => showPicker('agent')} title="切换智能体 · Alt A" disabled={posting}>
               <UserRound />
@@ -909,6 +1142,37 @@ export function Chat({
               </span>
               <ChevronDown />
             </button>
+            <button
+              className={'permBtn ' + permission}
+              title="会话权限 · Alt P"
+              disabled={
+                busy ||
+                posting ||
+                restricted ||
+                !!s?.permissionPending ||
+                !!waiting.length ||
+                !!(s && !s.generation)
+              }
+              onClick={() => showPicker('permission')}
+            >
+              <Shield />
+              <span>
+                {s?.permissionPending
+                  ? '变更中'
+                  : permissions.find((p) => p.id === permission)?.label || '未知权限'}
+              </span>
+            </button>
+            {s && (
+              <button
+                className="branchBtn"
+                title="新建子会话 · /branch"
+                aria-label="新建子会话"
+                onClick={branch}
+                disabled={restricted || posting || !s.generation}
+              >
+                <GitBranch />
+              </button>
+            )}
             <button
               className="uploadBtn"
               aria-label="添加附件"
@@ -938,7 +1202,15 @@ export function Chat({
               aria-keyshortcuts="Alt+I"
               autoFocus
               disabled={restricted || posting}
-              placeholder={restricted ? '会话只读或网关离线' : '输入指令，Enter 发送，Shift + Enter 换行'}
+              placeholder={
+                restricted
+                  ? '会话只读或网关离线'
+                  : busy
+                    ? mode === 'queue'
+                      ? 'Enter 排队 · Ctrl Enter 补充'
+                      : 'Enter 补充 · Ctrl Enter 排队'
+                    : '输入指令，Enter 发送，Shift + Enter 换行'
+              }
               rows={2}
               maxLength={32000}
               value={text}
@@ -953,24 +1225,47 @@ export function Chat({
                 if (slash.key(e)) return
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
-                  send()
+                  if (!e.repeat && e.keyCode !== 229)
+                    void send(
+                      busy && (e.ctrlKey || e.metaKey) ? (mode === 'queue' ? 'steer' : 'queue') : undefined,
+                    )
                 }
               }}
             />
-            {busy ? (
-              <button className="send" title="停止运行" disabled={restricted} onClick={stop}>
-                <Square size={17} />
-              </button>
-            ) : (
-              <button
-                className="send"
-                title="发送"
-                disabled={restricted || (!text.trim() && !uploads.length) || posting}
-                onClick={send}
-              >
-                {posting ? <LoaderCircle className="spin" /> : <ArrowUp size={21} />}
-              </button>
+            {busy && (
+              <>
+                <button
+                  className="followMode"
+                  disabled={restricted || posting}
+                  onClick={() => {
+                    setMode(mode === 'steer' ? 'queue' : 'steer')
+                    input.current?.focus()
+                  }}
+                  title="点击切换 · Enter 使用当前方式，Ctrl / ⌘ Enter 使用另一种"
+                >
+                  {mode === 'queue' ? <ListOrdered size={16} /> : <CornerDownLeft size={16} />}
+                  {mode === 'queue' ? '排队' : '补充'}
+                  <ChevronDown size={12} />
+                </button>
+                <button className="stopRun" title="停止运行" disabled={restricted || posting} onClick={stop}>
+                  <Square size={15} />
+                </button>
+              </>
             )}
+            <button
+              className="send"
+              title={busy ? (mode === 'queue' ? '排到下一轮' : '补充当前任务') : '发送'}
+              disabled={restricted || (!text.trim() && !uploads.length) || posting}
+              onClick={() => void send()}
+            >
+              {posting ? (
+                <LoaderCircle className="spin" />
+              ) : busy && mode === 'queue' ? (
+                <ListOrdered size={18} />
+              ) : (
+                <ArrowUp size={21} />
+              )}
+            </button>
           </div>
         </div>
       </section>
@@ -981,7 +1276,15 @@ export function Chat({
         <Chooser
           kind={picker}
           items={items[picker]}
-          current={picker === 'agent' ? agent.id : picker === 'model' ? model : thinking}
+          current={
+            picker === 'permission'
+              ? permission
+              : picker === 'agent'
+                ? agent.id
+                : picker === 'model'
+                  ? model
+                  : thinking
+          }
           choose={choose}
           close={() => {
             showPicker(undefined)

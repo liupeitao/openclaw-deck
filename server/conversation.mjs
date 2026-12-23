@@ -31,54 +31,85 @@ export function eventTool(p) {
     append: !!d.delta && !d.partialResult,
   }
 }
-export function messagesOf(messages, brief) {
+export function displayNote(block) {
+  if (!block || block.redacted || block.hidden || block.encrypted || block.type === 'redacted_thinking')
+    return ''
+  const text = [block.thinking, block.reasoning, block.text, block.summary].find((x) => typeof x === 'string')
+  return visible(text).trim()
+}
+
+export function messagesOf(messages, brief, showNotes = true) {
   const rows = [],
     tools = new Map()
   for (const m of messages) {
-    const parts = Array.isArray(m.content) ? m.content : []
-    const text = clip(
-      typeof m.content === 'string'
-        ? m.content
-        : parts
-            .filter((b) => b.type === 'text')
-            .map((b) => b.text)
-            .join('\n') || m.text,
-      60000,
-    )
+    if (!m) continue
+    const parts = Array.isArray(m.content) ? m.content.filter(Boolean) : []
     const files = brief ? [] : messageFiles(m)
-    if (['assistant', 'user'].includes(m.role) && (text.trim() || files.length))
-      rows.push({
-        role: m.role,
-        time: m.timestamp,
-        text,
-        ...(files.length ? { files } : {}),
-        ...(m.__openclaw?.seq ? { seq: m.__openclaw.seq } : {}),
-      })
-    if (brief) continue
-    if (m.role === 'assistant')
+    const time = m.timestamp
+    const seq = m.__openclaw?.seq ? { seq: m.__openclaw.seq } : {}
+    if (['assistant', 'user'].includes(m.role)) {
+      let buffer = [],
+        attached = false
+      function flush(end = false) {
+        const text = clip(buffer.join('\n'), 60000)
+        buffer = []
+        if (!text.trim() && !(end && files.length && !attached)) return
+        rows.push({ role: m.role, time, text, ...seq, ...(!attached && files.length ? { files } : {}) })
+        attached = true
+      }
+      if (typeof m.content === 'string') buffer.push(m.content)
+      else if (
+        !parts.some((p) => ['text', 'output_text', 'input_text'].includes(p.type)) &&
+        typeof m.text === 'string'
+      )
+        buffer.push(m.text)
       for (const p of parts) {
+        if (['text', 'output_text', 'input_text'].includes(p.type) && typeof p.text === 'string') {
+          buffer.push(p.text)
+          continue
+        }
+        if (brief || m.role !== 'assistant') continue
+        if (['reasoning', 'thinking', 'reasoning_text', 'reasoning_summary_text'].includes(p.type)) {
+          const text = showNotes && displayNote(p)
+          if (text) {
+            flush()
+            rows.push({ role: 'reasoning', text, time, ...seq })
+          }
+          continue
+        }
         if (
           !['toolCall', 'tool_use', 'tool-call', 'toolCallStart', 'tool_call', 'function_call'].includes(
             p.type,
           )
         )
           continue
+        flush()
         const tool = {
-          id: clip(p.id || p.toolCallId, 256),
+          id: clip(p.id || p.toolCallId || p.call_id, 256),
           name: clip(p.name || p.toolName, 120),
           args: visible(p.arguments ?? p.input ?? p.args),
           output: '',
           phase: 'recorded',
         }
         if (tool.id) tools.set(tool.id, tool)
-        rows.push({ role: 'tool', time: m.timestamp, text: '', tool })
+        rows.push({ role: 'tool', time, text: '', tool, ...seq })
       }
-    if (['toolResult', 'tool_result', 'tool'].includes(m.role)) {
+      flush(true)
+    } else if (!brief && ['toolResult', 'tool_result', 'tool'].includes(m.role)) {
       const id = m.toolCallId || m.callId
       const tool = tools.get(id) || { id: clip(id, 256), name: clip(m.toolName || m.name, 120), args: '' }
-      if (!tools.has(id)) rows.push({ role: 'tool', time: m.timestamp, text: '', tool })
+      if (!tools.has(id)) rows.push({ role: 'tool', time, text: '', tool, ...seq })
       tool.phase = m.isError ? 'error' : 'done'
-      tool.output = visible(text || m.result)
+      tool.output = visible(
+        (typeof m.content === 'string'
+          ? m.content
+          : parts
+              .filter((p) => p.type === 'text')
+              .map((p) => p.text)
+              .join('\n')) ||
+          m.text ||
+          m.result,
+      )
       if (files.length) tool.files = files
     }
   }

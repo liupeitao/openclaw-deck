@@ -29,7 +29,7 @@ export async function connect(handlers, readonly = false) {
     clientName: 'cli',
     mode: 'cli',
     clientDisplayName: 'OpenClaw Deck',
-    clientVersion: '5.2.0',
+    clientVersion: '5.3.0',
     caps: ['tool-events'],
     role: 'operator',
     scopes: readonly ? ['operator.read'] : ['operator.read', 'operator.write', 'operator.cron'],
@@ -66,6 +66,32 @@ export async function cronWrite(method, params) {
   if (!['cron.run', 'cron.update'].includes(method)) throw new Error('不支持的管理操作')
   return adminCall(method, params)
 }
+// Only an explicitly confirmed full-mode creation or guarded patch can use this short-lived client.
+export function fullAccess(method, params) {
+  const allowed =
+    method === 'sessions.patch'
+      ? ['key', 'expectedSessionId', 'expectedPermissionMode', 'permissionMode']
+      : method === 'sessions.create'
+        ? [
+            'agentId',
+            'idempotencyKey',
+            'model',
+            'thinkingLevel',
+            'permissionMode',
+            'parentSessionKey',
+            'category',
+          ]
+        : []
+  if (
+    params.permissionMode !== 'full' ||
+    Object.keys(params).some((k) => !allowed.includes(k)) ||
+    (method === 'sessions.patch' &&
+      (!params.expectedSessionId || !params.key || !Object.hasOwn(params, 'expectedPermissionMode'))) ||
+    (method === 'sessions.create' && (!params.agentId || !params.idempotencyKey))
+  )
+    throw Error('不支持的管理操作')
+  return adminCall(method, params)
+}
 export function compactSession(key) {
   return adminCall('sessions.compact', { key }, 120000)
 }
@@ -82,7 +108,9 @@ async function adminCall(method, params, timeout = 20000) {
             new Error(
               method === 'sessions.compact'
                 ? '压缩未确认，请核对会话后再操作'
-                : '定时任务授权超时，请核对任务状态',
+                : method.startsWith('sessions.')
+                  ? '权限变更未确认，请核对会话设置'
+                  : '定时任务授权超时，请核对任务状态',
             ),
           ),
         timeout,

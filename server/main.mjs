@@ -1,4 +1,4 @@
-import { connect, cronWrite, compactSession } from './gateway.mjs'
+import { connect, cronWrite, compactSession, fullAccess } from './gateway.mjs'
 import { Board, safeError } from './board.mjs'
 import { serve } from './http.mjs'
 import { spawn } from 'node:child_process'
@@ -30,7 +30,7 @@ function logReader() {
       }
     })
 }
-const board = new Board({ cronWrite, compactSession, audit, readonly, receipts: logReader() })
+const board = new Board({ cronWrite, compactSession, fullAccess, audit, readonly, receipts: logReader() })
 const options = {
   board,
   root,

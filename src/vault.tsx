@@ -1,8 +1,9 @@
 import { responseTiming } from './api'
-import { lists } from './cache'
+import { lists, agentPrefix } from './cache'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   localTitles,
+  sessionForest,
   pageKey,
   pageScope,
   type PageRequest,
@@ -10,6 +11,8 @@ import {
 } from './sessionSearch'
 import {
   AudioLines,
+  FolderInput,
+  Network as TreeIcon,
   Camera,
   Cloud,
   Compass,
@@ -483,6 +486,82 @@ function Relay({
     </div>
   )
 }
+function GroupEditor({
+  session,
+  names,
+  close,
+  changed,
+}: {
+  session: Session
+  names: string[]
+  close: () => void
+  changed: (name: string) => void
+}) {
+  const [name, set] = useState(session.group || '')
+  const [error, warn] = useState('')
+  const [saving, save] = useState(false)
+  const target = name.trim()
+  const valid = !saving && target !== (session.group || '')
+  async function submit() {
+    if (!valid) return
+    save(true)
+    try {
+      await api('group', {
+        id: session.id,
+        generation: session.generation,
+        previous: session.group || '',
+        group: target,
+        confirm: true,
+        requestId: requestId(),
+      })
+      lists.drop('groups')
+      changed(target)
+      close()
+    } catch (e) {
+      warn((e as Error).message)
+      save(false)
+    }
+  }
+  return (
+    <Modal
+      title="会话分组"
+      onClose={() => {
+        if (!saving) close()
+      }}
+      variant="groupEditor"
+    >
+      <div className="groupForm">
+        <strong className="crop">{session.title}</strong>
+        <input
+          data-search=""
+          aria-label="分组名"
+          maxLength={64}
+          placeholder="输入新分组名，或选择已有分组"
+          value={name}
+          onChange={(e) => set(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) {
+              e.preventDefault()
+              void submit()
+            }
+          }}
+        />
+        <div className="groupTags scroll">
+          {['', ...names].map((n) => (
+            <button key={n} aria-pressed={n === target} onClick={() => set(n)}>
+              {n || '未分组'}
+            </button>
+          ))}
+        </div>
+        {error && <p className="warn">{error}</p>}
+        <small>保存到 OpenClaw，保留会话记录和父子关系。</small>
+        <button className="hot" disabled={!valid} onClick={() => void submit()}>
+          {saving ? '正在保存' : target ? '确认分组' : '移出分组'}
+        </button>
+      </div>
+    </Modal>
+  )
+}
 const recent = new Map<string, { query: string; filter: string; offset: number; top: number; id: string }>()
 export function Vault(p: Props) {
   const { agent, agents, tab, jobs, live, privateMode } = p
@@ -521,9 +600,25 @@ export function Vault(p: Props) {
   }, [manual])
   const input = useRef<HTMLInputElement>(null)
   const [cursor, setCursor] = useState('')
-  const selectionVersion = useRef<string | undefined>(undefined)
+  const [selectionVersion, selectVersion] = useState<string>()
   const lookup = tab === 'sessions'
   const term = lookup ? query.trim() : ''
+  const [editGroup, setGroup] = useState<Session>()
+  const [tree, setTree] = useState<boolean>()
+  const [catalog, setCatalog] = useState<string[]>([])
+  useEffect(() => {
+    if (!lookup || privateMode) return
+    let disposed = false
+    lists
+      .read('groups', () => api<{ groups: string[] }>('groups'), 30000)
+      .then((d) => {
+        if (!disposed) setCatalog(d.groups)
+      })
+      .catch(() => {})
+    return () => {
+      disposed = true
+    }
+  }, [lookup, privateMode, id, rev])
   const gearPage = tab === 'skills' || tab === 'mcp'
   const list = useData<Records>(
     'agentpage',
@@ -550,7 +645,7 @@ export function Vault(p: Props) {
     if (lookup && !privateMode && list.data) visible.current = { scope, rows: list.data.sessions }
   }, [scope, lookup, privateMode, list.data, list.error])
   const local = useMemo(() => {
-    if (!term || privateMode || offset || list.data || (list.error && denied(list.error))) return []
+    if (!term || privateMode || offset || (list.error && denied(list.error))) return []
     return localTitles(
       lists,
       { agent: id, filter },
@@ -558,18 +653,34 @@ export function Vault(p: Props) {
       visible.current?.scope === scope ? visible.current.rows : [],
     )
   }, [term, privateMode, offset, list.data, list.error, id, filter, scope])
-  // A successful gateway page owns its order, metadata matches, totals and pagination.
+  // Derived titles (notably 主会话) and localized labels may not exist in gateway search.
+  // Never combine a successful response with a different group, agent or page.
   const rows = useMemo(() => {
     if (!list.data) return local
     if (!term) return list.data.sessions
-    return Array.from(new Map(list.data.sessions.map((s) => [s.id, s])).values())
+    const combined = new Map(list.data.sessions.map((s) => [s.id, s]))
+    for (const row of local) if (!combined.has(row.id)) combined.set(row.id, row)
+    return Array.from(combined.values())
   }, [local, list.data, term])
-  const provisional = local.length > 0
+  const provisional = !list.data && local.length > 0
+  const supplemental = list.data && term ? rows.length - new Set(list.data.sessions.map((s) => s.id)).size : 0
+  const names = privateMode
+    ? []
+    : [
+        ...new Set(
+          [
+            ...catalog,
+            ...rows.map((s) => s.group || ''),
+            filter.startsWith('group:') ? filter.slice(6) : '',
+          ].filter(Boolean),
+        ),
+      ]
+  const showTree = !privateMode && (tree ?? rows.some((s) => s.parent || s.group))
   const incomplete = !!(term && list.error && rows.length)
   const lostSelection = !!(
     lookup &&
     cursor &&
-    !rows.some((s) => 'record-' + s.id === cursor && s.generation === selectionVersion.current)
+    !rows.some((s) => 'record-' + s.id === cursor && s.generation === selectionVersion)
   )
   useLayoutEffect(() => {
     if (lookup && listPane.current) listPane.current.scrollTop = 0
@@ -748,6 +859,7 @@ export function Vault(p: Props) {
     function key(e: KeyboardEvent) {
       if (
         file ||
+        editGroup ||
         manual ||
         e.isComposing ||
         e.keyCode === 229 ||
@@ -763,7 +875,10 @@ export function Vault(p: Props) {
       if (/^[1-6]$/.test(digit)) switchTab(pages[Number(digit) - 1][0])
       else if (e.code === 'KeyL') openOrders()
       else if (e.altKey && e.code === 'KeyR') refresh((n) => n + 1)
-      else if (e.altKey && e.code === 'KeyS' && sourceBox.current) sourceBox.current.focus()
+      else if (e.altKey && e.code === 'KeyG' && lookup && !privateMode && p.write) {
+        const row = rows.find((s) => 'record-' + s.id === (cursor || target.id))
+        if (row && row.generation && !row.readOnly && !lostSelection) setGroup(row)
+      } else if (e.altKey && e.code === 'KeyS' && sourceBox.current) sourceBox.current.focus()
       else if (e.key === '[' || e.key === ']') shift(e.key === '[' ? -1 : 1)
       else return
       e.preventDefault()
@@ -795,6 +910,9 @@ export function Vault(p: Props) {
     </h3>
   )
   function session(s: Session) {
+    return sessionRow(s, 0)
+  }
+  function sessionRow(s: Session, depth: number) {
     const work = running(s, live),
       err = failed(s.status),
       pinned = p.pins.some((v) => v.id === s.id)
@@ -802,7 +920,18 @@ export function Vault(p: Props) {
     const title = label(s, privateMode)
     const index = term && !privateMode ? title.toLowerCase().indexOf(term.toLowerCase()) : -1
     return (
-      <div className="entryRow" key={s.id}>
+      <div
+        className={'entryRow' + (depth ? ' nestedSession' : '')}
+        key={s.id}
+        style={
+          depth
+            ? {
+                marginInlineStart: Math.min(depth, 4) * 17,
+                width: 'calc(100% - ' + Math.min(depth, 4) * 17 + 'px)',
+              }
+            : undefined
+        }
+      >
         <button
           id={'record-' + s.id}
           className={'row' + (!lostSelection && cursor === 'record-' + s.id ? ' keyActive' : '')}
@@ -826,7 +955,9 @@ export function Vault(p: Props) {
               )}
             </b>
             <small>
-              {s.category} · {s.id.slice(0, 6)} · {s.model || '默认模型'}
+              {!privateMode && s.group && <span className="groupTag">{s.group} · </span>}
+              {s.parent ? '↳ 子会话 · 父 ' + s.parent.slice(0, 6) : s.category} · {s.id.slice(0, 6)} ·{' '}
+              {s.model || '默认模型'}
               {task ? ' · 工具 ' + task.name : s.tokens ? ' · ' + fmt(s.tokens) + ' tokens' : ''}
             </small>
           </span>
@@ -835,6 +966,16 @@ export function Vault(p: Props) {
             <small>{time(s.updated, true)}</small>
           </span>
         </button>
+        {lookup && p.write && !privateMode && !s.readOnly && s.generation && (
+          <button
+            className="moveGroup"
+            title="会话分组 · Alt G"
+            aria-label="会话分组"
+            onClick={() => setGroup(s)}
+          >
+            <FolderInput size={16} />
+          </button>
+        )}
         <button title={pinned ? '取消固定' : '固定会话'} onClick={() => p.pin(s)}>
           {pinned ? <PinOff size={16} /> : <Pin size={16} />}
         </button>
@@ -845,6 +986,13 @@ export function Vault(p: Props) {
     if (!list.data && !provisional) return <Wait error={list.error} />
     if (!data.length) return <Empty>{tab === 'runs' ? '当前没有运行中的会话' : '暂无匹配会话'}</Empty>
     if (brief || tab === 'runs') return data.map(session)
+    if (showTree && !term)
+      return sessionForest(data).map(([name, items]) => (
+        <div key={name}>
+          {header(name || '未分组', items.length)}
+          {items.map(({ s, depth }) => sessionRow(s, depth))}
+        </div>
+      ))
     const titleHits = query.trim() && !privateMode ? data.filter((s) => matches(query, label(s, false))) : []
     const hits = new Set(titleHits.map((s) => s.id))
     const others = data.filter((s) => !hits.has(s.id))
@@ -872,7 +1020,7 @@ export function Vault(p: Props) {
           上一页
         </button>
         <span className="fill">
-          {offset + 1} – {offset + rows.length} / {list.data.total}
+          {offset + 1} – {offset + rows.length - supplemental} / {list.data.total}
         </span>
         <button disabled={list.data.next == null} onClick={() => go(list.data!.next!)}>
           下一页
@@ -937,7 +1085,7 @@ export function Vault(p: Props) {
     }
     function activate(next?: HTMLButtonElement) {
       if (!next || !next.isConnected || document.activeElement !== box) return
-      if (lookup) selectionVersion.current = rows.find((s) => s.id === next.dataset.record)?.generation
+      if (lookup) selectVersion(rows.find((s) => s.id === next.dataset.record)?.generation)
       setCursor(next.id)
       if (!lookup) next.scrollIntoView({ block: 'nearest' })
       if (gearPage && inventory[idx]) hoverSkill(inventory[idx], next, true)
@@ -996,6 +1144,9 @@ export function Vault(p: Props) {
               ['direct', '日常对话'],
               ['active', '执行中'],
               ['archived', '已归档'],
+              ...(!privateMode
+                ? [['group:', '未分组'], ...names.map((n) => ['group:' + n, '分组 · ' + n])]
+                : []),
             ]
           : [
               ['', '全部'],
@@ -1015,6 +1166,17 @@ export function Vault(p: Props) {
           </option>
         ))}
       </select>
+      {lookup && !privateMode && (
+        <button
+          className="treeMode"
+          aria-pressed={showTree}
+          title={showTree ? '按运行状态排列' : '按分组和父子关系排列'}
+          onClick={() => setTree(!showTree)}
+        >
+          <TreeIcon size={16} />
+          {showTree ? '会话树' : '分组'}
+        </button>
+      )}
     </div>
   )
   const intro =
@@ -1222,6 +1384,11 @@ export function Vault(p: Props) {
           {lookup && (
             <>
               {searchBar}
+              {supplemental > 0 && (
+                <div className="localMatch" role="status">
+                  已补充 {supplemental} 条本地匹配
+                </div>
+              )}
               {incomplete && (
                 <div className="searchNotice" role="status">
                   网关未同步，仅显示本地结果，可能不完整。
@@ -1413,6 +1580,25 @@ export function Vault(p: Props) {
           color={motif(entry).color}
           excerpt={excerpt}
           error={snippet.error}
+        />
+      )}
+      {editGroup && !privateMode && (
+        <GroupEditor
+          session={editGroup}
+          names={names}
+          close={() => {
+            setGroup(undefined)
+            requestAnimationFrame(() => input.current?.focus())
+          }}
+          changed={(name) => {
+            lists.drop(agentPrefix(id))
+            visible.current = null
+            setTree(true)
+            go(0)
+            search('')
+            subset('group:' + name)
+            refresh((n) => n + 1)
+          }}
         />
       )}
       {file && <FilePreview path={file} guide={id} close={() => read('')} />}

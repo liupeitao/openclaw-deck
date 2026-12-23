@@ -27,6 +27,11 @@ export type Agent = ModelInfo & {
   codexBlocked?: string[]
 }
 export type Session = ModelInfo & {
+  permission?: string | null
+  permissionPending?: boolean
+  group?: string
+  parent?: string
+  parentGeneration?: string
   generation?: string
   category?: string
   main?: boolean
@@ -78,6 +83,7 @@ export type Run = { time: number; duration: number; text: string; status: string
 export type Entry = { time: number; action: string; result: string; target: string; requestId: string }
 export type Msg = { files?: Asset[]; seq?: number; tool?: ToolCall; time: number; role: string; text: string }
 export type Live = {
+  note?: string
   tool?: ToolCall
   tools?: ToolCall[]
   id: string
@@ -138,7 +144,7 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     })
   if (!res.ok) throw new Error(result.error || '请求被拒绝，请刷新页面')
   if (
-    ['send', 'relay', 'abort', 'compact'].includes(action) &&
+    ['send', 'relay', 'abort', 'compact', 'permission', 'group'].includes(action) &&
     'id' in params &&
     typeof params.id === 'string'
   )

@@ -7,7 +7,7 @@ import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
 import { profile, prepareRelay } from './profile.mjs'
 import { Orders } from './orders.mjs'
 import { Library } from './library.mjs'
-import { messagesOf, eventTool, levelInfo, modelList } from './conversation.mjs'
+import { messagesOf, eventTool, displayNote, levelInfo, modelList } from './conversation.mjs'
 import { resolvePreview } from './resolve.mjs'
 import { createHash } from 'node:crypto'
 const idOf = (key) => createHash('sha256').update(key).digest('hex').slice(0, 32)
@@ -30,6 +30,10 @@ const msgText = (m) =>
 function check(value, message = '参数无效') {
   if (!value) throw new Error(message)
 }
+function permission(value) {
+  check([null, 'read-only', 'guarded', 'workspace', 'full'].includes(value), '不支持的权限')
+  return value
+}
 export const safeError = (e) =>
   (e?.message || '请求失败')
     .replace(/(token|password|api[-_]?key|bearer)[\s:="']+[^\s,]+/gi, '$1 ***')
@@ -43,10 +47,12 @@ export class Board {
     audit = () => {},
     receipts = [],
     compactSession,
+    fullAccess,
     readonly = false,
   } = {}) {
     this.cronWrite = cronWrite
     this.compactSession = compactSession
+    this.fullAccess = fullAccess
     this.compacting = new Set()
     this.sending = new Map()
     this.bounties = bounties
@@ -62,16 +68,26 @@ export class Board {
     this.profiles = new Map()
     this.skillCache = new Map()
     this.catalogs = new Map()
+    // Only keep page locators. Opening a file still requires a fresh, session-scoped history read.
+    this.mediaPages = new Map()
     this.watches = new Map()
     this.runs = new Map()
+    this.steered = new Map()
     this.version = ''
     this.online = false
     this.error = '正在连接本机网关'
     this.pending = new Map()
     this.recent = new Map()
   }
+  // Some gateways acknowledge steering with a second run id. Keep one UI turn
+  // for streaming, receipts and the FIFO, but use the current gateway id to stop.
+  turn(id, run) {
+    const chain = this.steered.get(id)
+    return chain && chain.sid === this.sessions.get(id)?.sid && chain.ids.has(run) ? chain : undefined
+  }
   handlers = {
     onHelloOk: (h) => {
+      this.mediaPages.clear()
       this.watches.clear()
       this.catalogs.clear()
       this.skillCache.clear()
@@ -96,6 +112,26 @@ export class Board {
       if (event === 'skills.changed') {
         this.skillCache.clear()
         this.emit('change', { skills: true })
+      }
+      if ((event === 'agent' || event === 'chat') && p?.runId && this.steered.size) {
+        const id = p.sessionKey ? idOf(p.sessionKey) : this.runs.get(p.runId)
+        const chain = this.turn(id, p.runId)
+        if (chain) {
+          if (event === 'chat' && ['final', 'error', 'aborted'].includes(p.state)) {
+            if (chain.current !== p.runId) return
+            for (const run of chain.ids) this.runs.delete(run)
+            this.steered.delete(id)
+            const s = this.sessions.get(id)
+            if (s && chain.ids.has(s.run)) s.run = chain.primary
+          }
+          p = { ...p, runId: chain.primary }
+        }
+      }
+      if (event === 'agent' && p?.stream === 'reasoning') {
+        const id = p.sessionKey ? idOf(p.sessionKey) : this.runs.get(p.runId)
+        const note = displayNote(p.data)
+        if (note && id && this.sessions.has(id) && this.sessions.get(id).reasoning !== 'off')
+          this.emit('chat', { id, state: 'note', run: p.runId, note })
       }
       if (event === 'agent' && p?.stream === 'tool') {
         const id = p.sessionKey ? idOf(p.sessionKey) : this.runs.get(p.runId)
@@ -208,23 +244,34 @@ export class Board {
       .filter((s) => !filters.agentId || (s.agentId || s.key.split(':')[1]) === filters.agentId)
       .map((s) => {
         const id = idOf(s.key)
+        const main = !!s.isMain || /^agent:[^:]+:main$/i.test(s.key)
+        const parent = s.sidebarRoot
+          ? ''
+          : clean(s.sidebarParentKey || s.parentSessionKey || s.spawnedBy, 2048)
         const category = s.archived
           ? '归档'
-          : s.isMain
+          : main
             ? '主会话'
             : s.isBackground
               ? '后台'
               : s.key.includes(':cron:')
                 ? '定时'
-                : s.key.includes(':subagent:')
+                : parent || s.key.includes(':subagent:')
                   ? '子任务'
                   : s.kind === 'group'
                     ? '群组'
                     : '对话'
         const row = {
           category,
+          group: clean(s.category, 256),
           generation: s.sessionId ? idOf(s.sessionId) : undefined,
-          main: !!s.isMain,
+          main,
+          ...(parent && parent !== s.key ? { parent: idOf(parent) } : {}),
+          ...(s.parentSessionId && parent === s.parentSessionKey
+            ? { parentGeneration: idOf(s.parentSessionId) }
+            : {}),
+          permission: s.permissionMode ?? null,
+          permissionPending: !!s.permissionModePending,
           background: !!s.isBackground,
           runtime: s.runtimeMs,
           started:
@@ -239,7 +286,7 @@ export class Board {
           agent: s.agentId || s.key.split(':')[1],
           title:
             clean(s.title || s.label || s.derivedTitle || s.displayName, 140) ||
-            (s.isMain ? '主会话' : category + ' · ' + id.slice(0, 6)),
+            (main ? '主会话' : category + ' · ' + id.slice(0, 6)),
           updated: s.updatedAt,
           status: s.hasActiveRun ? 'running' : s.status,
           unread: !!s.unread,
@@ -254,6 +301,7 @@ export class Board {
         this.sessions.set(id, {
           key: s.key,
           sid: s.sessionId,
+          reasoning: s.reasoningLevel ?? s.reasoningDefault,
           row,
           blocked: !!s.workspaceReadDisabledReason,
           background: s.isBackground,
@@ -384,6 +432,10 @@ export class Board {
     }
     check(this.online, '网关离线')
     const rpc = (...args) => this.client.request(...args)
+    if (action === 'groups') {
+      const data = await this.once('groups', () => rpc('sessions.groups.list', {}))
+      return { groups: (data?.groups || []).map((g) => clean(g.name, 256)).filter(Boolean) }
+    }
     if (action === 'ordermatches') return this.orders.search(b.query)
     if (action === 'order') return this.orders.detail(this, b.ref)
     if (['agentpage', 'guide', 'dossier', 'arsenal', 'skills', 'skillfile'].includes(action))
@@ -402,19 +454,25 @@ export class Board {
       check(s, '请选择已有会话')
       if (b.generation) check(s.sid && b.generation === idOf(s.sid), '会话已切换，请重新打开')
       const link = mediaLink(b.path) || b.path
+      const edge = this.mediaPages.get(JSON.stringify([b.id, s.sid, link]))
       const result =
         action === 'artifacts'
           ? { files: (await artifacts(this.client, s)).map(({ id, ...f }) => f) }
           : /^deck-(media|artifact):[a-f0-9]{32}$/.test(link)
             ? await readMedia(this.client, s, link, () =>
-                this.once('attachment:' + JSON.stringify([s.key, s.sid]), () =>
-                  rpc('chat.history', {
+                this.once('attachment:' + JSON.stringify([s.key, s.sid, edge]), async () => {
+                  const page = await rpc('chat.history', {
                     sessionKey: s.key,
+                    agentId: s.row.agent,
+                    ...edge,
                     limit: 100,
                     toolResultMaxChars: 24000,
                     maxBytes: 500000,
-                  }),
-                ),
+                  })
+                  const sid = page.sessionInfo?.sessionId || page.sessionId
+                  check(!s.sid || !sid || sid === s.sid, '会话已切换，请重新打开')
+                  return page
+                }),
               )
             : await resolvePreview(this.library, this.client, s, this.profiles.get(s.row.agent)?.workspace, b)
       check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
@@ -424,16 +482,49 @@ export class Board {
       check(s, '找不到会话，请刷新列表')
       if (b.generation) check(s.sid && b.generation === idOf(s.sid), '会话已切换，请重新打开')
       if (!b.brief) void this.watch(s)
+      if (b.cursor !== undefined)
+        check(typeof b.cursor === 'string' && b.cursor.length > 0 && b.cursor.length <= 8192, '翻页位置无效')
+      if (b.offset !== undefined)
+        check(Number.isSafeInteger(b.offset) && b.offset > 0 && b.offset <= 10000000, '翻页位置无效')
+      const edge = b.cursor ? { cursor: b.cursor } : b.offset ? { offset: b.offset } : undefined
       const h = await rpc('chat.history', {
         sessionKey: s.key,
+        ...(s.row.agent ? { agentId: s.row.agent } : {}),
+        ...edge,
         limit: b.brief ? 14 : 100,
         toolResultMaxChars: b.brief ? 1 : 24000,
         maxBytes: b.brief ? 42000 : 500000,
       })
       check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
-      return {
-        messages: messagesOf(h.messages || [], b.brief),
-      }
+      const responseId = h.sessionInfo?.sessionId || h.sessionId
+      check(!s.sid || !responseId || s.sid === responseId, '会话已切换，请重新打开')
+      const older =
+        b.brief || (!h.olderCursor && !h.hasMore)
+          ? undefined
+          : h.olderCursor && h.olderCursor !== b.cursor
+            ? { cursor: h.olderCursor }
+            : h.olderCursor
+              ? undefined
+              : Number.isSafeInteger(h.nextOffset) && h.nextOffset > (b.offset || 0)
+                ? { offset: h.nextOffset }
+                : !b.cursor && h.nextOffset == null && h.messages?.length
+                  ? { offset: (b.offset || 0) + h.messages.length }
+                  : undefined
+      check(h.kind !== 'reset' && !(edge && h.windowReset), '会话历史已变化，请重新打开')
+      const level =
+        h.sessionInfo?.reasoningLevel ?? h.reasoningLevel ?? s.reasoning ?? h.sessionInfo?.reasoningDefault
+      const messages = messagesOf(h.messages || [], b.brief, level !== 'off')
+      if (s.sid && !b.brief)
+        for (const m of messages) {
+          for (const f of m.files || m.tool?.files || []) {
+            if (!f.path.startsWith('deck-media:')) continue
+            const key = JSON.stringify([b.id, s.sid, f.path])
+            this.mediaPages.delete(key)
+            if (edge) this.mediaPages.set(key, edge)
+            if (this.mediaPages.size > 512) this.mediaPages.delete(this.mediaPages.keys().next().value)
+          }
+        }
+      return { messages, ...(older ? { older } : {}) }
     }
     if (action === 'runs') {
       check(job)
@@ -448,7 +539,12 @@ export class Board {
       }
     }
     check(!this.readonly && this.scopes?.includes('operator.write'), '当前为只读模式')
-    check(['create', 'send', 'relay', 'abort', 'toggle', 'run', 'compact'].includes(action), '不支持的操作')
+    check(
+      ['create', 'send', 'relay', 'abort', 'toggle', 'run', 'compact', 'permission', 'group'].includes(
+        action,
+      ),
+      '不支持的操作',
+    )
     check(typeof b.requestId === 'string' && /^[a-f0-9-]{36}$/.test(b.requestId))
     const k = action + b.requestId
     for (const [id, v] of this.recent) if (Date.now() - v.time > 300000) this.recent.delete(id)
@@ -470,22 +566,105 @@ export class Board {
     this.audit({ ...meta, result: 'requested' })
     try {
       let result = { ok: true }
-      if (action === 'create') {
+      if (action === 'group') {
+        check(
+          s?.sid && idOf(s.sid) === b.generation && !s.row.readOnly && b.confirm === true,
+          '请确认当前可写会话',
+        )
+        check(
+          typeof b.group === 'string' && b.group === clean(b.group, 256) && !/[\r\n\t]/.test(b.group),
+          '无效分组名',
+        )
+        check(b.previous === (s.row.group || ''), '分组有变化，请刷新后再试')
+        const updated = await rpc('sessions.patch', {
+          key: s.key,
+          expectedSessionId: s.sid,
+          expectedCategory: b.previous || null,
+          category: b.group || null,
+        })
+        check(
+          updated?.ok !== false && (!updated?.entry || (updated.entry.category ?? '') === b.group),
+          '网关未确认分组',
+        )
+        check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
+        s.row.group = b.group
+      } else if (action === 'permission') {
+        check(
+          s?.sid && idOf(s.sid) === b.generation && !s.row.readOnly && b.confirm === true,
+          '请确认可写会话和所属角色',
+        )
+        check(
+          !s.run &&
+            s.row.status !== 'running' &&
+            !s.row.permissionPending &&
+            !this.compacting.has(b.id) &&
+            !Array.from(this.sending.values()).includes(b.id),
+          '请等当前操作结束',
+        )
+        const mode = permission(b.permission)
+        check((s.row.permission ?? null) === b.previous, '权限已变更，请刷新后重试')
+        const change = mode === 'full' && this.fullAccess ? this.fullAccess : rpc
+        const changed = await change('sessions.patch', {
+          key: s.key,
+          expectedSessionId: s.sid,
+          expectedPermissionMode: b.previous,
+          permissionMode: mode,
+        })
+        check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
+        check(
+          changed?.ok !== false && (!changed?.entry || (changed.entry.permissionMode ?? null) === mode),
+          '网关未确认权限变更，请刷新',
+        )
+        s.row.permission = mode
+        result.permission = mode
+      } else if (action === 'create') {
         check(this.agents.has(b.agent), '请选择已配置的智能体')
         const chosen = await this.preference(b)
-        const r = await rpc('sessions.create', { agentId: b.agent, idempotencyKey: b.requestId, ...chosen })
+        const parent = b.parent && this.sessions.get(b.parent)
+        if (b.parent)
+          check(
+            parent?.sid &&
+              idOf(parent.sid) === b.parentGeneration &&
+              parent.row.agent === b.agent &&
+              !parent.row.readOnly &&
+              !parent.blocked,
+            '父会话已变更或不可用',
+          )
+        if (b.permission != null) check(b.confirm === true, '请确认新会话权限')
+        const mode = parent ? permission(parent.row.permission ?? null) : permission(b.permission ?? null)
+        if (parent)
+          check(
+            b.confirm === true && b.parentPermission === mode && !parent.row.permissionPending,
+            '请核对父会话权限',
+          )
+        const create = mode === 'full' && this.fullAccess ? this.fullAccess : rpc
+        const r = await create('sessions.create', {
+          agentId: b.agent,
+          idempotencyKey: b.requestId,
+          ...chosen,
+          ...(parent
+            ? { parentSessionKey: parent.key, ...(parent.row.group ? { category: parent.row.group } : {}) }
+            : {}),
+          ...(mode ? { permissionMode: mode } : {}),
+        })
+        result.permission = mode
         check(r.key, '网关未返回会话标识')
         const id = idOf(r.key)
         this.sessions.set(id, {
           key: r.key,
           sid: r.sessionId,
-          row: { agent: b.agent, ...(r.entry ? levelInfo(r.entry) : this.profiles.get(b.agent)) },
+          row: {
+            agent: b.agent,
+            permission: mode,
+            ...(r.entry ? levelInfo(r.entry) : this.profiles.get(b.agent)),
+          },
         })
         result.id = id
         if (r.sessionId) result.generation = idOf(r.sessionId)
       } else if (action === 'send' || action === 'relay') {
         check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
         this.sending.set(b.requestId, b.id)
+        if (b.queueMode !== undefined) check(action === 'send' && b.queueMode === 'steer', '不支持的发送方式')
         const uploads = action === 'send' ? prepareUploads(b.attachments) : undefined
         if (b.generation) check(s?.sid && idOf(s.sid) === b.generation, '会话已切换，请重新打开')
         const original = b
@@ -509,6 +688,9 @@ export class Board {
         }
         await this.watch(s)
         check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
+        if (b.generation) check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
+        const previous = s.run || (this.runs.get(b.activeRun) === b.id ? b.activeRun : undefined)
+        const steering = !!b.queueMode && !!(previous || s.row.status === 'running' || b.busy)
         order = this.orders.begin(action, original, s)
         this.runs.set(b.requestId, b.id)
         if (this.runs.size > 200) this.runs.delete(this.runs.keys().next().value)
@@ -517,17 +699,46 @@ export class Board {
           sessionKey: s.key,
           expectedSessionId: s.sid,
           message: b.text.trim(),
+          ...(b.queueMode ? { queueMode: b.queueMode } : {}),
           ...(uploads?.length ? { attachments: uploads } : {}),
           deliver: false,
           idempotencyKey: b.requestId,
         })
-        result.run = r.runId || b.requestId
+        check(!['rejected', 'error', 'failed'].includes(r.status), '网关未接受消息，请核对后重试')
+        result.queued = r.status === 'queued'
+        const actual = r.runId || b.requestId
+        result.followUp = steering && (r.status !== 'started' || !!previous)
+        result.run = actual
+        if (steering && previous && !result.queued && !order.endedAt) {
+          const chain = this.turn(b.id, previous) || {
+            primary: previous,
+            sid: s.sid,
+            current: previous,
+            ids: new Set([previous]),
+          }
+          if (actual !== previous || chain.ids.size > 1) {
+            if (r.status === 'started' || r.status === 'in_flight') chain.current = actual
+            chain.ids.add(actual)
+            if (chain.ids.size > 128)
+              for (const run of chain.ids)
+                if (run !== chain.primary && run !== chain.current) {
+                  chain.ids.delete(run)
+                  break
+                }
+            this.steered.set(b.id, chain)
+            if (this.steered.size > 100) this.steered.delete(this.steered.keys().next().value)
+            result.run = chain.primary
+          }
+        }
         Object.assign(meta, this.orders.accepted(order, result.run, b.text))
         result.ref = order.ref
         if (result.run !== b.requestId) this.runs.delete(b.requestId)
         if (['accepted', 'active'].includes(order.state)) {
-          s.finished = false
-          s.run = result.run
+          if (!result.followUp) {
+            s.finished = false
+            s.run = result.run
+          }
+          this.runs.set(actual, b.id)
           this.runs.set(result.run, b.id)
         }
       } else if (action === 'compact') {
@@ -584,8 +795,9 @@ export class Board {
         }
       } else if (action === 'abort') {
         check(s && b.confirm === true, '需要确认停止')
-        check(!s.run || !b.run || b.run === s.run, '运行已变更，请刷新会话后再操作')
-        const runId = b.run || s.run
+        const chain = this.turn(b.id, b.run || s.run)
+        check(!s.run || !b.run || b.run === s.run || chain?.ids.has(s.run), '运行已变更，请刷新会话后再操作')
+        const runId = chain?.current || b.run || s.run
         check(
           typeof runId === 'string' && runId.length > 0 && runId.length < 300,
           '找不到当前运行，请刷新后重试',

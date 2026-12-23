@@ -78,6 +78,9 @@ export async function profile(board, action, b) {
       board.sessionPage(offset, {
         agentId: agent,
         ...(search ? { search } : {}),
+        ...(typeof b.filter === 'string' && b.filter.startsWith('group:')
+          ? { group: b.filter.slice(6, 262) }
+          : {}),
         ...(b.filter === 'active' ? { activeOnly: true } : {}),
         ...(b.filter === 'archived' ? { archived: true } : {}),
         ...(b.filter === 'direct' ? { excludeCron: true, excludeSubagents: true, excludeSystem: true } : {}),

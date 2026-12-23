@@ -14,7 +14,7 @@ function drop(id: string) {
 export function updateDraft(evt: Live) {
   const { id, run, state, text } = evt
   const prior = drafts.get(id)
-  if (state === 'tool' || (state === 'sending' && run === prior?.run)) return false
+  if (state === 'note' || state === 'tool' || (state === 'sending' && run === prior?.run)) return false
   if (state !== 'delta' || !prior || prior.run !== run) {
     drop(id)
     if (state === 'delta') drafts.set(id, { run, text, received: Date.now() })

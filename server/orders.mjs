@@ -80,10 +80,14 @@ export class Orders {
   }
   event(id, run, state, answer, error) {
     if (!run) return
-    const row = this.byRun(id, run)
-    if (!row || row.id !== id || done.has(row.state)) return
-    if (state === 'delta' && !row.endedAt) row.state = 'active'
-    if (done.has(state)) {
+    // A steer can return the original run id. Settle every receipt for that run.
+    if (!done.has(state)) {
+      const row = this.byRun(id, run)
+      if (row && state === 'delta' && !row.endedAt && !done.has(row.state)) row.state = 'active'
+      return
+    }
+    for (const row of this.rows.values()) {
+      if (row.id !== id || row.run !== run || done.has(row.state)) continue
       row.endedAt ??= Date.now()
       row.state = state
       if (answer) row.answer = answer.slice(0, 60000)

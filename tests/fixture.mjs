@@ -84,6 +84,8 @@ export function fixture(opts = {}) {
         return { file: { name: 'hello.md', content: '## 本地预览成功' } }
       case 'agents.list':
         return { agents, defaultId: agents[0].id }
+      case 'sessions.groups.list':
+        return { groups: [] }
       case 'sessions.list':
         return {
           sessions: sessions.slice(p.offset, p.offset + p.limit),

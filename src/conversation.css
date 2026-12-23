@@ -1,0 +1,131 @@
+.mindNote {
+  margin: 8px 0 8px 5px;
+  color: #a6c4df;
+  max-width: 96%;
+  font-size: 0.89em;
+}
+.mindNote summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  padding: 6px;
+  border-radius: 7px;
+  list-style: none;
+}
+.mindNote summary:hover,
+.mindNote[open] summary {
+  background: #80cfff0c;
+  color: #b5edff;
+}
+.mindNote svg {
+  color: #81d6ed;
+  flex: none;
+}
+.mindNote summary svg:last-child {
+  transform: rotate(-90deg);
+  transition: transform 0.15s;
+}
+.mindNote[open] summary svg:last-child {
+  transform: none;
+}
+.mindNote[open] summary span {
+  font-size: 0;
+}
+.mindNote[open] summary span:after {
+  content: '思考摘要';
+  font-size: 14px;
+}
+.mindNote p {
+  color: #c5d8e8;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  border-left: 2px solid #6ccae765;
+  padding: 0 12px;
+  margin: 6px 12px;
+}
+.chat .writeBox .chatControls {
+  gap: 5px;
+}
+.chat .writeBox .chatControls button {
+  padding: 6px 8px;
+  gap: 5px;
+}
+.chat .writeBox .chatControls .permBtn,
+.chat .writeBox .chatControls .branchBtn {
+  flex: none;
+  white-space: nowrap;
+  color: var(--mint);
+}
+.chat .writeBox .chatControls .permBtn.full {
+  color: var(--gold);
+  background: #fdb44e10;
+  border-color: #ffc57c55;
+}
+.chat .writeBox .chatControls .branchBtn svg {
+  display: inline;
+}
+.chat .composer textarea {
+  min-width: 0;
+}
+.chat .composer .send,
+.chat .stopRun,
+.chat .followMode {
+  flex: none;
+}
+.chat .stopRun,
+.chat .followMode,
+.pendingTurns button {
+  color: var(--cyan);
+  font-size: 13px;
+  border-radius: 10px;
+  padding: 8px;
+  background: #60d4ff10;
+  gap: 4px;
+}
+.chat .stopRun {
+  color: #ffac98;
+  background: #ff704f18;
+  padding: 10px;
+}
+.pendingTurns {
+  max-height: min(110px, 14vh);
+  overflow: auto;
+  font-size: 13px;
+}
+.pendingTurns > div {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  color: #cbe1ef;
+  border-top: 1px solid #6edaff26;
+  padding: 4px;
+}
+.pendingTurns b,
+.pendingTurns > div > svg {
+  color: var(--cyan);
+}
+.pendingTurns small {
+  max-width: 33%;
+}
+.pendingTurns button {
+  flex: none;
+  padding: 5px;
+}
+@media (max-width: 740px) {
+  .chat .writeBox .chatControls button {
+    flex: none;
+    max-width: 120px;
+    padding: 5px;
+  }
+  .chat .writeBox .composer {
+    gap: 4px;
+  }
+  .chat .composer .followMode {
+    padding: 7px 5px;
+  }
+  .chat .followMode svg {
+    display: none;
+  }
+}

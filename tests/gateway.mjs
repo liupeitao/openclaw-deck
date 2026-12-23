@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import { connect, cronWrite, compactSession } from '../server/gateway.mjs'
+import { connect, cronWrite, compactSession, fullAccess } from '../server/gateway.mjs'
 import { Board } from '../server/board.mjs'
 import { testPdf } from './fixture.mjs'
 const root = mkdtempSync(join(tmpdir(), 'deck-test-'))
@@ -16,6 +16,7 @@ const state = join(root, '.openclaw')
 mkdirSync(state, { mode: 0o700 })
 const token = randomUUID()
 let called = false
+let onActive
 const model = createServer(async (req, res) => {
   let raw = ''
   for await (const chunk of req) {
@@ -27,6 +28,11 @@ const model = createServer(async (req, res) => {
     return
   }
   console.log('model call', JSON.parse(raw).model)
+  if (onActive && raw.includes('active check') && JSON.parse(raw).tools?.length) {
+    onActive()
+    onActive = undefined
+    await delay(800)
+  }
   res.writeHead(200, { 'Content-Type': 'text/event-stream' })
   const wantsTool = !called && JSON.parse(raw).tools?.some((t) => t.function?.name === 'tool_search')
   console.log(
@@ -151,6 +157,7 @@ const events = []
 const b = new Board({
   cronWrite,
   compactSession,
+  fullAccess,
   emit: (name, event) => {
     if (name === 'chat') {
       lastChat = event
@@ -274,6 +281,81 @@ try {
   assert.equal(outcome.compacted, false)
   assert.ok(outcome.reason)
   console.log('verified empty transcript compaction response')
+  const history = await b.client.request('chat.history', { sessionKey: b.sessions.get(id).key, limit: 1 })
+  assert.ok(history.olderCursor || history.nextOffset)
+  const older = await b.handle('history', {
+    id,
+    ...(history.olderCursor ? { cursor: history.olderCursor } : { offset: history.nextOffset }),
+  })
+  assert.ok(older.messages.length)
+  console.log('Older gateway history page passed')
+  const patchMode = async (row, permission) => {
+    await b.handle('permission', {
+      id: row.id,
+      generation: row.generation,
+      confirm: true,
+      previous: row.permission,
+      permission,
+      requestId: randomUUID(),
+    })
+    const after = (await b.overview()).sessions.find((s) => s.id === row.id)
+    assert.equal(after.permission, permission)
+    return after
+  }
+  let check = created
+  for (const mode of ['read-only', 'guarded', 'workspace', 'full', null]) check = await patchMode(check, mode)
+  console.log('All permission modes confirmed in isolated workspace')
+  const groups = await b.handle('groups', {})
+  assert.ok(Array.isArray(groups.groups))
+  await b.handle('group', {
+    id: check.id,
+    generation: check.generation,
+    previous: check.group,
+    group: 'Docs',
+    confirm: true,
+    requestId: randomUUID(),
+  })
+  const grouped = await b.handle('agentpage', { agent, filter: 'group:Docs', offset: 0 })
+  assert.ok(grouped.sessions.some((s) => s.id === check.id && s.group === 'Docs'))
+  const branch = await b.handle('create', {
+    agent,
+    parent: check.id,
+    parentGeneration: check.generation,
+    parentPermission: check.permission,
+    confirm: true,
+    requestId: randomUUID(),
+  })
+  const nested = (await b.overview()).sessions.find((s) => s.id === branch.id)
+  assert.equal(nested.parent, check.id)
+  assert.equal(nested.group, 'Docs')
+  console.log('Native group, filter and child confirmed')
+  const active = Promise.withResolvers()
+  onActive = active.resolve
+  const send = (text, queueMode) =>
+    b.handle('send', {
+      text,
+      id: nested.id,
+      generation: nested.generation,
+      queueMode,
+      requestId: randomUUID(),
+    })
+  const primary = await send('Reply DECK_OK for the active check')
+  await Promise.race([
+    active.promise,
+    delay(12000, undefined, { ref: false }).then(() => {
+      throw Error('Missing active run')
+    }),
+  ])
+  const supplement = await send('Also check the second note', 'steer')
+  assert.ok(supplement.followUp)
+  assert.equal(primary.run, supplement.run)
+  for (let i = 0; i < 100 && !events.some((e) => e.id === nested.id && e.state === 'final'); i++)
+    await delay(200)
+  assert.ok(events.some((e) => e.id === nested.id && e.state === 'final'))
+  assert.ok(events.filter((e) => e.id === nested.id).every((e) => e.run === primary.run))
+  const historyAfter = await b.handle('history', { id: nested.id })
+  assert.ok(historyAfter.messages.some((m) => m.role === 'user' && m.text.includes('second note')))
+  console.log('Active run steering confirmed')
   let admin
   const job = await new Promise((resolve, reject) => {
     connect({
