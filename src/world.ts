@@ -1,6 +1,6 @@
 import { realms, gateZ, nearGate, type Realm } from './realms'
 import { campus } from './campus'
-import { hubs, type WorkSite } from './atlas'
+import { berthZ, dockAt, type Dock, hubs, type WorkSite } from './atlas'
 import { frames as sceneStats } from './renderStats'
 import { batchLights } from './sceneLights'
 import { optics } from './optics'
@@ -29,6 +29,8 @@ export type Options = {
   paused: boolean
   reduced: boolean
   quality: number
+  light?: string
+  dock?: (dest: Dock) => void
   fromSite?: boolean
   site?: WorkSite
   enter?: (id: Realm) => void
@@ -59,11 +61,38 @@ export function world(
     camera = new T.PerspectiveCamera(40, 1, 0.08, 1800)
   const glow = lights(),
     env = studio(scene),
-    bg = sky(scene)
+    daylight = new T.Vector2(),
+    bg = sky(scene, daylight)
   const animateDeck = deck(scene, glow),
     animateTraffic = traffic(scene, glow)
   scene.fog = new T.FogExp2(0x102955, 0.0039)
-  const city = metropolis(scene, glow, (bg.material as T.ShaderMaterial).uniforms.tex.value)
+  const city = metropolis(scene, glow, (bg.material as T.ShaderMaterial).uniforms.tex.value, daylight)
+  const ambient = scene.children.find((n) => n instanceof T.HemisphereLight) as T.HemisphereLight
+  const night = new T.Color(0x102955),
+    gold = new T.Color(0xc67670),
+    noon = new T.Color(0x90c6eb)
+  let lastSky = '',
+    nextHour = 0
+  function illuminate(now: number) {
+    const mode = opts.light || 'night'
+    if (mode === lastSky && (mode !== 'local' || now < nextHour)) return
+    const clock = new Date(),
+      hour = clock.getHours() + clock.getMinutes() / 60
+    const sun =
+      mode === 'local' ? Math.min(hour - 5, 20 - hour) : mode === 'day' ? 4 : mode === 'dawn' ? 1 : 0
+    const day = T.MathUtils.smoothstep(sun, 1, 2.4)
+    const rose = T.MathUtils.smoothstep(sun, 0, 1) * (1 - day)
+    daylight.set(day, rose)
+    scene.fog!.color.copy(night).lerp(noon, day).lerp(gold, rose)
+    ambient.intensity = 1 + day * 1.35 + rose * 0.4
+    ambient.color
+      .set(0xfff0f3)
+      .lerp(noon, day * 0.5)
+      .lerp(gold, rose * 0.5)
+    lastSky = mode
+    nextHour = now + 60000
+    if (cached) invalidate()
+  }
   const district = campus(scene, glow)
   const scenery = new T.Group()
   scenery.add(...scene.children.filter((n) => !(n instanceof T.Light)))
@@ -202,6 +231,11 @@ export function world(
   const framing = new T.Quaternion(),
     rise = new T.Quaternion(),
     rightAxis = new T.Vector3(1, 0, 0)
+  function currentDock() {
+    return flight && !walking && !waypoint && !trial && !nearest
+      ? dockAt(pilot.x, pilot.y, pilot.z)
+      : undefined
+  }
   function stop() {
     lookYaw = holdLook = 0
     pair = ''
@@ -281,7 +315,11 @@ export function world(
     if (to) {
       pitch = 0.19
       waypoint = {
-        point: new T.Vector3(to.x + (a ? 3.5 : 0), to.y + (a ? 0 : 4), to.z + (a ? 4.2 : realm ? gateZ : 28)),
+        point: new T.Vector3(
+          to.x + (a ? 3.5 : 0),
+          to.y + (a ? 0 : 4),
+          to.z + (a ? 4.2 : realm ? gateZ : berthZ),
+        ),
         encounter: a?.id,
         name: a?.name || realm?.name || districts[target!].name,
       }
@@ -512,6 +550,7 @@ export function world(
       if (!e.repeat && e.code === 'KeyF') {
         e.preventDefault()
         const gate = flight && nearGate(pilot.x, pilot.y, pilot.z)
+        const dock = currentDock()
         if (pair === 'yanzhou' && nearest === pair) {
           opts.interact?.(pair)
         } else if (gate && opts.enter) {
@@ -521,6 +560,9 @@ export function world(
           stop()
           walkTo = -1
           opts.arrive?.(nearHub)
+        } else if (dock && opts.dock) {
+          stop()
+          opts.dock(dock)
         } else opts.interact?.(nearest || opts.roster?.selected || '')
       }
       if (e.code === 'Space' && flight && (waypoint || !(e.target as HTMLElement)?.closest('button'))) {
@@ -608,6 +650,7 @@ export function world(
     const dt = Math.min(walking ? 0.108 : 0.066, (now - last) / 1000)
     last = now
     lastPaint = now
+    illuminate(now)
     if (!opts.reduced && !opts.paused) t += dt
     if (opts.panel) keys.clear()
     const sprint = down('ShiftLeft') || down('ShiftRight')
@@ -932,6 +975,7 @@ export function world(
           district: walking ? (pilot.x < 53 ? '星港天桥' : '项目街区') : district,
           walking,
           gate: pair === 'yanzhou' && pair === nearest ? undefined : nearGate(pilot.x, pilot.y, pilot.z),
+          dock: currentDock(),
           hub: nearHub,
           near: nearest,
           range: seen.range,

@@ -7,20 +7,37 @@ function rnd() {
 }
 export const skyline = `
     uniform sampler2D tex;
+    uniform vec2 daylight;
+    vec3 haze(){
+      return mix(mix(vec3(.013,.046,.138),vec3(.24,.43,.65),daylight.x),vec3(.39,.17,.22),daylight.y);
+    }
     vec3 horizon(vec3 dir){
       vec3 v=normalize(dir);float x=atan(v.x,-v.z);float y=asin(v.y);
       vec2 uv=vec2(.5+x*0.63661977,.574+y*1.98);
       vec3 col=texture2D(tex,uv).rgb;
       col=mix(vec3(.001,.003,.014),col,smoothstep(.0,.22,uv.y)*(1.-smoothstep(.84,1.,uv.y)));
-      return col*vec3(.71,.73,.85);
+      vec3 night=col*vec3(.71,.73,.85);
+      float amount=max(daylight.x,daylight.y);
+      if(amount<.001)return night;
+      float dawn=daylight.y;
+      float height=clamp(v.y,0.,1.);
+      float toward=max(dot(v,normalize(vec3(.29,.42-.32*dawn,-1.))),0.);
+      vec3 high=mix(vec3(.034,.18,.48),vec3(.035,.025,.13),dawn);
+      vec3 coast=mix(vec3(.58,.8,.97),vec3(1.,.34,.14),dawn);
+      vec3 daylightSky=mix(high,coast,exp(-height*5.));
+      daylightSky+=mix(vec3(1.,.86,.54),vec3(1.,.48,.19),dawn)*
+          (.48*pow(toward,12.)+.72*pow(toward,130.)+1.6*smoothstep(.9988,.9993,toward));
+      daylightSky+=col*vec3(.56,.44,.55);
+      daylightSky=mix(haze(),daylightSky,smoothstep(-.25,.04,v.y));
+      return mix(night,daylightSky,amount);
     }
     `
-export function sky(scene: T.Scene) {
+export function sky(scene: T.Scene, daylight: T.Vector2) {
   const tex = new T.TextureLoader().load('/horizon.webp')
   tex.wrapS = T.MirroredRepeatWrapping
   tex.colorSpace = T.SRGBColorSpace
   const skyMat = new T.ShaderMaterial({
-    uniforms: { tex: { value: tex } },
+    uniforms: { tex: { value: tex }, daylight: { value: daylight } },
     side: T.BackSide,
     depthWrite: false,
     vertexShader: `varying vec3 dir;

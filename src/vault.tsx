@@ -1,3 +1,4 @@
+import { isEngineer as standby } from '../server/codex.mjs'
 import { MemoryMap } from './memoryMap'
 import { responseTiming } from './api'
 import { lists, agentPrefix } from './cache'
@@ -1649,6 +1650,7 @@ export function Vault(p: Props) {
             ) : (
               <Relay
                 {...p}
+                agents={p.agents.filter((a) => !standby(a.id))}
                 text={draft}
                 edit={editDraft}
                 records={sources}

@@ -335,6 +335,22 @@ export function fleet(scene: T.Scene, glow: Flare) {
       const loc = locationOf(i, agent.id)
       goal.set(loc.x, loc.y - 0.85, loc.z)
       if (!main && !assigned && goal.distanceTo(eye.position) > 59) return
+      // Local patrols settle back on the map pin before a pilot can interact.
+      if (
+        dt &&
+        !main &&
+        !assigned &&
+        !visitor &&
+        !busyIds.has(agent.id) &&
+        !isEngineer(agent.id) &&
+        agent.id !== 'yanzhou'
+      ) {
+        const glide = T.MathUtils.smoothstep(goal.distanceTo(point), 9, 24)
+        const phase = t * 0.35 + i * 2.39
+        goal.x += 3.8 * glide * Math.sin(phase)
+        goal.y += 0.65 * glide * Math.cos(phase)
+        goal.z += 1.8 * glide * Math.sin(phase * 2)
+      }
       if (main) goal.copy(point)
       if (assigned) {
         const side = [-1, 1, 0][slot]

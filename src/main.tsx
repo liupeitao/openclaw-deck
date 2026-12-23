@@ -12,7 +12,7 @@ import { realms, type Realm } from './realms'
 import { Range } from './range'
 import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
-import type { Flight } from './atlas'
+import type { Dock, Flight } from './atlas'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ChainRoom, useChain } from './chain'
 import { Station, useApprovals } from './station'
@@ -134,6 +134,7 @@ const settingsKey = 'oc.deck:preferences'
 type Prefs = {
   monitor: boolean
   quality: number
+  light: string
   reduced: boolean
   audio: boolean
   privateMode: boolean
@@ -143,6 +144,7 @@ function preferences() {
   const init: Prefs = {
     monitor: false,
     quality: 1.2,
+    light: 'night',
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     audio: false,
     privateMode: false,
@@ -305,6 +307,7 @@ function App() {
     site: panel === 'facility' ? site : undefined,
     arrive,
     enter: enterRealm,
+    dock: openDock,
     fromSite,
     dialogue: panel === 'chat' || panel === 'vault',
     voice:
@@ -328,6 +331,7 @@ function App() {
     interact,
     busy: active,
     quality: prefs.quality,
+    light: prefs.light,
     reduced: prefs.reduced,
     panel: !!panel || !!readingReport || !!confirm,
   })
@@ -479,6 +483,7 @@ function App() {
   const field = useField(live, orders, watch, refresh)
   const missions = useMissions(orders, live, sessions, refresh)
   const recipient = field.route?.agent || selected
+  const idleRecipient = !!recipient && standby(recipient.id)
   const draftId = recipient?.id || ''
   const text = barDrafts[draftId] || ''
   function setText(value: string) {
@@ -578,6 +583,7 @@ function App() {
   }
   function sayTo(agent = bubbleAgent || selected, fresh = false) {
     if (!agent || !online || !data.write || field.posting) return
+    if (standby(agent.id)) return start(agent)
     field.target(agent, fresh)
     hide(false)
     if (hidden) requestAnimationFrame(() => quick.current?.focus())
@@ -640,6 +646,11 @@ function App() {
       world.current?.dispose()
     }
   }, [])
+  function openDock(dest: Dock) {
+    if (dest === 'vault') dossier()
+    else if (dest === 'orders') showOrders()
+    else open(dest)
+  }
   function dossier(agent = selected, page: Page = 'bio', target?: string) {
     if (!agent) {
       notify('请先连接网关')
@@ -794,6 +805,7 @@ function App() {
   const slash = useSlash(text, barCommand, () => setText(''))
   function send(full = false) {
     if (field.posting) return
+    if (idleRecipient) return start(recipient)
     const message = text.trim()
     if (!message) return expandField()
     const command = sessionCommand(message)
@@ -838,6 +850,7 @@ function App() {
     const a = agents.find((a) => a.id === id)
     if (!a) return
     if (field.posting) return
+    if (standby(id)) return start(a)
     if (field.route?.agent.id === id) return expandField()
     if (neighbor?.id === id) {
       const last = field.previous(id)
@@ -1666,7 +1679,12 @@ function App() {
             expand={() => (field.route ? expandField() : interact(bubbleAgent.id))}
             talk={() => sayTo(bubbleAgent)}
             relay={
-              online && data.write && selected && selected.id !== bubbleAgent.id
+              online &&
+              data.write &&
+              selected &&
+              !standby(selected.id) &&
+              !standby(bubbleAgent.id) &&
+              selected.id !== bubbleAgent.id
                 ? () => dossier(selected, 'relay', bubbleAgent.id)
                 : undefined
             }
@@ -1764,7 +1782,16 @@ function App() {
           restore={fromSite}
         />
       )}
-      {flight && <Instruments enter={enterRealm} where={flight} agents={agents} map={() => open('atlas')} />}
+      {flight && (
+        <Instruments
+          signal={!panel && !hidden && !returning && !alert && !bubbleAgent && !floating}
+          dock={openDock}
+          enter={enterRealm}
+          where={flight}
+          agents={agents}
+          map={() => open('atlas')}
+        />
+      )}
       {(panel === 'bounties' || (panel === 'chat' && returnRoom.current === 'bounties')) && (
         <Bounties
           initialQuery={repoName}
@@ -1900,7 +1927,7 @@ function App() {
             onFocus={() => typingNow(true)}
             onBlur={() => typingNow(false)}
             value={text}
-            readOnly={field.posting || (online && !data.write)}
+            readOnly={idleRecipient || field.posting || (online && !data.write)}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.nativeEvent.isComposing) return
@@ -1912,15 +1939,17 @@ function App() {
             }}
             maxLength={32000}
             placeholder={
-              online && !data.write
-                ? '只读模式 · 打开已有会话查看消息'
-                : recipient
-                  ? field.busy
-                    ? '等待回复，可先起草下一条…'
-                    : field.route
-                      ? '输入消息，Enter 发送…'
-                      : '输入指令，短讯在头顶显示…'
-                  : '等待网关连接…'
+              idleRecipient
+                ? 'Clawdex 待机 · Enter 查看历史，Alt+C 呼叫 Ken'
+                : online && !data.write
+                  ? '只读模式 · 打开已有会话查看消息'
+                  : recipient
+                    ? field.busy
+                      ? '等待回复，可先起草下一条…'
+                      : field.route
+                        ? '输入消息，Enter 发送…'
+                        : '输入指令，短讯在头顶显示…'
+                    : '等待网关连接…'
             }
           />
           <button className="finder" title="全局查找" onClick={() => open('quick')}>
@@ -1930,13 +1959,15 @@ function App() {
           <button
             className="send"
             title={
-              text
-                ? field.route
-                  ? '发送现场消息 · Ctrl+Enter 展开完整对话'
-                  : '发送 · Ctrl+Enter 展开完整对话'
-                : field.session
-                  ? '展开会话'
-                  : '打开新会话'
+              idleRecipient
+                ? '查看历史会话'
+                : text
+                  ? field.route
+                    ? '发送现场消息 · Ctrl+Enter 展开完整对话'
+                    : '发送 · Ctrl+Enter 展开完整对话'
+                  : field.session
+                    ? '展开会话'
+                    : '打开新会话'
             }
             disabled={
               !online ||
@@ -2223,7 +2254,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 5.8.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.0.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -2254,6 +2285,19 @@ function App() {
                 <option value={1}>均衡</option>
                 <option value={1.5}>高</option>
                 <option value={2}>超清</option>
+              </select>
+            </label>
+            <label className="option">
+              星港天色
+              <select
+                aria-label="星港天色"
+                value={prefs.light}
+                onChange={(e) => preference({ light: e.target.value })}
+              >
+                <option value="night">霓虹夜景</option>
+                <option value="dawn">金色晨曦</option>
+                <option value="day">晴空白昼</option>
+                <option value="local">跟随本机时间</option>
               </select>
             </label>
             <CheckBox checked={prefs.monitor} change={(monitor) => preference({ monitor })}>

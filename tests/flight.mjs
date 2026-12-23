@@ -11,6 +11,9 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 720, height: 540 } })
 const errors = []
 page.on('pageerror', (e) => errors.push(e.message))
+page.on('console', (event) => {
+  if (event.type() === 'error' && /shader|WebGLProgram/i.test(event.text())) errors.push(event.text())
+})
 page.setDefaultTimeout(28000)
 try {
   await page.addInitScript(() =>
@@ -76,8 +79,68 @@ try {
   await page.keyboard.up('w')
   await page.keyboard.press('v')
   await page.waitForFunction(() => document.querySelector('.race b')?.textContent.includes('0.00 s'))
+  await page.keyboard.press('r')
+  await page.waitForSelector('.telemetry', { state: 'detached' })
+  await page.setViewportSize({ width: 1152, height: 720 })
+  for (const light of ['dawn', 'day', 'local', 'night']) {
+    await page.click('[title="系统设置"]')
+    const choice = page.locator('[aria-label="星港天色"]')
+    if (light === 'dawn') assert.equal(await choice.inputValue(), 'night')
+    await choice.selectOption(light)
+    assert.equal(
+      await page.evaluate(() => JSON.parse(localStorage.getItem('oc.deck:preferences')).light),
+      light,
+    )
+    await page.keyboard.press('Escape')
+    await choice.waitFor({ state: 'detached' })
+    if (process.env.SHOTS && light !== 'local') {
+      await page.waitForTimeout(780)
+      await page.screenshot({ path: process.env.SHOTS + '/' + light + '.png' })
+    }
+  }
+  await page.keyboard.press('m')
+  await page.waitForSelector('.atlas input:focus')
+  await page.keyboard.insertText('开发接力')
+  await page.waitForSelector('.atlas [data-path="FORGE"].keyActive')
+  await page.keyboard.press('Enter')
+  const arrived = page.locator('.telemetry').filter({ hasText: 'F 进入开发接力' })
+  await arrived.waitFor({ timeout: 65000 })
+  await page.locator('.dockSignal').filter({ hasText: '开发接力' }).waitFor()
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/forge.png' })
+  await page.keyboard.press('f')
+  await page.waitForSelector('.chainRoom')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.chainRoom', { state: 'detached' })
+  await arrived.click()
+  await page.waitForSelector('.chainRoom')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.chainRoom', { state: 'detached' })
+  await page.setViewportSize({ width: 720, height: 540 })
+  for (const [label, room] of [
+    ['角色档案', 'vault'],
+    ['任务追踪', 'missions'],
+    ['已发指令', 'orders'],
+    ['星港驿站', 'station'],
+  ]) {
+    await page.keyboard.press('m')
+    await page.waitForSelector('.atlas input:focus')
+    await page.keyboard.insertText(label)
+    await page.locator('.atlas .keyActive').filter({ hasText: label }).waitFor()
+    await page.keyboard.press('Enter')
+    const signal = page.locator('.dockSignal').filter({ hasText: label })
+    await signal.waitFor({ timeout: 65000 })
+    if (room === 'vault') await signal.click()
+    else await page.keyboard.press('f')
+    await page.waitForSelector('dialog.' + room)
+    await page.keyboard.press('Escape')
+    await page.waitForSelector('dialog.' + room, { state: 'detached' })
+    await signal.waitFor()
+  }
+  assert.ok(!calls.some(([m]) => m === 'chat.send' || m === 'sessions.create'))
   assert.deepEqual(errors, [])
-  console.log('Agent arrival, Esc stability, R reset, no auto-send and race gate crossing passed')
+  console.log(
+    'Agent arrival, Esc stability, R reset, no auto-send, race gate crossing, lighting modes and all five district entries passed',
+  )
 } finally {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/flight-test.png' })
   await browser.close()

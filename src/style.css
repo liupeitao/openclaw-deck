@@ -1929,6 +1929,54 @@ dialog:has(.search input:focus) .list .row.keyActive {
 .navdock kbd {
   margin-left: 5px;
 }
+.dockSignal {
+  --beam: color-mix(in srgb, var(--port) 65%, transparent);
+  position:absolute;
+  z-index:3;
+  left:50%;
+  top:30%;
+  transform:translate(-50%, -50%);
+  gap:20px;
+  padding:10px 15px 11px 17px;
+  border-radius:4px 14px;
+  border:1px solid var(--beam);
+  border-left:3px solid var(--port);
+  color:#fff;
+  background:linear-gradient(115deg, color-mix(in srgb, var(--port) 19%, #08182af7),#051222ed);
+  box-shadow:0 6px 26px #0005, inset 0 0 18px #ffffff08;
+  font-size:17px;
+  font-weight:650;
+  text-align:left;
+}
+.dockSignal small {
+  display:block;
+  font:600 11px/1.7 "IBM Plex Mono",monospace;
+  color:color-mix(in srgb, var(--port) 64%, white);
+  letter-spacing:.09em;
+}
+.dockSignal kbd {
+  background:var(--port);
+  color:#061831;
+  font:700 16px/28px "IBM Plex Mono",monospace;
+  width:29px;
+  text-align:center;
+}
+.dockSignal::after {
+  content:"";
+  position:absolute;
+  top:100%;
+  left:50%;
+  width:2px;
+  height:min(7vh,46px);
+  background:linear-gradient(var(--port),transparent);
+  box-shadow:0 0 12px var(--beam);
+  pointer-events:none;
+}
+.dockSignal:hover, .dockSignal:focus-visible {box-shadow:0 0 22px var(--beam)}
+@media(max-width:720px),(max-height:530px){
+  .dockSignal{top:68%;font-size:14px;padding:5px 10px}
+  .dockSignal small, .dockSignal::after {display:none}
+}
 .telemetry {
   position: absolute;
   top: calc(clamp(64px, 8vh, 80px) + 22px);

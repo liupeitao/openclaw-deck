@@ -1,21 +1,79 @@
 import { realms, gateZ } from './realms'
 import { isEngineer } from '../server/codex.mjs'
+export const dockNames = {
+  station: '星港驿站',
+  chain: '开发接力',
+  vault: '角色档案',
+  missions: '任务追踪',
+  orders: '已发指令',
+}
+export type Dock = keyof typeof dockNames
+export const berthZ = 28
 export const districts = [
-  { name: '天穹港', code: 'ORBIT', x: 0, z: -256, y: -8, color: '#37e1ff', info: '穿过五重光环，抵达空港' },
-  { name: '星火工坊', code: 'FORGE', x: 274, z: -125, y: 26, color: '#ff7640', info: '赤焰熔炉与环形反应堆' },
-  { name: '浮光庭院', code: 'GROVE', x: 212, z: 225, y: 36, color: '#f083ff', info: '悬浮花园与发光树冠' },
-  { name: '潮汐中枢', code: 'TIDAL', x: -205, z: 229, y: 8, color: '#2df8bb', info: '量子穹顶与水上高架' },
-  { name: '星轨塔', code: 'SPIRE', x: -285, z: -121, y: 50, color: '#9486ff', info: '旋转星盘与高空观测塔' },
+  {
+    name: '天穹港',
+    code: 'ORBIT',
+    dock: 'station' as const,
+    x: 0,
+    z: -256,
+    y: -8,
+    color: '#37e1ff',
+    info: '穿过五重光环，抵达空港',
+  },
+  {
+    name: '星火工坊',
+    code: 'FORGE',
+    dock: 'chain' as const,
+    x: 274,
+    z: -125,
+    y: 26,
+    color: '#ff7640',
+    info: '赤焰熔炉与环形反应堆',
+  },
+  {
+    name: '浮光庭院',
+    code: 'GROVE',
+    dock: 'vault' as const,
+    x: 212,
+    z: 225,
+    y: 36,
+    color: '#f083ff',
+    info: '悬浮花园与发光树冠',
+  },
+  {
+    name: '潮汐中枢',
+    code: 'TIDAL',
+    dock: 'missions' as const,
+    x: -205,
+    z: 229,
+    y: 8,
+    color: '#2df8bb',
+    info: '量子穹顶与水上高架',
+  },
+  {
+    name: '星轨塔',
+    code: 'SPIRE',
+    dock: 'orders' as const,
+    x: -285,
+    z: -121,
+    y: 50,
+    color: '#9486ff',
+    info: '旋转星盘与高空观测塔',
+  },
 ]
+export function dockAt(x: number, y: number, z: number) {
+  return districts.find((d) => Math.hypot(x - d.x, y - d.y - 4, z - d.z - berthZ) < 12)?.dock
+}
 export function locationOf(n: number, id?: string) {
   if (id === 'yanzhou') {
     const site = realms[0]
     return { x: site.x - 3.5, z: site.z + gateZ - 4.2, y: site.y + 4, station: site.name }
   }
-  const station = n % districts.length,
+  const post = id === 'ken' ? 1 : id === 'kitty' ? 4 : id === 'bench' ? 3 : undefined
+  const station = post ?? n % districts.length,
     d = districts[station]
-  const angle = Math.floor(n / districts.length) * 2.399
-  const r = 17 + 4 * (Math.floor(n / districts.length) % 5)
+  const angle = post == null ? Math.floor(n / districts.length) * 2.399 : -1.22
+  const r = post == null ? 17 + 4 * (Math.floor(n / districts.length) % 5) : 22
   return {
     x: d.x + r * Math.sin(angle),
     y: d.y + 2 + Math.floor(n / 25) * 4,
@@ -62,6 +120,7 @@ export type Trial = { count: number; seconds: number; best: number; guide: strin
 export type Flight = {
   gate?: import('./realms').Realm
   walking?: boolean
+  dock?: Dock
   hub?: number
   trial?: Trial
   x: number

@@ -15,7 +15,7 @@ import {
   Map as MapIcon,
   Plane,
 } from 'lucide-react'
-import { hubs, gates, districts, suit, frames, locationOf, type Flight } from './atlas'
+import { dockNames, type Dock, hubs, gates, districts, suit, frames, locationOf, type Flight } from './atlas'
 import { matches, type Agent } from './api'
 import { Modal, SearchBox, Empty } from './ui'
 const place = (x: number, z: number, color: string): CSSProperties => ({
@@ -26,11 +26,17 @@ const place = (x: number, z: number, color: string): CSSProperties => ({
 const badge = (id: string, index: number) =>
   id === 'yanzhou'
     ? '书院讲师'
-    : isEngineer(id)
+    : id === 'ken'
       ? '代码工程师'
-      : index === 0
-        ? frames[0]
-        : frames[1 + ((index - 1) % 6)]
+      : id === 'bench'
+        ? '验证'
+        : id === 'kitty'
+          ? '任务统筹'
+          : isEngineer(id)
+            ? '待机'
+            : index === 0
+              ? frames[0]
+              : frames[1 + ((index - 1) % 6)]
 function Radar({ where, agents }: { where: Flight; agents: Agent[] }) {
   const x = where?.x || 0,
     z = where?.z || 0
@@ -88,7 +94,9 @@ export function Atlas({
   const [q, set] = useState('')
   const [focus, highlight] = useState('')
   const destinations = realms.map((d, i) => ({ ...d, i })).filter((d) => matches(q, d.code, d.name, d.info))
-  const zones = districts.map((d, i) => ({ ...d, i })).filter((d) => matches(q, d.code, d.name))
+  const zones = districts
+    .map((d, i) => ({ ...d, i }))
+    .filter((d) => matches(q, d.code, d.name, dockNames[d.dock], d.info))
   const pilots = agents
     .map((a, i) => ({ a, i }))
     .filter(({ a, i }) => a.id !== selected && matches(q, a.name, a.id, badge(a.id, i)))
@@ -178,7 +186,9 @@ export function Atlas({
                   <strong>
                     {d.name} · {d.code}
                   </strong>
-                  <small>{d.info}</small>
+                  <small>
+                    F · {dockNames[d.dock]}　{d.info}
+                  </small>
                 </span>
                 <ChevronRight size={16} />
               </button>
@@ -211,18 +221,42 @@ export function Instruments({
   agents,
   map,
   enter,
+  signal,
+  dock,
 }: {
   where: Flight
   agents: Agent[]
+  signal: boolean
+  dock: (dest: Dock) => void
   map: () => void
   enter: (id: Realm) => void
 }) {
+  const port = signal && where.dock && districts.find((d) => d.dock === where.dock)
   return (
     <>
+      {port && (
+        <button
+          className="dockSignal"
+          style={{ '--port': port.color } as CSSProperties}
+          onClick={() => dock(port.dock)}
+        >
+          <span>
+            <small>
+              {port.code}　/　{port.name}
+            </small>
+            {dockNames[port.dock]}
+          </span>
+          <kbd>F</kbd>
+        </button>
+      )}
       <button
         className="telemetry"
-        onClick={where.gate && !where.target ? () => enter(where.gate!) : map}
-        title={where.gate ? '进入 ' + where.district : '星港地图 M'}
+        onClick={
+          where.gate && !where.target ? () => enter(where.gate!) : where.dock ? () => dock(where.dock!) : map
+        }
+        title={
+          where.gate ? '进入 ' + where.district : where.dock ? '进入 ' + dockNames[where.dock] : '星港地图 M'
+        }
       >
         <Radar where={where} agents={agents} />
         <span>
@@ -239,9 +273,11 @@ export function Instruments({
                 ? where.target + ' · ' + where.distance + ' m'
                 : where.gate
                   ? 'F 进入' + where.district
-                  : where.walking
-                    ? 'B 步行 · F 进入'
-                    : 'M 导航 · Shift 加速'}
+                  : where.dock
+                    ? 'F 进入' + dockNames[where.dock]
+                    : where.walking
+                      ? 'B 步行 · F 进入'
+                      : 'M 导航 · Shift 加速'}
           </small>
         </span>
       </button>
@@ -276,13 +312,13 @@ export function Crew({
   write: boolean
   dispatch: (ids: string[], task: string) => void
 }) {
-  const [ids, set] = useState([...new Set([selected, ...members])].filter(Boolean).slice(0, 4))
+  const [ids, set] = useState([...new Set([selected, ...members])].filter(Boolean).slice(0, selected ? 4 : 3))
   const [q, query] = useState(''),
     [task, edit] = useState('')
   function toggle(id: string) {
     if (id === selected) return
     if (ids.includes(id)) set(ids.filter((k) => k !== id))
-    else if (ids.length < 4) set([...ids, id])
+    else if (ids.length < (selected ? 4 : 3)) set([...ids, id])
   }
   return (
     <Modal title="协作小队  /  最多 4 位智能体" onClose={close} variant="crew">
@@ -308,7 +344,7 @@ export function Crew({
           .map(({ a, i }) => (
             <button
               key={a.id}
-              disabled={a.id === selected || (ids.length >= 4 && !ids.includes(a.id))}
+              disabled={a.id === selected || (ids.length >= (selected ? 4 : 3) && !ids.includes(a.id))}
               className="row"
               onClick={() => toggle(a.id)}
             >
@@ -333,7 +369,7 @@ export function Crew({
       <div className="tools">
         <button className="btn" onClick={() => apply(ids)}>
           <Plane size={15} />
-          {ids.length === 1 ? '单独行动' : '编队跟随'}
+          {ids.length === (selected ? 1 : 0) ? '单独行动' : '编队跟随'}
         </button>
         <button
           className="btn primary"

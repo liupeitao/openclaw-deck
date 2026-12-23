@@ -10,9 +10,9 @@ function seedGen() {
   return () => (state = (Math.imul(state, 1664525) + 1013904223) >>> 0) / 4294967296
 }
 // The facade is shaded in world units. The grid doesn't stretch on the tall towers.
-function facade(tex: T.Texture) {
+function facade(tex: T.Texture, daylight: T.Vector2) {
   return new T.ShaderMaterial({
-    uniforms: { tex: { value: tex } },
+    uniforms: { tex: { value: tex }, daylight: { value: daylight } },
     vertexShader: `
     varying vec3 p;varying vec3 scale;varying vec3 norm;varying vec3 tint;varying float seed;varying float dist;varying vec3 direction;
     void main(){
@@ -57,14 +57,17 @@ function facade(tex: T.Texture) {
           col=tint*(.13+.92*step(.58,pixel)*step(.13,b.x)*step(.13,b.y)*step(b.x,.87)*step(b.y,.87));
         }
       }
-      col=mix(col,vec3(.013,.046,.138),smoothstep(35.,440.,dist)*.92);
+      float sideLight=max(dot(norm,normalize(vec3(.29,.56,-1.))),0.);
+      col+=daylight.x*(vec3(.028,.062,.105)+vec3(.14,.20,.23)*sideLight);
+      col+=daylight.y*(vec3(.023,.016,.06)+vec3(.23,.075,.04)*sideLight);
+      col=mix(col,haze(),smoothstep(35.,440.,dist)*.92);
       if(dist>355.)col=mix(col,horizon(direction),smoothstep(355.,670.,dist));
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
     }`,
   })
 }
-export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
+export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture, daylight: T.Vector2) {
   const rnd = seedGen(),
     steel = mat(0x243650, 0.78, 0.34),
     coal = mat(0x0b1629, 0.64, 0.39),
@@ -118,7 +121,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
     const h = 12 + rnd() ** 2 * 76
     add(x, river - 1, z, 12 + rnd() * 14, h, 11 + rnd() * 14, rnd() > 0.5 ? '#435ec1' : '#189ad4')
   }
-  const towers = new T.InstancedMesh(new T.BoxGeometry(), facade(tex), blocks.length)
+  const towers = new T.InstancedMesh(new T.BoxGeometry(), facade(tex, daylight), blocks.length)
   const tmp = new T.Matrix4(),
     color = new T.Color()
   blocks.forEach(({ x, y, z, w, h, d, color: c }, i) => {
@@ -128,7 +131,7 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
   scene.add(towers)
   // A navigable water grid between the skyscrapers.
   const water = new T.ShaderMaterial({
-    uniforms: { clock: { value: 0 }, tex: { value: tex } },
+    uniforms: { clock: { value: 0 }, tex: { value: tex }, daylight: { value: daylight } },
     vertexShader: `varying vec3 v;void main(){v=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(v,1.);}`,
     fragmentShader: `varying vec3 v;uniform float clock;
     ${skyline}
@@ -139,7 +142,8 @@ export function metropolis(scene: T.Scene, glow: Flare, tex: T.Texture) {
       float q=sin(p.x*.62+sin(p.y*4.+clock))*.65+cos(p.y*6.4+p.x*2.7+clock*2.);
       float stripe=pow(abs(sin(p.x*.22+q*.17)),13.)*(.25+q*.2);
       vec3 col=vec3(.002,.011,.036)+mix(vec3(.025,.25,.6),vec3(.25,.05,.38),sin(p.y*.025)*.5+.5)*stripe;
-      col=mix(col,vec3(.013,.046,.138),smoothstep(20.,490.,d));
+      col+=daylight.x*vec3(.035,.16,.29)+daylight.y*vec3(.18,.046,.082);
+      col=mix(col,haze(),smoothstep(20.,490.,d));
       col=mix(col,horizon(v-cameraPosition),smoothstep(355.,655.,d));
       gl_FragColor=vec4(col,1.);
       #include <colorspace_fragment>
