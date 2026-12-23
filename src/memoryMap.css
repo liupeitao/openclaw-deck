@@ -1,0 +1,194 @@
+dialog.memoryMap {
+  width: min(1110px, 96vw);
+  height: min(790px, 94dvh);
+}
+.mapBar,
+.starPager,
+.guidePoint,
+.starCore {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.mapBar {
+  padding: 10px 24px;
+  border-bottom: 1px solid #68cafe29;
+}
+.mapBar .search {
+  flex: 1;
+  margin: 0;
+}
+.memoryMap small,
+.skillDraft small {
+  font-size: 13px;
+  color: #acc8dd;
+  line-height: 1.75;
+}
+.starSplit {
+  display: grid;
+  grid-template-columns: 58% minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.sky {
+  position: relative;
+  background:
+    radial-gradient(circle, #27e0e426, transparent 58%),
+    radial-gradient(#85bef547 0.7px, transparent 1px) 0 0/24px 24px,
+    #031327;
+}
+.sky > svg {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+}
+.sky > svg circle,
+.sky > svg path {
+  stroke: #70e1fb48;
+  stroke-width: 1.4px;
+  vector-effect: non-scaling-stroke;
+}
+.sky > svg circle {
+  stroke: #6ff5e322;
+  stroke-dasharray: 3 4;
+}
+.sky > svg path[data-hot='true'] {
+  stroke: #77fcea;
+  stroke-width: 2px;
+}
+.sky > svg path.refArc {
+  stroke: #ffcd7d;
+  stroke-dasharray: 4 4;
+  stroke-width: 2px;
+}
+.starCore,
+.guidePoint {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  justify-content: center;
+  text-align: center;
+  border: 1px solid #50d8e666;
+  color: #90f4e3;
+  background: #0b283c;
+}
+.starCore {
+  top: 50%;
+  left: 50%;
+  width: 21%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  flex-direction: column;
+  background: radial-gradient(circle at 30% 15%, #196976, #051832);
+  box-shadow:
+    0 0 24px #62ffd641,
+    inset 0 0 0 5px #16394e;
+}
+.starCore b {
+  max-width: 90%;
+}
+.guidePoint {
+  border-radius: 8px;
+  max-width: 29%;
+  font-size: 13px;
+  padding: 10px;
+  box-shadow: 0 0 12px #61e8fd20;
+}
+.guidePoint[data-kind='order'] {
+  color: #dec5ff;
+  border-color: #9673ff77;
+  background: #232549;
+}
+.guidePoint[aria-pressed='true'] {
+  color: #ffdc94;
+  outline: 1px solid #ffdc94;
+  outline-offset: 3px;
+}
+.starPager {
+  position: absolute;
+  bottom: 1%;
+  width: 100%;
+  justify-content: center;
+  color: #8fb4ce;
+  font-size: 13px;
+}
+.starPager button {
+  padding: 5px 12px;
+}
+.starInfo {
+  padding: 24px;
+  overflow-wrap: anywhere;
+}
+.starInfo h3 {
+  margin: 8px 0;
+  color: #9bf0e9;
+}
+.starInfo p,
+.skillDraft pre {
+  font: 15px/1.76 system-ui;
+  color: #d9e7f2;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.starInfo .btn {
+  margin: 3px;
+}
+.starInfo h4 {
+  margin: 20px 0 6px;
+}
+dialog.skillDraft {
+  width: min(800px, 95vw);
+  max-height: 92dvh;
+}
+.skillDraft > .inner > .scroll {
+  padding: 16px 24px;
+}
+.skillDraft label,
+.skillDraft details {
+  display: block;
+  color: #abc9dd;
+  font-size: 14px;
+  margin: 12px 0;
+}
+.skillDraft .scroll input,
+.skillDraft textarea {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+  background: #061b32;
+  border: 1px solid #71e9ff3a;
+  border-radius: 8px;
+  padding: 9px;
+  color: #dbefff;
+  font: 15px/1.6 system-ui;
+}
+.skillDraft details pre {
+  background: #06192d;
+  padding: 12px;
+}
+@media (max-width: 760px), (max-height: 580px) {
+  .starSplit {
+    grid-template-columns: 100%;
+    grid-template-rows: 48% 52%;
+  }
+  .mapBar small,
+  .guidePoint svg,
+  .starCore svg {
+    display: none;
+  }
+  .guidePoint {
+    font-size: 11px;
+    padding: 6px;
+  }
+  .starCore {
+    font-size: 12px;
+    max-width: 76px;
+  }
+  .starPager {
+    bottom: 0;
+    justify-content: flex-end;
+  }
+  .starInfo {
+    padding: 12px;
+  }
+}

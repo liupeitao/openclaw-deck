@@ -66,7 +66,13 @@ b.client.request = async (m, p) => {
   if (m === 'agents.files.list')
     return { agentId: p.agentId, files: names.map((name, i) => ({ name, size: 4100 + i * 1180 })) }
   if (m === 'agents.files.get')
-    return { agentId: p.agentId, file: { name: p.name, content: '# 测试引导文件\n\n仅用于回归测试。' } }
+    return {
+      agentId: p.agentId,
+      file: {
+        name: p.name,
+        content: '# 测试引导文件\n\n仅用于回归测试。' + (p.name === 'AGENTS.md' ? ' 参考 SOUL.md' : ''),
+      },
+    }
   if (m === 'skills.files.get') {
     const n = Number(p.path.split('/')[2])
     if (n === 1)
@@ -194,6 +200,28 @@ try {
   await page.waitForSelector('.guides button')
   await wait(2650)
   await shot('bio')
+  await press('Alt+m')
+  await page.waitForSelector('.memoryMap .refArc')
+  await shot('star')
+  const positions = await page.locator('.guidePoint').evaluateAll((nodes) =>
+    nodes.map((el) => {
+      const r = el.getBoundingClientRect()
+      return [
+        Math.round(r.x),
+        Math.round(r.y),
+        el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),
+      ]
+    }),
+  )
+  assert.equal(new Set(positions.map((p) => p.slice(0, 2).join(','))).size, 8)
+  assert.ok(positions.every((p) => p[2]))
+  await page.locator('.memoryMap input').fill('仅用于回归测试')
+  await press('ArrowDown')
+  await press('Enter')
+  await page.getByRole('heading', { name: '测试引导文件' }).waitFor()
+  await esc()
+  await page.waitForSelector('.memoryMap')
+  await esc()
   await page.locator('.guides button').first().click()
   await page.getByRole('heading', { name: '测试引导文件' }).waitFor()
   await esc()

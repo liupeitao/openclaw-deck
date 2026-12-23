@@ -1,3 +1,4 @@
+import { MemoryMap } from './memoryMap'
 import { responseTiming } from './api'
 import { lists, agentPrefix } from './cache'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -122,7 +123,8 @@ type Props = {
   open: (a: Agent, page: Page) => void
   select: (a: Agent) => void
   start: (agent: Agent) => void
-  outbox: () => void
+  outbox: (ref?: string) => void
+  orders: import('./orders').Order[]
   resume: (s: Session) => void
   inspect: (job: Job) => void
   greet: () => void
@@ -570,6 +572,7 @@ export function Vault(p: Props) {
   const saved = tab === 'sessions' ? recent.get(id) : undefined
   const listPane = useRef<HTMLDivElement>(null)
   const restore = useRef(saved)
+  const [stars, showStars] = useState(false)
   const [rev, refresh] = useState(0),
     [file, read] = useState(''),
     [query, search] = useState(saved?.query || ''),
@@ -907,6 +910,7 @@ export function Vault(p: Props) {
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        stars ||
         file ||
         editGroup ||
         manual ||
@@ -922,6 +926,7 @@ export function Vault(p: Props) {
       if (!e.altKey && (input.current || target.closest('input,select,textarea,[contenteditable]'))) return
       const digit = /^(?:Digit|Numpad)([1-6])$/.exec(e.code)?.[1] || e.key
       if (/^[1-6]$/.test(digit)) switchTab(pages[Number(digit) - 1][0])
+      else if (e.altKey && e.code === 'KeyM' && tab === 'bio' && !privateMode && guides.data) showStars(true)
       else if (e.code === 'KeyL') openOrders()
       else if (e.altKey && e.code === 'KeyR') refresh((n) => n + 1)
       else if (e.altKey && e.code === 'KeyG' && lookup && !privateMode && p.write) {
@@ -1389,6 +1394,17 @@ export function Vault(p: Props) {
               <div className="bioCard">
                 <small>
                   <BadgeCheck size={16} /> 身份信息
+                  {!privateMode && (
+                    <button
+                      className="btn starKey"
+                      disabled={!guides.data}
+                      onClick={() => showStars(true)}
+                      title="记忆星图 · Alt+M"
+                    >
+                      <Orbit size={16} />
+                      记忆星图
+                    </button>
+                  )}
                 </small>
                 <p>{intro}</p>
                 <div>
@@ -1669,6 +1685,16 @@ export function Vault(p: Props) {
             subset('group:' + name)
             refresh((n) => n + 1)
           }}
+        />
+      )}
+      {stars && !privateMode && guides.data && (
+        <MemoryMap
+          agent={agent}
+          files={guides.data.files}
+          orders={p.orders}
+          close={() => showStars(false)}
+          locate={read}
+          inspect={(ref) => p.outbox(ref)}
         />
       )}
       {file && <FilePreview path={file} guide={id} close={() => read('')} />}

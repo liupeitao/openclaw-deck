@@ -1,3 +1,4 @@
+import { SkillDraft } from './memoryMap'
 import { useStreamText } from './streamText'
 import { useEffect, useRef, useState } from 'react'
 import {
@@ -426,6 +427,9 @@ export function Orders({
                   {error || detail?.notice ? (
                     <div className="orderHint">{error || detail?.notice}</div>
                   ) : null}
+                  {!privateMode && shown === 'replied' && answer && !detail?.error && (
+                    <SkillDraft key={row.ref} order={row} answer={answer} />
+                  )}
                   <h4>
                     <Sparkles size={14} /> {underway(state) ? '实时进度' : '回复'}
                   </h4>

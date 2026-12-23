@@ -1695,7 +1695,8 @@ function App() {
       )}
       {panel === 'vault' && book && subject && (
         <Vault
-          outbox={() => showOrders('', subject.id)}
+          orders={orders}
+          outbox={(ref) => showOrders(ref || '', subject.id)}
           key={subject.id}
           pair={(target) => bookAt({ ...book, target })}
           agent={subject}
@@ -2221,7 +2222,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 5.6.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 5.7.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
