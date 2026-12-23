@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { chromium } from 'playwright'
 import { serve } from '../server/http.mjs'
 import { fixture } from './fixture.mjs'
@@ -10,6 +11,16 @@ const home = await mkdtemp(join(tmpdir(), 'deck-engineer-'))
 const project = join(home, 'Projects', '星图工作室')
 await mkdir(project, { recursive: true })
 await writeFile(join(project, 'package.json'), '{}')
+const git = (...args) =>
+  execFileSync('git', ['-c', 'user.name=Deck', '-c', 'user.email=deck@example.test', ...args], {
+    cwd: project,
+    env: { PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' },
+  })
+git('init', '-q', '-b', 'main')
+git('add', '.')
+git('commit', '-qm', '基础结构')
+await writeFile(join(project, 'package.json'), '{"name":"example"}')
+git('commit', '-qam', '加入项目名称')
 const { b, calls, sessions } = fixture({ library: new Library(home, '') })
 const rpc = b.client.request
 const agent = {
@@ -112,10 +123,20 @@ try {
   await page.locator('.libraryList .row').filter({ hasText: '星图工作室' }).click()
   await review.waitFor()
   assert.match(await review.innerText(), /Ken 审查/)
-  await key('Alt+c')
+  await key('Alt+g')
+  await page.locator('.gitPoint').nth(1).click()
+  await page.locator('button.gitFile').filter({ hasText: 'package.json' }).click()
+  await page.locator('.gitPatch').filter({ hasText: 'example' }).waitFor()
+  await shot('git')
+  await page.getByText('Ken 审查', { exact: true }).first().click()
   await page.waitForSelector('.chat textarea:focus')
   const draft = await chat.inputValue()
-  assert.ok(draft.includes(project) && draft.includes('只读审查'))
+  assert.ok(
+    draft.includes(project) &&
+      draft.includes('只读审查') &&
+      draft.includes('package.json') &&
+      draft.includes('→'),
+  )
   assert.equal(calls.filter(([m]) => m === 'sessions.create').length, 0)
   await chat.fill(draft + '保留我的备注')
   await key('Escape')

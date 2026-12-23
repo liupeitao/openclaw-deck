@@ -1,3 +1,5 @@
+import { GitRoom } from './project'
+import { GitBranch } from 'lucide-react'
 import { lists } from './cache'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
@@ -260,6 +262,7 @@ export function Facility({
   go,
   ask,
   study,
+  bounties,
   review,
   engineerName,
   isEngineer,
@@ -274,7 +277,8 @@ export function Facility({
   go: (hub: number) => void
   ask?: (path: string, dir: boolean) => void
   study: (path: string) => void
-  review?: (path: string) => void
+  bounties: (project: string) => void
+  review?: (path: string, scope?: string) => void
   engineerName?: string
   isEngineer: boolean
   notify: (msg: string) => void
@@ -293,6 +297,7 @@ export function Facility({
     [deep, scope] = useState(ctx.view?.deep || ''),
     [err, warn] = useState(''),
     [loading, busy] = useState(true)
+  const [git, versions] = useState(false)
   const [file, preview] = useState(''),
     [featured, feature] = useState([...departments.keys()])
   const order = useRef(0)
@@ -493,7 +498,8 @@ export function Facility({
   }
   useEffect(() => {
     function key(e: KeyboardEvent) {
-      if (file || e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.metaKey || e.shiftKey) return
+      if (git || file || e.isComposing || e.keyCode === 229 || e.defaultPrevented || e.metaKey || e.shiftKey)
+        return
       if (e.altKey && !e.ctrlKey && /^[1-3]$/.test(e.key)) {
         e.preventDefault()
         if (!e.repeat && hub !== Number(e.key) - 1) go(Number(e.key) - 1)
@@ -503,6 +509,11 @@ export function Facility({
       if (e.altKey && !e.ctrlKey && ['ArrowUp', 'ArrowLeft', 'Home'].includes(e.key)) {
         e.preventDefault()
         if (!e.repeat) back(e.key === 'Home' ? 0 : e.key === 'ArrowLeft' ? here?.via : undefined)
+        return
+      }
+      if (e.altKey && !e.ctrlKey && e.code === 'KeyG' && path) {
+        e.preventDefault()
+        versions(true)
         return
       }
       if (e.altKey && !e.ctrlKey && e.code === 'KeyA' && path) {
@@ -756,6 +767,16 @@ export function Facility({
             {path && (
               <button
                 className="ico"
+                title="版本轨迹 · Alt+G"
+                aria-label="版本轨迹"
+                onClick={() => versions(true)}
+              >
+                <GitBranch size={19} />
+              </button>
+            )}
+            {path && (
+              <button
+                className="ico"
                 aria-label="书院拆解"
                 onClick={() => study(path)}
                 title="问津书院 · 拆读当前项目 Alt+A"
@@ -788,6 +809,15 @@ export function Facility({
             )}
           </div>
         </>
+      )}
+      {git && path && (
+        <GitRoom
+          path={path}
+          review={review}
+          close={() => versions(false)}
+          study={study}
+          bounties={bounties}
+        />
       )}
       {file && (
         <FilePreview

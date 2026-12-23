@@ -1,6 +1,6 @@
 # OpenClaw Deck 项目记忆
 
-应用基线为 **v5.4.0**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-24.md)，实测条件与数据见[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
+应用基线为 **v5.5.0**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-24.md)，实测条件与数据见[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
 
 ## 运行方式
 

@@ -1,3 +1,4 @@
+import { inspectProject } from './project.mjs'
 import { Approvals } from './approvals.mjs'
 import { Bounties } from './bounties.mjs'
 import { fileURLToPath } from 'node:url'
@@ -395,6 +396,7 @@ export class Board {
       const jobs = b.enrich === true ? this.graphs : undefined
       return this.once((jobs ? 'graph:' : 'academy:') + b.path, () => inspectRepo(this.library, b.path, jobs))
     }
+    if (action === 'project') return inspectProject(this.library, b)
     if (action === 'local') return this.library.read(b.path)
     if (action === 'browse') return this.library.list(b)
     if (action === 'books') {

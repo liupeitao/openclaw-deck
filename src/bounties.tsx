@@ -164,6 +164,7 @@ function Warrant({
 }
 
 export function Bounties({
+  initialQuery = '',
   close,
   prepare,
   agents,
@@ -174,11 +175,12 @@ export function Bounties({
   prepare: Prepare
   agents: Agent[]
   chosen?: Agent
+  initialQuery?: string
   hidden: boolean
 }) {
   const [sources, register] = useState<Source[]>(),
     [pages, record] = useState<Record<string, Page>>({}),
-    [query, search] = useState(''),
+    [query, search] = useState(initialQuery),
     [source, pick] = useState(''),
     [kind, filter] = useState(''),
     [item, select] = useState<Item>(),

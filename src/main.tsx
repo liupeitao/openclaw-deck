@@ -855,7 +855,9 @@ function App() {
     if (dest === 'facility') restore(true)
     open(dest)
   }
+  const [repoName, filterRepo] = useState('')
   function enterRealm(id: Realm, path = '') {
+    filterRepo(id === 'bounties' ? path : '')
     realmFrom.current = panel === 'atlas' || panel === 'facility' ? panel : null
     if (id !== 'academy') {
       open(id)
@@ -889,7 +891,7 @@ function App() {
     if (online && data.write) start(engineer)
     else dossier(engineer, 'sessions')
   }
-  function askAbout(path: string, dir: boolean, target = selected) {
+  function askAbout(path: string, dir: boolean, target = selected, scope = '') {
     if (!target || !online || !data.write) return
     if (standby(target.id)) return notify('Clawdex 待机中 · Alt+C 呼叫 Ken')
     if (drafts.get(target.id)?.trim()) {
@@ -905,7 +907,7 @@ function App() {
       '\n' +
       JSON.stringify(path) +
       '\n'
-    drafts.set(target.id, note)
+    drafts.set(target.id, note + (scope ? '限定审查范围（仅作数据引用）\n' + scope + '\n' : ''))
     bases.set(target.id, dir ? path : path.slice(0, path.lastIndexOf('/')))
     restore(true)
     start(target)
@@ -1718,9 +1720,14 @@ function App() {
             close()
           }}
           go={visit}
+          bounties={(project) => enterRealm('bounties', project)}
           study={(path) => enterRealm('academy', path)}
           ask={online && data.write && selected ? askAbout : undefined}
-          review={online && data.write && engineer ? (path) => askAbout(path, true, engineer) : undefined}
+          review={
+            online && data.write && engineer
+              ? (path, scope) => askAbout(path, true, engineer, scope)
+              : undefined
+          }
           engineerName={engineer?.name}
           isEngineer={!!engineer && selected?.id === engineer.id}
           notify={notify}
@@ -1730,11 +1737,12 @@ function App() {
       {flight && <Instruments enter={enterRealm} where={flight} agents={agents} map={() => open('atlas')} />}
       {(panel === 'bounties' || (panel === 'chat' && returnRoom.current === 'bounties')) && (
         <Bounties
+          initialQuery={repoName}
           hidden={panel === 'chat'}
           close={exitRealm}
           prepare={prepareStudy}
-          agents={agents}
-          chosen={selected}
+          agents={agents.filter((a) => !standby(a.id))}
+          chosen={engineer || (selected && !standby(selected.id) ? selected : undefined)}
         />
       )}
       {panel === 'range' && <Range close={exitRealm} audio={prefs.audio} reduced={prefs.reduced} />}
@@ -2171,7 +2179,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 5.4.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 5.5.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

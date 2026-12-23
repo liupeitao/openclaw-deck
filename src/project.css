@@ -1,0 +1,212 @@
+dialog.gitRoom {
+  width: min(1190px, 96vw);
+  height: min(820px, 94dvh);
+}
+.gitTop,
+.gitFile,
+.gitPoint,
+.gitBanner label,
+.branchChips {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.gitTop {
+  padding: 10px 20px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #68cafe29;
+  color: #82e8ff;
+}
+.gitRoom small {
+  display: block;
+  color: #a6bfd3;
+  font-size: 13px;
+  font-weight: 400;
+}
+.gitGrid {
+  display: grid;
+  grid-template-columns: minmax(230px, 30%) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.gitLog {
+  border-right: 1px solid #72cef129;
+  background: #02182d70;
+  padding: 10px;
+}
+.gitPoint {
+  justify-content: flex-start;
+  width: 100%;
+  padding: 12px;
+  border-radius: 8px;
+  text-align: left;
+  line-height: 1.55;
+  font-size: 14px;
+  position: relative;
+}
+.gitPoint svg {
+  color: #7da9cd;
+  flex: none;
+  transform: rotate(90deg);
+}
+.gitPoint:not(:last-child):after {
+  content: '';
+  position: absolute;
+  left: 20px;
+  top: calc(50% + 9px);
+  height: calc(100% - 18px);
+  border-left: 1px solid #66dbf257;
+}
+.gitPoint[aria-pressed='true'],
+.gitPoint:hover,
+.gitFile:is(button):enabled:hover,
+.branchChips button:enabled:hover {
+  background: #45cff31a;
+  color: #8ef7ed;
+}
+.gitPoint[aria-pressed='true'] svg {
+  color: #ffdc94;
+  filter: drop-shadow(0 0 6px #ffc772aa);
+}
+.gitRead {
+  padding: 20px;
+}
+.gitRead:focus-visible {
+  outline-offset: -3px;
+}
+.gitBanner {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 22px;
+  background:
+    radial-gradient(ellipse at 75% 120%, #32769099, transparent 58%),
+    linear-gradient(105deg, #0b344a, #163751);
+  border: 1px solid #75c4ed40;
+  border-radius: 12px;
+}
+.gitBanner > span,
+.gitFile b {
+  font:
+    13px 'IBM Plex Mono',
+    monospace;
+  color: #7af9d3;
+}
+.gitBanner h2 {
+  margin: 8px 0;
+  font-size: 21px;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.gitBanner svg[viewBox='0 0 220 86'] {
+  position: absolute;
+  width: 30%;
+  top: 10%;
+  right: 3%;
+  color: #70edda;
+  opacity: 0.62;
+}
+.gitBanner label {
+  margin-top: 15px;
+  font-size: 14px;
+  flex-wrap: wrap;
+}
+.gitBanner select {
+  max-width: 100%;
+  min-width: 0;
+  background: #092037;
+  padding: 7px;
+  border-radius: 7px;
+  color: inherit;
+}
+.gitFile {
+  font-size: 14px;
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+  padding: 10px 7px;
+  border-bottom: 1px solid #84ddff20;
+}
+.gitFile span {
+  flex: 1;
+}
+.gitFile em {
+  color: #ffac94;
+}
+.gitRead h4 {
+  margin: 20px 0 8px;
+  color: #c3dfec;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.branchChips {
+  flex-wrap: wrap;
+}
+.branchChips button {
+  border: 1px solid #89dbff3b;
+  border-radius: 7px;
+  padding: 7px 12px;
+  color: #b5dbff;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.gitBack {
+  margin-top: 14px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.gitPatch {
+  margin: 12px 0;
+  font:
+    13px/1.7 'IBM Plex Mono',
+    monospace;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #071727;
+  border-radius: 10px;
+  padding-block: 10px;
+}
+.gitPatch span {
+  display: block;
+  padding: 0 12px;
+}
+.gitPatch [data-op='+'] {
+  color: #95f7cf;
+  background: #1f805547;
+}
+.gitPatch [data-op='-'] {
+  color: #ffb89f;
+  background: #8b343e47;
+}
+.gitPatch [data-op='@'] {
+  color: #a6deff;
+  background: #183c5e;
+}
+@media (max-width: 760px) {
+  .gitGrid {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 24% 1fr;
+  }
+  .gitTop,
+  .gitRead {
+    padding: 10px;
+  }
+  .gitTop small,
+  .gitBanner svg {
+    display: none;
+  }
+  .gitPoint {
+    padding: 6px;
+  }
+  .gitPoint:after {
+    display: none;
+  }
+  .gitTop .btn {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .gitBanner {
+    padding: 10px;
+  }
+}

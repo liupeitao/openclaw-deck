@@ -42,7 +42,7 @@ const markers = [
   'Package.swift',
 ]
 const cap = 12 * 1024 * 1024
-const canList = (n) => n.length <= 255 && !denied.test(n) && !/[\\\x00-\x1f]/.test(n)
+export const canList = (n) => n.length <= 255 && !denied.test(n) && !/[\\\x00-\x1f]/.test(n)
 const within = (base, path) => path === base || path.startsWith(base + sep)
 const miss = '不在已开放的目录内，或该文件受保护。可用“选择本机文件”手动预览。'
 const bad = () => {
