@@ -44,6 +44,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
+[开发接力测试](../tests/chain.mjs)由 `npm run chain` 启动，使用模拟网关验证依赖、重试和交接范围。
+
 [星港驿站验证](../evidence/station-5.4.0.md)覆盖审批、队列恢复以及 Ken 路由。
 
 [v5.3.0 会话验证](../evidence/conversation-5.3.0.md)覆盖分页、分组、权限、连续发送、搜索和飞行。浏览器测试走[模拟网关](../tests/conversation.mjs)，[隔离网关测试](../tests/gateway.mjs)以临时 HOME 和本地模拟模型验证真实协议。

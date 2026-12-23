@@ -1,13 +1,14 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "5.5.0",
+  "version": "5.6.0",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
     "build": "tsc --noEmit && vite build",
     "test": "node --test tests/*.test.mjs",
     "conversation": "node tests/conversation.mjs",
+    "chain": "node tests/chain.mjs",
     "smoke": "node tests/browser.mjs",
     "integration": "node tests/gateway.mjs",
     "range": "node tests/range.mjs",

@@ -1,6 +1,6 @@
 # OpenClaw Deck 里程碑
 
-当前应用版本为 **v5.5.0**。这里按用户能完成的任务归纳进展。逐版提交见[版本沿革](memory/2026-12-24.md)，测试条件与实测数据见[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)与[前版验证记录](evidence/2026-12-22.md)。
+当前应用版本为 **v5.6.0**。这里按用户能完成的任务归纳进展。逐版提交见[版本沿革](memory/2026-12-24.md)，测试条件与实测数据见[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)与[前版验证记录](evidence/2026-12-22.md)。
 
 ## 已交付
 
@@ -22,6 +22,7 @@
 | 2026-12-23 | v5.3.0 | 翻阅历史与思考摘要、补充或排队、选择权限、按组查主会话和子会话，飞行途中拖动视角 | [会话指南](docs/usage.md) |
 | 2026-12-24 | v5.4.0 | 单次审批、队列恢复、工作回顾、对话检索与跨页会话树，Ken 接手开发入口 | [星港驿站](docs/station.md) |
 | 2026-12-24 | v5.5.0 | 从工作树进入版本轨迹，比较提交，向 Ken 发送选定范围的审查草稿 | [项目大厦](docs/city.md) |
+| 2026-12-24 | v5.6.0 | 六阶段开发接力，逐段编辑交接摘要，Ken 实现，审查与验证并行 | [操作步骤](docs/tasks.md) |
 
 ## v4.6.0 的验证范围
 

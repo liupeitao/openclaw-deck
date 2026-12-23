@@ -1,0 +1,197 @@
+dialog.chainRoom {
+  width: min(1090px, 96vw);
+  height: min(820px, 94dvh);
+}
+.chainTop,
+.chainAssign {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.chainTop {
+  padding: 10px 24px;
+  color: #88e9e9;
+  border-block: 1px solid #65cbe124;
+}
+.chainRoom small {
+  line-height: 1.55;
+  color: #a6c2d4;
+  font-size: 13px;
+  display: block;
+}
+.chainLayout {
+  display: grid;
+  grid-template-columns: 46% minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.chainMap {
+  position: relative;
+  background:
+    radial-gradient(closest-side, #2467844a, transparent),
+    radial-gradient(#5fddef29 0.7px, transparent 0.85px) 0 0/18px 18px,
+    #061a2ce6;
+}
+.chainMap > svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.chainMap path {
+  fill: none;
+  stroke: #45748c;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.chainMap path[data-on='true'] {
+  stroke: #65ffd7;
+  stroke-dasharray: 6 4;
+  animation: relayFlow 1.8s linear infinite;
+}
+@keyframes relayFlow {
+  to {
+    stroke-dashoffset: -30;
+  }
+}
+.chainNode {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  width: 45%;
+  max-width: 196px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+  text-align: left;
+  background: linear-gradient(135deg, #133954, #11273e);
+  border: 1px solid #48728b;
+  border-radius: 12px;
+  font-size: 14px;
+  min-height: 58px;
+  color: #dceffc;
+  box-shadow: 0 6px 21px #0109205e;
+}
+.chainNode b,
+.chainNode small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chainNode span {
+  min-width: 0;
+}
+.chainNode[data-status='locked'] {
+  background: #102438;
+  color: #87acc0;
+}
+.chainNode[data-status='review'],
+.chainNode[data-status='ready'] {
+  border-color: #e4b873;
+  color: #ffe0a6;
+}
+.chainNode[data-status='active'],
+.chainNode[data-status='ok'] {
+  background: linear-gradient(135deg, #134a54, #093344);
+  border-color: #65ffd7;
+  color: #97ffeb;
+}
+.chainNode[data-status='failed'] {
+  color: #ffae97;
+}
+.chainNode[aria-pressed='true'] {
+  outline: 1px solid #7fdaff;
+  outline-offset: 4px;
+  box-shadow: 0 0 27px #76d9fa30;
+}
+.chainDetail {
+  padding: 24px 28px;
+  background: #0b2036b0;
+  overflow-wrap: anywhere;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+}
+.chainDetail > * {
+  flex: none;
+}
+.chainDetail p,
+.chainDetail h2 {
+  margin: 0;
+}
+.chainDetail p {
+  white-space: pre-wrap;
+  line-height: 1.65;
+  color: #c5ddec;
+  font-size: 15px;
+}
+.chainDetail textarea,
+.chainDetail select {
+  font: inherit;
+  background: #051729a6;
+  color: #edfaff;
+  border-radius: 8px;
+  padding: 10px 13px;
+  border: 1px solid #8cb8d845;
+}
+.chainDetail textarea {
+  display: block;
+  width: 100%;
+  margin-top: 7px;
+  resize: vertical;
+  min-height: 54px;
+}
+.chainDetail label,
+.chainDetail summary {
+  font-size: 14px;
+  color: #95d8ed;
+  cursor: pointer;
+}
+.chainDetail select {
+  max-width: 54%;
+}
+.chainDetail textarea:disabled {
+  opacity: 0.8;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chainMap path[data-on='true'] {
+    animation: none;
+  }
+}
+@media (max-width: 820px), (max-height: 590px) {
+  .chainLayout {
+    grid-template-columns: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .chainMap {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
+    padding: 10px;
+  }
+  .chainMap > svg,
+  .chainNode svg,
+  .chainTop small {
+    display: none;
+  }
+  .chainNode {
+    position: static;
+    transform: none;
+    width: 100%;
+    max-width: none;
+    min-height: 48px;
+    font-size: 12px;
+    gap: 0;
+  }
+  .chainNode small {
+    font-size: 11px;
+  }
+  .chainTop {
+    padding: 6px 12px;
+  }
+  .chainDetail {
+    padding: 16px;
+  }
+}

@@ -41,6 +41,7 @@ export function GitRoom({
   close,
   review,
   study,
+  plan,
   bounties,
 }: {
   path: string
@@ -48,6 +49,7 @@ export function GitRoom({
   review?: (path: string, scope: string) => void
   study: (path: string) => void
   bounties: (project: string) => void
+  plan?: (root: string, scope: string) => void
 }) {
   const [folder, choose] = useState(path),
     [revision, reload] = useState(0)
@@ -154,6 +156,11 @@ export function GitRoom({
               <button className="btn" onClick={() => bounties(repo.project!)} title={repo.project}>
                 <ScrollText size={15} />
                 悬赏令
+              </button>
+            )}
+            {plan && (
+              <button className="btn" onClick={() => plan(repo.root, scope)}>
+                开发接力
               </button>
             )}
             <button className="btn" onClick={() => study(repo.root)}>

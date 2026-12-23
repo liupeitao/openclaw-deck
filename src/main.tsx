@@ -14,6 +14,7 @@ import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
 import type { Flight } from './atlas'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { ChainRoom, useChain } from './chain'
 import { Station, useApprovals } from './station'
 import { ShieldCheck } from 'lucide-react'
 import { useTurnQueue } from './turnQueue'
@@ -92,6 +93,7 @@ import './reading.css'
 
 type Panel =
   | Realm
+  | 'chain'
   | 'station'
   | 'missions'
   | 'orders'
@@ -113,6 +115,7 @@ type Panel =
   | null
 type Confirm = { title: string; detail: string; fn: () => Promise<void> }
 const commands = [
+  { id: 'chain', name: '开发接力 · 拆解、实现、并行审查与验收', icon: Waypoints, key: '7' },
   { id: 'station', name: '星港驿站 · 执行审批、待发队列与工作回顾', icon: ShieldCheck, key: '6' },
   { id: 'missions', name: '任务追踪 · 查看进度与汇报', icon: Radio, key: 'u' },
   { id: 'orders', name: '已发指令 · 查看原文和回复', icon: SendHorizontal, key: 'l' },
@@ -463,6 +466,15 @@ function App() {
   )
   const approvals = useApprovals(online && data.write && !prefs.privateMode)
   const [quiet, snooze] = useState('')
+  const chain = useChain(
+    agents,
+    orders,
+    live,
+    watch,
+    refresh,
+    notify,
+    online && data.write && !prefs.privateMode,
+  )
   const latest = orders[0]
   const field = useField(live, orders, watch, refresh)
   const missions = useMissions(orders, live, sessions, refresh)
@@ -638,7 +650,8 @@ function App() {
   }
   function open(p: Panel) {
     if (p === 'chat' && panel !== 'chat') {
-      returnRoom.current = realms.some((d) => d.id === panel) ? panel : null
+      returnRoom.current =
+        panel === 'chain' || panel === 'station' || realms.some((d) => d.id === panel) ? panel : null
       backToVault.current = panel === 'vault'
       backToOrders.current = panel === 'orders'
     }
@@ -1035,7 +1048,8 @@ function App() {
     lock(true)
     try {
       await confirm.fn()
-      if (confirm.title.startsWith('预设权限 · ')) notify('将在首次发送时设置权限')
+      if (confirm.title === '重置接力') notify('已清空接力计划')
+      else if (confirm.title.startsWith('预设权限 · ')) notify('将在首次发送时设置权限')
       else if (confirm.title !== '压缩上下文')
         notify(
           confirm.title === '派发协作任务'
@@ -1366,6 +1380,12 @@ function App() {
               <b>{approvals.items.length + turnQueue.tickets.length}</b>
             )}
           </button>
+          {chain.planStarted && (
+            <button className="ico stationKey" title="开发接力 · 7" onClick={() => open('chain')}>
+              <Waypoints />
+              {!!(chain.active + chain.waiting) && <b>{chain.active + chain.waiting}</b>}
+            </button>
+          )}
           <Clock />
           <span className="rule" />
           <button className="ico audio" title={prefs.audio ? '关闭音效' : '开启音效'} onClick={toggleSound}>
@@ -1720,6 +1740,15 @@ function App() {
             close()
           }}
           go={visit}
+          plan={
+            online && data.write && !prefs.privateMode
+              ? (root, scope) => {
+                  if (chain.planStarted || chain.goal.trim()) return notify('已有接力计划，按 7 继续或重置')
+                  chain.edit('项目目录 ' + JSON.stringify(root) + '\n参考范围 ' + scope + '\n目标与验收标准 ')
+                  open('chain')
+                }
+              : undefined
+          }
           bounties={(project) => enterRealm('bounties', project)}
           study={(path) => enterRealm('academy', path)}
           ask={online && data.write && selected ? askAbout : undefined}
@@ -1769,9 +1798,22 @@ function App() {
           close={close}
         />
       )}
+      {panel === 'chain' && (
+        <ChainRoom
+          chain={chain}
+          agents={agents}
+          sessions={sessions}
+          write={online && data.write}
+          confirm={confirmAction}
+          resume={resume}
+          close={close}
+          privateMode={prefs.privateMode}
+        />
+      )}
       {panel === 'crew' && (
         <Crew
-          selected={selected?.id}
+          plan={() => open('chain')}
+          selected={selected && !standby(selected.id) ? selected.id : ''}
           agents={agents.filter((a) => !standby(a.id))}
           members={squad.filter((id) => !standby(id))}
           apply={formation}
@@ -2179,7 +2221,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 5.5.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 5.6.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

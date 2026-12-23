@@ -263,6 +263,7 @@ export function Facility({
   ask,
   study,
   bounties,
+  plan,
   review,
   engineerName,
   isEngineer,
@@ -278,6 +279,7 @@ export function Facility({
   ask?: (path: string, dir: boolean) => void
   study: (path: string) => void
   bounties: (project: string) => void
+  plan?: (root: string, scope: string) => void
   review?: (path: string, scope?: string) => void
   engineerName?: string
   isEngineer: boolean
@@ -817,6 +819,7 @@ export function Facility({
           close={() => versions(false)}
           study={study}
           bounties={bounties}
+          plan={plan}
         />
       )}
       {file && (

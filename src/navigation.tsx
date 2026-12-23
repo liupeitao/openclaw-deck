@@ -258,6 +258,7 @@ export function Instruments({
   )
 }
 export function Crew({
+  plan,
   agents,
   selected,
   members,
@@ -267,6 +268,7 @@ export function Crew({
   dispatch,
 }: {
   agents: Agent[]
+  plan: () => void
   selected: string
   members: string[]
   apply: (ids: string[]) => void
@@ -285,6 +287,9 @@ export function Crew({
   return (
     <Modal title="协作小队  /  最多 4 位智能体" onClose={close} variant="crew">
       <div className="tools">
+        <button className="btn" onClick={plan}>
+          开发接力 <kbd>7</kbd>
+        </button>
         <SearchBox value={q} change={query} hint="搜索成员 · ↑ ↓ 定位 · Enter 加入或离队" />
       </div>
       <div className="squadstrip">
