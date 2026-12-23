@@ -29,7 +29,7 @@ export async function connect(handlers, readonly = false) {
     clientName: 'cli',
     mode: 'cli',
     clientDisplayName: 'OpenClaw Deck',
-    clientVersion: '5.7.0',
+    clientVersion: '5.8.0',
     caps: ['tool-events'],
     role: 'operator',
     scopes: readonly ? ['operator.read'] : ['operator.read', 'operator.write', 'operator.cron'],

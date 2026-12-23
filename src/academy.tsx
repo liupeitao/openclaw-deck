@@ -28,6 +28,7 @@ import {
   type Report,
   type Mode,
 } from './courseGraph'
+import { StudyLab } from './studyLab'
 import { MindMap } from './mindMap'
 import { api, matches } from './api'
 import { Modal, SearchBox, Empty } from './ui'
@@ -67,6 +68,7 @@ const modes = [
   ['calls', '调用链', GitFork],
 ] as const
 function Course({
+  privateMode,
   data,
   back,
   prepare,
@@ -76,6 +78,7 @@ function Course({
   receiver,
   reduced,
 }: {
+  privateMode: boolean
   data: Report
   back: () => void
   prepare: Prepare
@@ -90,7 +93,7 @@ function Course({
   const [wide, setWide] = useState(false)
   const [lessonPath, setLesson] = useState(() => {
     try {
-      return localStorage.getItem(key)
+      return privateMode ? null : localStorage.getItem(key)
     } catch {
       return null
     }
@@ -118,7 +121,7 @@ function Course({
   const sourceLine = fn?.line
   const [filter, search] = useState(''),
     [cursor, highlight] = useState(0)
-  const [sheet, expand] = useState<'route' | 'passage' | 'notes' | 'chapters' | 'graph'>()
+  const [sheet, expand] = useState<'route' | 'passage' | 'notes' | 'chapters' | 'graph' | 'lab'>()
   const [preview, show] = useState<{ path: string; line?: number }>()
   const [message, say] = useState('')
   const [excerpt, read] = useState<{ path: string; body: string }>()
@@ -206,7 +209,7 @@ function Course({
     dismiss()
     point(undefined)
     try {
-      localStorage.setItem(key, next.path)
+      if (!privateMode) localStorage.setItem(key, next.path)
     } catch {}
   }
   function open(path: string, line?: number) {
@@ -320,6 +323,11 @@ function Course({
       const cmd = e.ctrlKey || e.metaKey
       if (composing) {
         if (!target.closest('input,textarea,select')) input.current?.focus()
+        return
+      }
+      if (e.altKey && !cmd && e.code === 'KeyQ') {
+        e.preventDefault()
+        if (!e.repeat) toggle('lab')
         return
       }
       if (e.altKey && !cmd && e.key === 'Enter') {
@@ -550,6 +558,10 @@ function Course({
           </button>
         )}
         <div className="lessonRail">
+          <button className="labKey" title="研习室 · Alt+Q" onClick={() => toggle('lab')}>
+            <GraduationCap size={16} />
+            <span>研习</span>
+          </button>
           <button onClick={() => toggle('chapters')} title={step.why}>
             导读 {lesson + 1} / {data.steps.length}
             <ChevronRight size={14} />
@@ -601,6 +613,7 @@ function Course({
                     passage: '本地预读 · 前 40 行',
                     notes: '砚舟标注 · 点击回到图谱',
                     chapters: '导读路线',
+                    lab: '研习室',
                     graph: 'CodeGraph · 解析范围与关键函数',
                   }[sheet]
                 }
@@ -609,6 +622,14 @@ function Course({
                 <X size={19} />
               </button>
             </header>
+            {sheet === 'lab' && (
+              <StudyLab
+                data={data}
+                privateMode={privateMode}
+                show={open}
+                move={(file) => move({ mode: 'links', file, dir: '' })}
+              />
+            )}
             {sheet === 'graph' &&
               (data.graph?.state === 'ready' ? (
                 <>
@@ -733,6 +754,7 @@ function Course({
   )
 }
 export function Academy({
+  privateMode,
   close,
   path,
   choose,
@@ -742,6 +764,7 @@ export function Academy({
   receiver,
   reduced,
 }: {
+  privateMode: boolean
   close: () => void
   path: string
   choose: (s: string) => void
@@ -796,6 +819,7 @@ export function Academy({
   if (path && data?.path === path)
     return (
       <Course
+        privateMode={privateMode}
         data={data}
         hidden={hidden}
         receiver={receiver}

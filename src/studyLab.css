@@ -1,0 +1,52 @@
+.labTabs,
+.labSteps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-block: 12px;
+}
+.studySheet .labTabs button,
+.studySheet .labSteps button {
+  padding: 7px 10px;
+  background: #062238;
+  border-radius: 6px;
+  color: #a6c8dd;
+}
+.labTabs button[aria-pressed='true'],
+.labSteps button[aria-pressed='true'] {
+  box-shadow: inset 0 -2px #f8d69c;
+  color: #f8d69c;
+}
+.labSteps button[data-ok='true'],
+.lab button[data-result='yes'] {
+  color: #86ffe5;
+  background: #51deb722;
+}
+.lab button[data-result='no'] {
+  color: #ffac98;
+  background: #ef614e22;
+}
+.lab select {
+  width: 100%;
+  margin-top: 12px;
+  padding: 8px;
+  color: #c7e7fa;
+  background: #081b30;
+}
+.lab h3 {
+  margin: 14px 0;
+  color: #ffdc94;
+}
+.lab p {
+  line-height: 1.55;
+  font-size: 15px;
+}
+.lessonRail .labKey {
+  color: #ffdc94;
+}
+@media (max-width: 710px) {
+  .lessonRail .labKey span {
+    display: none;
+  }
+}

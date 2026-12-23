@@ -101,6 +101,32 @@ try {
   await page.waitForSelector('.graphStatus[data-state=ready]', { timeout: 50000 })
   await page.waitForTimeout(320)
   await shot('panorama')
+  await key('Alt+q')
+  await page.waitForSelector('.labSteps')
+  await page.locator('.lab .sheetRow').first().click()
+  if (!(await page.locator('.lab [data-result=yes]').count()))
+    await page.locator('.lab .sheetRow').nth(1).click()
+  if (!(await page.locator('.lab [data-result=yes]').count()))
+    await page.locator('.lab .sheetRow').last().click()
+  await page.waitForSelector('.lab [data-result=yes]')
+  await shot('practice')
+  await key('Escape')
+  await page.locator('.labKey').click()
+  await page.waitForSelector('.labSteps button[data-ok=true]')
+  await page.getByText('运行证据', { exact: true }).click()
+  await page
+    .locator('.lab input[type=file]')
+    .setInputFiles({
+      name: 'coverage.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(
+        JSON.stringify({
+          result: [{ url: 'file://' + root + '/src/tide.ts', functions: [{ ranges: [{ count: 1 }] }] }],
+        }),
+      ),
+    })
+  await page.locator('.lab .sheetRow').filter({ hasText: 'src/tide.ts' }).waitFor()
+  await key('Escape')
   await page.locator('.graphStatus').click()
   assert.match(await page.innerText('.graphSummary'), /静态调用/)
   await page.locator('.hubRow').filter({ hasText: 'src/tide.ts' }).first().click()

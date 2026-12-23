@@ -1778,6 +1778,7 @@ function App() {
       {panel === 'range' && <Range close={exitRealm} audio={prefs.audio} reduced={prefs.reduced} />}
       {(panel === 'academy' || (panel === 'chat' && returnRoom.current === 'academy')) && (
         <Academy
+          privateMode={prefs.privateMode}
           receiver={readLesson}
           hidden={panel === 'chat'}
           reduced={prefs.reduced}
@@ -2222,7 +2223,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 5.7.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 5.8.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
