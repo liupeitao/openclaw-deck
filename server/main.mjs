@@ -1,3 +1,4 @@
+import { approvalChannel } from './approvals.mjs'
 import { connect, cronWrite, compactSession, fullAccess } from './gateway.mjs'
 import { Board, safeError } from './board.mjs'
 import { serve } from './http.mjs'
@@ -31,6 +32,7 @@ function logReader() {
     })
 }
 const board = new Board({ cronWrite, compactSession, fullAccess, audit, readonly, receipts: logReader() })
+if (!readonly) board.approval = approvalChannel(connect, () => board.emit('change', { approvals: true }))
 const options = {
   board,
   root,
@@ -66,6 +68,7 @@ async function start() {
 start()
 for (const sig of ['SIGINT', 'SIGTERM'])
   process.on(sig, () => {
+    board.approval?.stop()
     board.client?.stop()
     app.close()
     process.exit()

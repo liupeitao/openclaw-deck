@@ -44,6 +44,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
+[星港驿站验证](../evidence/station-5.4.0.md)覆盖审批、队列恢复以及 Ken 路由。
+
 [v5.3.0 会话验证](../evidence/conversation-5.3.0.md)覆盖分页、分组、权限、连续发送、搜索和飞行。浏览器测试走[模拟网关](../tests/conversation.mjs)，[隔离网关测试](../tests/gateway.mjs)以临时 HOME 和本地模拟模型验证真实协议。
 
 [v5.2.0 索引验证](../evidence/codegraph-5.2.0.md)使用锁文件中的 CodeGraph 平台包。[解析测试](../tests/codegraph.test.mjs)会启动受限的 Node 子进程，需要保留对应平台的 optional 依赖。不要在被分析的仓库安装依赖。

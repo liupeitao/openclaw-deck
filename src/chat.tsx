@@ -4,6 +4,9 @@ import { readChat } from './readKeys'
 import { accept, checkFiles } from '../server/formats.mjs'
 import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachments'
 import './conversation.css'
+import { Bookmark, Search } from 'lucide-react'
+import { MessageIndex, markOf, useReading } from './readerIndex'
+import { TicketActions } from './station'
 import type { TurnQueue } from './turnQueue'
 import { Paperclip, FolderOpen, Shield, GitBranch, ListOrdered, CornerDownLeft } from 'lucide-react'
 import { lists } from './cache'
@@ -139,7 +142,7 @@ export function Chat({
 }) {
   const { agent, session: s } = thread
   const lecturer = agent.id === 'yanzhou'
-  const engineer = isEngineer(agent.id)
+  const engineer = agent.id === 'ken'
   const draftKey = s?.id || thread.draft || agent.id
   const [text, setText] = useState(drafts.get(draftKey) || '')
   const {
@@ -169,19 +172,46 @@ export function Chat({
     }
   })
   const [turn, focusTurn] = useState<number | null>(null)
+  const [indexOpen, find] = useState(false)
+  const reading = useReading((s?.id || 'new') + '.' + s?.generation, queue.privateMode)
+  function jumpTo(m: Msg) {
+    find(false)
+    const index = messages.indexOf(m)
+    const n = messages.slice(0, index + 1).filter((x) => x.role === 'user').length - 1
+    sticky.current = false
+    setFollow(false)
+    if (n < 0) expand(messages.length)
+    focusTurn(n < 0 ? null : n)
+    requestAnimationFrame(() => {
+      const el = scroller.current
+      el?.focus({ preventScroll: true })
+      const target = el?.querySelector<HTMLElement>('[data-index="' + index + '"]')
+      target?.scrollIntoView({ block: 'center' })
+      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+        target?.animate([{ backgroundColor: '#39e4e53b' }, { backgroundColor: 'transparent' }], {
+          duration: 1500,
+        })
+    })
+  }
+  const pages = useRef(0)
   const located = useRef(false)
   useEffect(() => {
     if (!thread.turn || located.current || loading || !messages.length) return
     const turns = messages.filter((m) => m.role === 'user')
     const n = turns.findIndex((m) => m.time === thread.turn!.time && m.text === thread.turn!.text)
-    if (n < 0 && syncing) return
+    if (n < 0 && (syncing || paging)) return
+    if (n < 0 && older && !error && pages.current < 8) {
+      pages.current++
+      void loadOlder()
+      return
+    }
     located.current = true
     if (n >= 0) {
       sticky.current = false
       focusTurn(n)
       if (scroller.current) scroller.current.scrollTop = 0
     } else notify('最近记录已变化，未找到对应轮次')
-  }, [loading, syncing, messages, thread.turn])
+  }, [loading, syncing, messages, thread.turn, paging, older, error])
   function scale(n: number) {
     const value = Math.min(23, Math.max(15, size + n))
     zoom(value)
@@ -214,14 +244,16 @@ export function Chat({
   const blocked =
     !s &&
     !model &&
-    engineer &&
+    isEngineer(agent.id) &&
     agent.codexBlocked?.filter((id) =>
       id === 'openai' ? agent.modelId?.startsWith('openai/') : agent.runtime === 'codex',
     )
   const thought = thinking || chosen?.thinking || base.thinking
   const items: Record<Pick, Choice[]> = {
     permission: permissions,
-    agent: agents.map((a) => ({ id: a.id, label: a.name, detail: a.id + ' · ' + (a.model || '默认模型') })),
+    agent: agents
+      .filter((a) => !isEngineer(a.id))
+      .map((a) => ({ id: a.id, label: a.name, detail: a.id + ' · ' + (a.model || '默认模型') })),
     model: [
       { id: '', label: '保持当前模型', detail: base.modelId || base.model || '网关默认' },
       ...models.map((m) => ({
@@ -292,7 +324,7 @@ export function Chat({
     } else think(id)
     requestAnimationFrame(() => input.current?.focus())
   }
-  function branch() {
+  function branch(quote?: Msg) {
     if (!s?.generation || restricted || posting) return notify('请选择一个可写的父会话')
     confirmAction(
       '新建子会话',
@@ -300,7 +332,7 @@ export function Chat({
         (permissions.find((p) => p.id === permission)?.label || '未知') +
         '」。' +
         (permission === 'full' ? '可在任意目录执行命令，无需审核。' : '') +
-        '保留父会话，不复制历史消息。',
+        (quote ? '仅把所选消息前 6000 字引用到新草稿，确认后仍需手动发送。' : '保留父会话，不复制历史消息。'),
       async () => {
         const res = await api('create', {
           agent: agent.id,
@@ -310,6 +342,13 @@ export function Chat({
           confirm: true,
           requestId: requestId(),
         })
+        if (quote)
+          drafts.set(
+            res.id,
+            '引用父会话中的消息（仅供参考）\n> ' +
+              quote.text.slice(0, 6000).replaceAll('\n', '\n> ') +
+              '\n\n',
+          )
         child({
           id: res.id,
           generation: res.generation,
@@ -337,7 +376,7 @@ export function Chat({
         : [...messages].reverse().find((m) => m.role === 'assistant' && !!m.text)?.text || '',
     )
   }
-  const restricted = !write || !!s?.readOnly
+  const restricted = isEngineer(agent.id) || !write || !!s?.readOnly
   const pickerFile = useRef<HTMLInputElement>(null)
   const [uploads, attach] = useState<File[]>([])
   const [shelf, listFiles] = useState(false)
@@ -368,6 +407,8 @@ export function Chat({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        indexOpen ||
+        document.querySelector('dialog.stationEdit[open]') ||
         picker ||
         file ||
         shelf ||
@@ -378,6 +419,11 @@ export function Chat({
         document.querySelector('dialog.confirm[open]')
       )
         return
+      if (s && (e.ctrlKey || e.metaKey) && e.code === 'KeyF' && !e.altKey) {
+        e.preventDefault()
+        find(true)
+        return
+      }
       if (e.altKey && e.code === 'ArrowUp') {
         e.preventDefault()
         move(-1)
@@ -443,6 +489,8 @@ export function Chat({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [
+    indexOpen,
+    s?.id,
     picker,
     file,
     shelf,
@@ -563,7 +611,7 @@ export function Chat({
       }
       const followUp = via || mode
       if ((busy || waiting.length) && followUp === 'queue') {
-        queue.add(outgoing)
+        queue.add({ ...outgoing, agent: agent.id })
         lastReq.current.key = ''
         edit('')
         attach([])
@@ -667,7 +715,7 @@ export function Chat({
   const [renderCount, expand] = useState(12)
   const hidden = turn === null ? Math.max(0, stages.length - renderCount) : 0
   useEffect(() => {
-    if (!hidden) return
+    if (!hidden || renderCount >= 120) return
     const handle = window.setTimeout(() => expand((n) => n + 10), 75)
     return () => window.clearTimeout(handle)
   }, [hidden, turn])
@@ -690,10 +738,24 @@ export function Chat({
         <Note key={rowKey(m)} text={m.text} />
       ) : (
         m && (
-          <div className={'msg ' + m.role} key={rowKey(m)}>
+          <div data-index={i} data-mark={markOf(m)} className={'msg ' + m.role} key={rowKey(m)}>
             <div className="who">
               <b>{m.role === 'user' ? '你' : agent.name}</b>
               <time>{time(m.time, true)}</time>
+              {s && (
+                <button
+                  title={reading.marks.includes(markOf(m)) ? '移除书签' : '添加书签'}
+                  aria-pressed={reading.marks.includes(markOf(m))}
+                  onClick={() => reading.toggle(m)}
+                >
+                  <Bookmark size={14} fill={reading.marks.includes(markOf(m)) ? 'currentColor' : 'none'} />
+                </button>
+              )}
+              {s?.generation && !restricted && (
+                <button disabled={posting} title="引用此消息新建子会话" onClick={() => branch(m)}>
+                  <GitBranch size={14} />
+                </button>
+              )}
               <button title="复制" onClick={() => copy(m)}>
                 <Copy size={13} />
               </button>
@@ -709,7 +771,20 @@ export function Chat({
         )
       ),
     )
-  }, [rows, s, agent.name, preview, copy, lecturer, toMap])
+  }, [
+    rows,
+    s,
+    agent.name,
+    preview,
+    copy,
+    lecturer,
+    toMap,
+    reading.marks,
+    restricted,
+    posting,
+    permission,
+    queue.privateMode,
+  ])
   const anchor = useRef<number | undefined>(undefined)
   function earlier() {
     if (!older || paging) return
@@ -732,16 +807,7 @@ export function Chat({
     if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }, [])
   // The dialog opens in a passive effect. Cached rows have no layout until showModal().
-  useEffect(followTail, [
-    messages,
-    live?.tools,
-    loading,
-    turn,
-    hidden,
-    followTail,
-    waiting.length,
-    busy,
-  ])
+  useEffect(followTail, [messages, live?.tools, loading, turn, hidden, followTail, waiting.length, busy])
   function updateFollow(el: HTMLDivElement) {
     // When reading from the keyboard, even one step up should pause live following.
     const threshold = el.matches(':focus-within') ? 4 : 84
@@ -761,16 +827,24 @@ export function Chat({
       : '等待指令'
   const stateLabel = s?.title || '新建会话'
   function back() {
+    if (!posting && s && scroller.current) reading.remember(scroller.current, turn === null && sticky.current)
     if (!posting) close()
   }
   return (
-    <Modal
-      title={agent.name + '  /  ' + (s?.title || '新建会话')}
-      variant="chat"
-      onClose={() => {
-        if (!posting) close()
-      }}
-    >
+    <Modal title={agent.name + '  /  ' + (s?.title || '新建会话')} variant="chat" onClose={back}>
+      {indexOpen && (
+        <MessageIndex
+          messages={messages}
+          marks={reading.marks}
+          last={reading.last}
+          older={!!older}
+          error={error}
+          paging={paging}
+          load={loadOlder}
+          close={() => find(false)}
+          go={jumpTo}
+        />
+      )}
       <div className="stage" data-busy={!!busy}>
         <button className="backWorld" onClick={back} disabled={posting}>
           <ChevronLeft size={17} />
@@ -824,6 +898,11 @@ export function Chat({
             <h2 className="crop fill" title={stateLabel}>
               {agent.name} <span> / {stateLabel}</span>
             </h2>
+            {s && (
+              <button className="ico indexKey" title="检索对话与书签 · Ctrl+F" onClick={() => find(true)}>
+                <Search size={16} />
+              </button>
+            )}
             <button disabled={posting} title="查看已发指令" className="travel ordersLink" onClick={outbox}>
               已发指令
             </button>
@@ -1109,6 +1188,7 @@ export function Chat({
                   >
                     {t.sending ? '发送中' : busy ? '立即补充' : '现在发送'}
                   </button>
+                  <TicketActions queue={queue} ticket={t} />
                   <button title="移出队列" disabled={t.sending} onClick={() => queue.remove(t)}>
                     <X size={14} />
                   </button>
@@ -1167,7 +1247,7 @@ export function Chat({
                 className="branchBtn"
                 title="新建子会话 · /branch"
                 aria-label="新建子会话"
-                onClick={branch}
+                onClick={() => branch()}
                 disabled={restricted || posting || !s.generation}
               >
                 <GitBranch />

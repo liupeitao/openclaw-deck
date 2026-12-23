@@ -194,6 +194,10 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         for (const piece of parts) {
           if (piece.startsWith('event: change')) {
             const change = JSON.parse(piece.split('\ndata: ')[1])
+            if (change.approvals) {
+              window.dispatchEvent(new Event('deck-approvals'))
+              continue
+            }
             if (change.reconnected) clearReads()
             else if (!change.jobs && !change.skills) expireLists(change.agent, change.id)
             if (change.skills) {

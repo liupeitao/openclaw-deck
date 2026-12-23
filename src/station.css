@@ -1,0 +1,223 @@
+.stationKey {
+  position: relative;
+}
+.stationKey b {
+  position: absolute;
+  background: #f9c373;
+  color: #09213a;
+  top: -2px;
+  right: -4px;
+  border-radius: 20px;
+  min-width: 16px;
+  font: 700 12px/16px sans-serif;
+}
+dialog.station {
+  width: min(920px, 95vw);
+  height: min(740px, 92dvh);
+}
+.stationTabs,
+.stationOps,
+.stationStats {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.stationTabs {
+  border-bottom: 1px solid #6ecef52b;
+  background: #08203970;
+  padding: 0 20px;
+  gap: 15px;
+}
+.stationTabs button,
+.stationOps button:not(.btn, .ico) {
+  display: flex;
+  align-items: center;
+  color: #acc6dc;
+  gap: 7px;
+  min-height: 32px;
+  padding: 6px;
+  border-radius: 6px;
+  font-size: 14px;
+}
+.stationTabs button {
+  flex: 1;
+  justify-content: center;
+  min-height: 48px;
+  border-bottom: 2px solid transparent;
+  border-radius: 0;
+}
+.station button[aria-pressed='true'],
+.stationOps button:hover,
+.stationTabs button:hover {
+  color: #7feeff;
+  background: #4adfff0d;
+  border-color: #76edff;
+}
+.stationBody {
+  padding: 18px 26px 26px;
+  min-height: 0;
+  flex: 1;
+  background: radial-gradient(ellipse at 0% 5%, #2ec4b411, transparent 58%);
+}
+.stationOps {
+  margin: 0 0 12px;
+}
+.stationOps:last-child {
+  margin: 14px 0 0;
+}
+.stationBody small,
+.stationBody .hint,
+.stationBody time,
+.stationEdit small {
+  display: block;
+  color: #a6bfd3;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.stationBody article {
+  border: 1px solid #79ddfe30;
+  border-left: 3px solid #79ddfe70;
+  background: #061b30a8;
+  margin-block: 12px;
+  padding: 16px 19px;
+  border-radius: 9px;
+  overflow-wrap: anywhere;
+}
+.stationBody article p,
+.stationBody pre,
+.confirm p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+.stationBody pre {
+  background: #030e1c;
+  padding: 14px;
+  color: #ffdd97;
+  line-height: 1.7;
+  border-radius: 6px;
+  max-height: 38vh;
+  overflow: auto;
+}
+.confirm p {
+  max-height: 55vh;
+  overflow: auto;
+}
+.stationBlank {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 12px;
+  color: #a2bed4;
+  min-height: 260px;
+  text-align: center;
+  font-size: 14px;
+}
+.stationBlank svg {
+  color: #6bedd6;
+  filter: drop-shadow(0 0 20px #58ffdea0);
+}
+.stationBlank strong {
+  color: #e5f6ff;
+  font-size: 19px;
+}
+.stationStats {
+  margin: 18px 0;
+  padding: 16px;
+  border-block: 1px solid #9eddfe30;
+  justify-content: space-around;
+  font-size: 13px;
+  color: #aac6dc;
+  background: linear-gradient(120deg, #50e5da0e, #4da2ff12);
+}
+.stationStats strong {
+  display: block;
+  color: #8efbe6;
+  font-size: 26px;
+}
+.stationBody .row {
+  width: 100%;
+  margin-top: 5px;
+  font-size: 14px;
+}
+.stationEdit textarea {
+  background: #03172d;
+  color: #def5ff;
+  resize: vertical;
+  min-height: 105px;
+  border: 1px solid #78e1ff52;
+  padding: 14px;
+  margin: 18px;
+  border-radius: 9px;
+  font: inherit;
+}
+.stationEdit small {
+  padding-inline: 19px;
+}
+@media (max-width: 760px) {
+  .stationTabs {
+    padding: 0;
+    gap: 0;
+  }
+  .stationTabs button {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .stationTabs kbd,
+  .stationTabs svg,
+  .stationBody .row time {
+    display: none;
+  }
+  .stationBody {
+    padding: 12px;
+  }
+  .stationBody article {
+    padding: 12px;
+  }
+  .stationBody .stationOps {
+    gap: 6px;
+  }
+}
+dialog.messageIndex {
+  height: min(75dvh, 670px);
+  width: min(810px, 94vw);
+}
+.messageIndex label.search {
+  flex: none;
+  margin: 14px 18px 0;
+}
+.messageIndex .stationOps {
+  margin: 8px 18px;
+}
+.messageIndex .row {
+  padding-block: 12px;
+  gap: 12px;
+  text-align: left;
+}
+.messageIndex small {
+  display: block;
+  color: #9ebbd6;
+  line-height: 1.75;
+  font-size: 13px;
+}
+.messageIndex mark {
+  color: #ffdc94;
+  background: #f4c1611f;
+}
+.messageIndex .row .fill > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.messageIndex button[aria-pressed='true'],
+.speech .who button[aria-pressed='true'] {
+  color: #ffdc94;
+}
+.speech .speechTitle .indexKey {
+  display: inline-flex;
+}
+.speech .log .msg:nth-last-child(n + 60) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 110px;
+}

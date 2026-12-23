@@ -22,6 +22,7 @@ const buildGroups = (engineer: string) => [
       ['F8', '性能监视器 · 帧率、绘制调用、内存、同步耗时和缓存命中率'],
       ['/ · Ctrl K', '全局搜索与命令'],
       ['1 · 2 · 3', '甲板、智能体、会话'],
+      ['6', '星港驿站 · Alt 1–3 切换审批、待发队列、工作回顾'],
       ['4 · 5', '定时任务、实时动态'],
       ['Ctrl F', '选中当前搜索词'],
       ['↑ ↓ · Enter', '在列表中选择、打开'],
@@ -34,6 +35,7 @@ const buildGroups = (engineer: string) => [
     MessageCircle,
     'Alt L 阅读记录，Alt I 回到输入框。阅读快捷键只在记录区生效。',
     [
+      ['Ctrl F', '检索对话、书签与上次阅读位置，可分批向前查找'],
       ['Alt L · Alt I', '阅读对话、返回输入框'],
       ['J · K', '向下、向上滚动三行'],
       ['D · U', '向下、向上翻半屏'],
@@ -169,7 +171,7 @@ const buildGroups = (engineer: string) => [
   ],
 ] as const
 const norm = (s: string) => s.toLowerCase().replace(/[\s+·]/g, '')
-export function Help({ close, engineer = 'Clawdex' }: { close: () => void; engineer?: string }) {
+export function Help({ close, engineer = 'Ken' }: { close: () => void; engineer?: string }) {
   const groups = buildGroups(engineer)
   const [tab, set] = useState(0),
     [q, search] = useState('')

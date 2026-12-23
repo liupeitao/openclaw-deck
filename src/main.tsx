@@ -4,7 +4,7 @@ import { Help } from './help'
 import { cacheEnabled, clearReads, lists, historyReads } from './cache'
 import { Vault, warmAgent, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
-import { findEngineer } from '../server/codex.mjs'
+import { findEngineer, isEngineer as standby } from '../server/codex.mjs'
 import { hubs, type WorkSite } from './atlas'
 import { Bounties } from './bounties'
 import { Academy } from './academy'
@@ -14,6 +14,8 @@ import { Atlas, Crew, Instruments } from './navigation'
 import { Map as MapIcon, Waypoints, PlaneTakeoff } from 'lucide-react'
 import type { Flight } from './atlas'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Station, useApprovals } from './station'
+import { ShieldCheck } from 'lucide-react'
 import { useTurnQueue } from './turnQueue'
 import { createRoot } from 'react-dom/client'
 import {
@@ -90,6 +92,7 @@ import './reading.css'
 
 type Panel =
   | Realm
+  | 'station'
   | 'missions'
   | 'orders'
   | 'vault'
@@ -110,6 +113,7 @@ type Panel =
   | null
 type Confirm = { title: string; detail: string; fn: () => Promise<void> }
 const commands = [
+  { id: 'station', name: '星港驿站 · 执行审批、待发队列与工作回顾', icon: ShieldCheck, key: '6' },
   { id: 'missions', name: '任务追踪 · 查看进度与汇报', icon: Radio, key: 'u' },
   { id: 'orders', name: '已发指令 · 查看原文和回复', icon: SendHorizontal, key: 'l' },
   { id: 'atlas', name: '星港地图 · 全舆图与自动导航', icon: MapIcon, key: 'm' },
@@ -448,7 +452,17 @@ function App() {
       }
     })
   }
-  const turnQueue = useTurnQueue(live, sessions, online && data.write, watch, refresh, notify)
+  const turnQueue = useTurnQueue(
+    live,
+    sessions,
+    online && data.write,
+    watch,
+    refresh,
+    notify,
+    prefs.privateMode,
+  )
+  const approvals = useApprovals(online && data.write && !prefs.privateMode)
+  const [quiet, snooze] = useState('')
   const latest = orders[0]
   const field = useField(live, orders, watch, refresh)
   const missions = useMissions(orders, live, sessions, refresh)
@@ -499,7 +513,12 @@ function App() {
     !flight?.target &&
     !typing &&
     !field.posting
-  const returning = readingReport || (canReport ? currentReport : undefined)
+  const alert =
+    canReport &&
+    !readingReport &&
+    !field.route &&
+    approvals.items.find((o) => o.stamp !== quiet && agents.some((a) => a.id === o.agent))
+  const returning = readingReport || (canReport && !alert ? currentReport : undefined)
   useEffect(() => {
     if (visibleReply && !returning)
       rememberReply((old) => (old.includes(visibleReply) ? old : [...old.slice(-99), visibleReply]))
@@ -665,6 +684,11 @@ function App() {
   function start(agent = selected, submit = false) {
     if (!agent) {
       notify('请先连接网关')
+      return
+    }
+    if (standby(agent.id)) {
+      dossier(agent, 'sessions')
+      notify('Clawdex 待机中 · Alt+C 呼叫 Ken')
       return
     }
     if (online && !data.write) {
@@ -867,6 +891,7 @@ function App() {
   }
   function askAbout(path: string, dir: boolean, target = selected) {
     if (!target || !online || !data.write) return
+    if (standby(target.id)) return notify('Clawdex 待机中 · Alt+C 呼叫 Ken')
     if (drafts.get(target.id)?.trim()) {
       notify(target.name + ' 已有草稿，请先处理再关联项目')
       return
@@ -931,6 +956,7 @@ function App() {
     close()
   }
   function dispatch(ids: string[], task: string) {
+    if (ids.some(standby)) return notify('Clawdex 正在待机，请先调整小队成员')
     confirmAction(
       '派发协作任务',
       '向 ' +
@@ -1328,6 +1354,16 @@ function App() {
             <i />
             <span>{online ? info : '连接状态'}</span>
           </button>
+          <button
+            className="ico stationKey"
+            title="星港驿站 · 审批、队列、回顾 · 6"
+            onClick={() => open('station')}
+          >
+            <ShieldCheck />
+            {(approvals.items.length || turnQueue.tickets.length) > 0 && (
+              <b>{approvals.items.length + turnQueue.tickets.length}</b>
+            )}
+          </button>
           <Clock />
           <span className="rule" />
           <button className="ico audio" title={prefs.audio ? '关闭音效' : '开启音效'} onClick={toggleSound}>
@@ -1537,6 +1573,41 @@ function App() {
           resume={resume}
         />
       )}
+      {panel === 'station' && (
+        <Station
+          approvals={approvals}
+          queue={turnQueue}
+          orders={orders}
+          sessions={sessions}
+          write={online && data.write}
+          resume={resume}
+          inspect={showOrders}
+          close={close}
+          confirm={confirmAction}
+          notify={notify}
+        />
+      )}
+      {alert && (
+        <div
+          className="returnSignal fieldBalloon warning"
+          ref={reportRef}
+          data-agent={alert.agent}
+          data-report={alert.stamp}
+        >
+          <div className="floatName">
+            <ShieldCheck size={16} />
+            <b>{alert.agent}</b>
+            <small>等待审批</small>
+            <button aria-label="稍后查看" onClick={() => snooze(alert.stamp)}>
+              <X size={15} />
+            </button>
+          </div>
+          <button className="floatCopy" onClick={() => open('station')}>
+            <strong>有一条命令需要你确认</strong>
+            <span>查看执行目录与命令 · 6</span>
+          </button>
+        </div>
+      )}
       {returning && (
         <ReturnSignal
           key={returning.ref}
@@ -1552,7 +1623,7 @@ function App() {
           waiting={missions.pending.length}
         />
       )}
-      {!returning && !panel && !hidden && !flat && !flight?.trial && bubbleAgent && (
+      {!alert && !returning && !panel && !hidden && !flat && !flight?.trial && bubbleAgent && (
         <div
           ref={floatingRef}
           data-agent={bubbleAgent.id}
@@ -1618,7 +1689,7 @@ function App() {
           inspect={inspect}
           greet={() => world.current?.jump()}
           privateMode={prefs.privateMode}
-          write={online && data.write}
+          write={online && data.write && !standby(subject.id)}
           open={(a, page) => dossier(a, page, a === subject ? book.target : undefined)}
           close={close}
           select={selectAgent}
@@ -1693,8 +1764,8 @@ function App() {
       {panel === 'crew' && (
         <Crew
           selected={selected?.id}
-          agents={agents}
-          members={squad}
+          agents={agents.filter((a) => !standby(a.id))}
+          members={squad.filter((id) => !standby(id))}
           apply={formation}
           close={close}
           write={!dispatching && online && data.write}
@@ -2100,7 +2171,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 5.3.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 5.4.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -2184,6 +2255,7 @@ function App() {
                         send: '发送',
                         compact: '压缩上下文',
                         relay: '转达',
+                        approval: '执行审批',
                         abort: '停止',
                         toggle: '切换任务',
                         run: '运行任务',

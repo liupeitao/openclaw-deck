@@ -1,3 +1,4 @@
+import { Approvals } from './approvals.mjs'
 import { Bounties } from './bounties.mjs'
 import { fileURLToPath } from 'node:url'
 import { GraphJobs } from './codegraph.mjs'
@@ -50,6 +51,7 @@ export class Board {
     fullAccess,
     readonly = false,
   } = {}) {
+    this.approvals = new Approvals()
     this.cronWrite = cronWrite
     this.compactSession = compactSession
     this.fullAccess = fullAccess
@@ -296,7 +298,7 @@ export class Board {
           ...levelInfo(s),
           tokens: s.totalTokens,
           budget: s.contextTokens,
-          readOnly: !!s.sendDisabledReason || !!s.archived,
+          readOnly: isEngineer(s.agentId || s.key.split(':')[1]) || !!s.sendDisabledReason || !!s.archived,
         }
         this.sessions.set(id, {
           key: s.key,
@@ -539,6 +541,7 @@ export class Board {
       }
     }
     check(!this.readonly && this.scopes?.includes('operator.write'), '当前为只读模式')
+    if (action === 'approvals') return this.approvals.handle(this, b)
     check(
       ['create', 'send', 'relay', 'abort', 'toggle', 'run', 'compact', 'permission', 'group'].includes(
         action,
@@ -546,6 +549,15 @@ export class Board {
       '不支持的操作',
     )
     check(typeof b.requestId === 'string' && /^[a-f0-9-]{36}$/.test(b.requestId))
+    const resting =
+      action === 'create'
+        ? isEngineer(b.agent)
+        : action === 'run' || action === 'toggle'
+          ? isEngineer(job?.effectiveAgentId || job?.agentId)
+          : action !== 'abort' &&
+            (isEngineer(s?.row.agent) ||
+              (action === 'relay' && (isEngineer(b.target) || isEngineer(b.agent))))
+    check(!resting, 'Clawdex 待机中，请选择 Ken 执行开发任务')
     const k = action + b.requestId
     for (const [id, v] of this.recent) if (Date.now() - v.time > 300000) this.recent.delete(id)
     if (this.recent.has(k)) return this.recent.get(k).result

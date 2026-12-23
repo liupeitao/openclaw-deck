@@ -5,6 +5,23 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 
 const { b, sessions } = fixture()
+let pending = [
+  {
+    id: 'sample-review',
+    request: { command: 'npm run test', cwd: '/sandbox/example', agentId: 'nova' },
+    expiresAtMs: Date.now() + 120000,
+  },
+]
+let decisions = 0
+b.approval = {
+  request: async (method, values) => {
+    if (method === 'exec.approval.list') return pending
+    assert.deepEqual(values, { id: 'sample-review', decision: 'deny' })
+    decisions++
+    pending = []
+    return { ok: true }
+  },
+}
 const root = sessions[0]
 Object.assign(root, { key: 'agent:nova:main', displayName: '工作日志', status: 'done', activeRunIds: [] })
 sessions.splice(1)
@@ -43,7 +60,14 @@ b.client.request = async (m, p) => {
     const filtered = sessions.filter(
       (s) => (!p.search || s.displayName.includes(p.search)) && (p.group == null || p.group === s.category),
     )
-    return { sessions: filtered, totalCount: filtered.length, hasMore: false }
+    const start = p.offset || 0,
+      stop = start + p.limit
+    return {
+      sessions: filtered.slice(start, stop),
+      totalCount: filtered.length,
+      hasMore: stop < filtered.length,
+      nextOffset: stop,
+    }
   }
   if (m === 'chat.history') {
     if (p.sessionKey !== root.key) return { messages: [] }
@@ -108,6 +132,17 @@ const submit = async (msg, k = 'Enter') => {
 try {
   await page.goto(app.url)
   await page.waitForSelector('.port .agent')
+  await key('6')
+  await page.getByText('接收审批', { exact: true }).click()
+  await page.getByText('npm run test', { exact: true }).waitFor()
+  await shot('station')
+  await page.getByText('拒绝', { exact: true }).click()
+  assert.equal(decisions, 0)
+  await confirm()
+  assert.equal(decisions, 1)
+  await key('Alt+2')
+  await page.locator('.station .option').click()
+  await key('Escape')
   await key('j')
   await row.first().waitFor()
   const search = page.locator('.vaultSearch input')
@@ -126,6 +161,18 @@ try {
   assert.equal(await page.locator('.mindNote').count(), 2)
   await page.locator('.mindNote summary').first().click()
   await page.locator('.mindNote[open] p').waitFor()
+  await key('Control+f')
+  await page.locator('.messageIndex input').fill('过往记录 12')
+  await page.getByText('再查前 5 页').click()
+  await page.locator('.messageIndex .row').first().waitFor()
+  await key('Enter')
+  await page.locator('.messageIndex').waitFor({ state: 'detached' })
+  await page.locator('.log .msg.user [title="添加书签"]').first().click()
+  await key('Control+f')
+  await page.getByText('书签 1', { exact: true }).click()
+  await page.locator('.messageIndex .row').filter({ hasText: '过往记录 12' }).waitFor()
+  await key('Escape')
+  await page.getByTitle('切换单轮阅读与完整记录').click()
   await key('Alt+PageUp')
   await page.getByText('过往记录 0', { exact: true }).waitFor()
   await key('Alt+r')
@@ -149,6 +196,9 @@ try {
   await submit('/queue 再下一个')
   assert.equal(sends.length, 2)
   await page.locator('.pendingTurns>div').nth(1).waitFor()
+  await page.getByTitle('上移待发消息').last().click()
+  assert.match(await page.locator('.pendingTurns>div').first().innerText(), /再下一个/)
+  await page.getByTitle('下移待发消息').first().click()
   await page.waitForTimeout(170)
   await shot('busy')
   await key('Escape')
@@ -170,11 +220,22 @@ try {
   finish('aborted')
   await page.locator('.pendingTurns .coral').waitFor()
   assert.equal(sends.length, 5)
+  await page.getByTitle('编辑待发消息').click()
+  await page.locator('.stationEdit textarea').fill('刷新后再决定')
+  await page.getByText('保存修改').click()
+  await page.reload()
+  await page.waitForSelector('.port .agent')
+  await key('6')
+  await page.getByText('刷新后再决定', { exact: true }).waitFor()
+  await page.getByText('前往会话').click()
+  await page.locator('.pendingTurns .coral').waitFor()
+  assert.equal(sends.length, 5)
   await page.click('[title="移出队列"]')
   await page.locator('.pendingTurns').waitFor({ state: 'detached' })
-  await box.fill('/branch')
-  await key('Enter')
+  await page.getByTitle('引用此消息新建子会话').first().click()
   await confirm()
+  await page.waitForFunction(() => document.querySelector('.chat textarea')?.value.includes('引用父会话'))
+  assert.equal(sends.length, 5)
   assert.equal(sessions[0].parentSessionKey, root.key)
   assert.equal(sessions[0].category, '航线')
   await key('Escape')
@@ -184,6 +245,23 @@ try {
   await delay(240)
   await shot('tree')
   assert.equal(await row.count(), 2)
+  sessions.splice(
+    1,
+    0,
+    ...Array.from({ length: 99 }, (_, i) => ({
+      ...root,
+      key: 'agent:nova:extra:' + i,
+      sessionId: 'extra-' + i,
+      displayName: '测试记录 ' + i,
+      category: '',
+    })),
+  )
+  await page.reload()
+  await page.waitForSelector('.port .agent')
+  await key('j')
+  await page.getByText('跨页会话树', { exact: true }).click()
+  await page.locator('.nestedSession').waitFor()
+  assert.equal(await row.count(), 101)
   assert.deepEqual(errors, [])
   console.log(
     'Main alias, native group, history, notes, permission, steer, FIFO after leaving chat and child tree passed',

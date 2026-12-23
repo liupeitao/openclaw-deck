@@ -164,6 +164,7 @@ export class Orders {
     }
     row.agent = s.row.agent
     const session = {
+      ...s.row,
       id: row.id,
       agent: row.agent,
       title: s.row.title || row.text?.slice(0, 48) || '原会话',
@@ -178,15 +179,46 @@ export class Orders {
     }
     let history
     try {
-      history = await board.once('orderHistory:' + row.id, async () => {
-        const h = await board.client.request('chat.history', {
-          sessionKey: s.key,
-          limit: 100,
-          toolResultMaxChars: 1,
-          maxBytes: 500000,
-        })
-        return messagesOf(h.messages || [], true)
-      })
+      history = []
+      const seen = new Set()
+      let edge = {}
+      for (let page = 0; page <= 8; page++) {
+        const key = JSON.stringify([row.id, s.sid, edge])
+        if (seen.has(key)) break
+        seen.add(key)
+        const h = await board.once('orderHistory:' + key, () =>
+          board.client.request('chat.history', {
+            sessionKey: s.key,
+            limit: 100,
+            toolResultMaxChars: 1,
+            maxBytes: 500000,
+            ...edge,
+          }),
+        )
+        const sid = h.sessionInfo?.sessionId || h.sessionId
+        if (board.sessions.get(row.id)?.sid !== s.sid || (s.sid && sid && sid !== s.sid))
+          throw Error('原会话已切换')
+        const chunk = messagesOf(h.messages || [], true)
+        history.unshift(...chunk)
+        if (
+          chunk.some(
+            (m) =>
+              m.role === 'user' &&
+              m.time <= row.at + 120000 &&
+              (m.time < row.at - 120000 ||
+                (row.signature
+                  ? stamp(ref + '\n' + m.text.trim()) === row.signature
+                  : row.text
+                    ? m.text.trim() === row.text
+                    : Math.abs(m.time - row.at) < 6000)),
+          )
+        )
+          break
+        if (h.olderCursor) edge = { cursor: h.olderCursor }
+        else if (h.hasMore && h.messages?.length)
+          edge = { offset: h.nextOffset ?? (edge.offset || 0) + h.messages.length }
+        else break
+      }
     } catch {
       return { ...result(), session, notice: '暂时无法读取原会话，可稍后重试。' }
     }

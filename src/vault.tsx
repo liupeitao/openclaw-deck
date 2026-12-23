@@ -655,13 +655,62 @@ export function Vault(p: Props) {
   }, [term, privateMode, offset, list.data, list.error, id, filter, scope])
   // Derived titles (notably 主会话) and localized labels may not exist in gateway search.
   // Never combine a successful response with a different group, agent or page.
+  const [unfold, setUnfold] = useState(false)
+  const [joined, mergePages] = useState<{ base: Records; rows: Session[]; error?: string; more: boolean }>()
+  useEffect(() => {
+    setUnfold(false)
+    mergePages(undefined)
+  }, [term, scope, offset, tab, privateMode, rev])
+  const base = list.data
+  const unfoldHere = unfold && !!base && !offset && lookup && !term && !privateMode && !list.error
+  useEffect(() => {
+    if (!base || !unfoldHere) return
+    let disposed = false
+    async function join(page: Records) {
+      const combined = new Map(page.sessions.map((s) => [s.id, s]))
+      let next = page.next,
+        previous = 0
+      mergePages({ base: page, rows: page.sessions, more: true })
+      try {
+        for (let i = 0; i < 9 && !disposed && next != null && next > previous; i++) {
+          previous = next
+          const extra = await cachedRead<Records>('agentpage', {
+            agent: id,
+            filter,
+            search: '',
+            offset: next,
+          })
+          if (disposed) return
+          for (const row of extra.sessions)
+            if (row.agent === id && !combined.has(row.id)) combined.set(row.id, row)
+          next = extra.next
+        }
+        if (!disposed)
+          mergePages({
+            base: page,
+            rows: Array.from(combined.values()),
+            more: false,
+            error: next != null ? '仅合并前 10 页，可按分组缩小范围' : undefined,
+          })
+      } catch {
+        if (!disposed)
+          mergePages({ base: page, rows: page.sessions, more: false, error: '跨页读取失败，已保留第一页' })
+      }
+    }
+    void join(base)
+    return () => {
+      disposed = true
+    }
+  }, [unfoldHere, base, id, filter])
+  const stitched = unfoldHere && joined?.base === base ? joined : undefined
   const rows = useMemo(() => {
+    if (stitched) return stitched.rows
     if (!list.data) return local
     if (!term) return list.data.sessions
     const combined = new Map(list.data.sessions.map((s) => [s.id, s]))
     for (const row of local) if (!combined.has(row.id)) combined.set(row.id, row)
     return Array.from(combined.values())
-  }, [local, list.data, term])
+  }, [local, list.data, term, stitched])
   const provisional = !list.data && local.length > 0
   const supplemental = list.data && term ? rows.length - new Set(list.data.sessions.map((s) => s.id)).size : 0
   const names = privateMode
@@ -1015,17 +1064,38 @@ export function Vault(p: Props) {
   const pager =
     list.data && (offset || list.data.next != null) ? (
       <div className="turns">
-        <button disabled={!offset} onClick={() => go(Math.max(0, offset - 100))}>
-          <ChevronLeft />
-          上一页
-        </button>
-        <span className="fill">
-          {offset + 1} – {offset + rows.length - supplemental} / {list.data.total}
-        </span>
-        <button disabled={list.data.next == null} onClick={() => go(list.data!.next!)}>
-          下一页
-          <ChevronRight />
-        </button>
+        {lookup && !privateMode && !term && !offset && (
+          <button
+            onClick={() => {
+              setTree(true)
+              setUnfold(!unfoldHere)
+            }}
+          >
+            {unfoldHere ? '还原分页' : '跨页会话树'}
+          </button>
+        )}
+        {!unfoldHere && (
+          <button disabled={!offset} onClick={() => go(Math.max(0, offset - 100))}>
+            <ChevronLeft />
+            上一页
+          </button>
+        )}
+        {unfoldHere ? (
+          <span className="fill">
+            {stitched?.error ||
+              (!stitched || stitched.more ? '正在合并同一筛选下的会话…' : rows.length + ' 条 · 已跨页合并')}
+          </span>
+        ) : (
+          <>
+            <span className="fill">
+              {offset + 1} – {offset + rows.length - supplemental} / {list.data.total}
+            </span>
+            <button disabled={list.data.next == null} onClick={() => go(list.data!.next!)}>
+              下一页
+              <ChevronRight />
+            </button>
+          </>
+        )}
       </div>
     ) : null
   function navigate(e: React.KeyboardEvent<HTMLElement>) {

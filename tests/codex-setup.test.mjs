@@ -6,12 +6,13 @@ import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { blockedPlugins, findEngineer, isEngineer } from '../server/codex.mjs'
 
-test('the shortcut prioritizes Clawdex and still works with a legacy fleet', () => {
+test('coding uses Ken exclusively while the Codex rig stays recognizable', () => {
   const old = { id: 'codex' },
     current = { id: 'clawdex' },
     other = { id: 'pilot', name: 'Clawdex' }
-  assert.equal(findEngineer([other, old, current]), current)
-  assert.equal(findEngineer([other, old]), old)
+  const ken = { id: 'ken' }
+  assert.equal(findEngineer([other, old, current, ken]), ken)
+  assert.equal(findEngineer([other, old, current]), undefined)
   assert.equal(findEngineer([other]), undefined)
   assert.equal(isEngineer(current.id), true)
   assert.equal(isEngineer(other.id), false)

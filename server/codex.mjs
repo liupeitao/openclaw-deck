@@ -6,10 +6,8 @@ export function isEngineer(id) {
 }
 
 export function findEngineer(agents) {
-  for (const id of engineerIds) {
-    const agent = agents.find((a) => a.id === id)
-    if (agent) return agent
-  }
+  // Keep the original Codex rig and history, but never fall back to it for work.
+  return agents.find((agent) => agent.id === 'ken')
 }
 
 // Configuration hints only. This never probes an account or infers login success.

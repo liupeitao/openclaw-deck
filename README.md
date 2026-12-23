@@ -25,7 +25,8 @@
 | 找到某个智能体的记录和能力 | 按 **J** 搜会话，按 **I** 查档案、技能和 MCP 工具 |
 | 同时交给几个人处理 | 按 **G** 组队，最多 4 位成员各自执行，按 **U** 看进度 |
 | 找回发过的指令和交付文件 | 按 **L** 定位原对话，在完整对话中按 **Alt+B** 查附件和产物 |
-| 请 Clawdex 审查代码 | [接入 Clawdex](docs/codex.md) 后按 **Alt+C** 搭话，在项目目录按同一组键起草审查请求 |
+| 处理审批、待发消息和回顾 | 按 **6** 打开[星港驿站](docs/station.md)，在对话按 **Ctrl+F** 查消息、书签 |
+| 请 Ken 审查代码 | [配置好 Ken](docs/codex.md) 后按 **Alt+C** 搭话，在项目目录按同一组键起草审查请求 |
 | 从本机项目开始讨论 | 按 **P** 去项目大厦，或按 **O** 进文件馆，选好文件再起草问题 |
 
 ## Usage
@@ -44,5 +45,5 @@
 
 - [启动与对话](docs/usage.md) · [快捷键速查](docs/keyboard.md) · [档案与转达](docs/agents.md) · [协作与汇报](docs/tasks.md)
 - [书院、悬赏与飞靶](docs/realms.md) · [街区与飞行](docs/city.md) · [附件与预览](docs/files.md) · [权限、缓存与排障](docs/operations.md)
-- [开发与验证](docs/development.md) · [验证记录](evidence/conversation-5.3.0.md) · [美术资源](ASSETS.md)
+- [开发与验证](docs/development.md) · [验证记录](evidence/station-5.4.0.md) · [美术资源](ASSETS.md)
 - [里程碑](MILESTONES.md) · [维护约定](AGENTS.md) · [当前基线](MEMORY.md) · [版本沿革](memory/2026-12-23.md)
