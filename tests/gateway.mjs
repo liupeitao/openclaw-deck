@@ -10,6 +10,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
 import { connect, cronWrite, compactSession, fullAccess } from '../server/gateway.mjs'
 import { Board } from '../server/board.mjs'
+import { approvalChannel } from '../server/approvals.mjs'
 import { testPdf } from './fixture.mjs'
 const root = mkdtempSync(join(tmpdir(), 'deck-test-'))
 const state = join(root, '.openclaw')
@@ -154,6 +155,7 @@ let log = '',
 for (const stream of [child.stderr, child.stdout])
   stream.on('data', (buf) => (log = (log + buf.toString()).slice(-4000)))
 const events = []
+let proposer
 const b = new Board({
   cronWrite,
   compactSession,
@@ -173,6 +175,48 @@ try {
   assert.ok(b.online, b.error)
   const data = await b.overview()
   console.log('Gateway', data.version, b.scopes, data.errors)
+  // This gateway has a disposable HOME and no command executor. Exercise a
+  // denial all the way through the gateway, independently of the model.
+  const notice = Promise.withResolvers()
+  b.approval = approvalChannel(connect, notice.resolve)
+  assert.deepEqual((await b.handle('approvals', {})).items, [])
+  const proposal = randomUUID()
+  await new Promise((resolve, reject) => {
+    connect({ scopes: ['operator.approvals'], caps: [], onHelloOk: resolve, onConnectError: reject }).then(
+      (c) => {
+        proposer = c
+      },
+      reject,
+    )
+  })
+  const pending = proposer
+    .request('exec.approval.request', {
+      id: proposal,
+      host: 'gateway',
+      command: 'echo DECK_APPROVAL',
+      agentId: data.defaultId,
+      timeoutMs: 10000,
+    })
+    .then(
+      (value) => ({ value }),
+      (error) => ({ error }),
+    )
+  const early = await Promise.race([notice.promise, pending])
+  if (early) throw early.error || Error('Approval notice missing')
+  const item = (await b.handle('approvals', {})).items.find((row) => row.id === proposal)
+  assert.ok(
+    item?.allowed.includes('deny') && item.command === 'echo DECK_APPROVAL',
+    'Missing pending command',
+  )
+  assert.ok(
+    (await b.handle('approvals', { id: proposal, decision: 'deny', confirm: true, stamp: item.stamp })).ok,
+  )
+  assert.equal((await pending).value?.decision, 'deny')
+  assert.equal((await b.handle('approvals', {})).items.length, 0)
+  b.approval.stop()
+  proposer.stop()
+  proposer = undefined
+  console.log('Approval notice, listing and denial confirmed')
   const { id } = await b.handle('create', { agent: data.defaultId, requestId: randomUUID() })
   console.log('session created')
   const catalog = await b.handle('models', { id })
@@ -390,6 +434,8 @@ try {
   console.error(log.slice(-450).replaceAll(token, '***'), err.message)
   process.exitCode = 1
 } finally {
+  proposer?.stop()
+  b.approval?.stop()
   b.client?.stop()
   child.kill('SIGTERM')
   model.close()

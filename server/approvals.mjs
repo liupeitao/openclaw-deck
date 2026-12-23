@@ -25,7 +25,8 @@ export function approvalChannel(connect, emit) {
         rejectReady = reject
         connect({
           scopes: ['operator.approvals'],
-          caps: [],
+          // The gateway routes pending requests only to participating clients.
+          caps: ['exec-approvals'],
           onHelloOk(h) {
             if (!h.auth?.scopes?.includes('operator.approvals')) return reject(Error('未获审批权限'))
             resolve()
