@@ -7,8 +7,17 @@ export type Model = ModelInfo & {
   available: boolean
   window?: number
 }
-export type Asset = { name: string; path: string; size?: number; mime?: string; seq?: number }
+export type Asset = {
+  picked?: File
+  source?: string
+  name: string
+  path: string
+  size?: number
+  mime?: string
+  seq?: number
+}
 export type ToolCall = {
+  source?: string
   files?: Asset[]
   id: string
   name: string
@@ -82,6 +91,8 @@ export type Summary = {
 export type Run = { time: number; duration: number; text: string; status: string }
 export type Entry = { time: number; action: string; result: string; target: string; requestId: string }
 export type Msg = {
+  pickedUntil?: number
+  source?: string
   rewind?: string
   files?: Asset[]
   seq?: number

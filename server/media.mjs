@@ -20,12 +20,20 @@ function managedFile(input) {
   const path = input.replace(/^file:\/\/(?:localhost)?(?=\/)/i, '').replace(/^~(?=\/)/, homedir())
   const root = mediaRoot() + '/'
   const link = path.startsWith(root) ? 'media://' + path.slice(root.length) : path
-  const match = managed.exec(link)
+  let canonical = link.replace(/^\/(?:__openclaw__\/)?media\/(inbound|outbound)\//i, 'media://$1/')
+  if (canonical.includes('%')) {
+    try {
+      canonical = decodeURIComponent(canonical)
+    } catch {
+      return
+    }
+  }
+  const match = managed.exec(canonical)
   if (!match) return
   return {
     base: join(mediaRoot(), match[1].toLowerCase()),
     name: match[2],
-    path: 'deck-media:' + token(link),
+    path: 'deck-media:' + token(canonical),
   }
 }
 export function mediaLink(input) {
@@ -87,56 +95,122 @@ export function asFile(name, mime, buf) {
     truncated: !binary && buf.length > 480000,
   }
 }
-export function messageFiles(m) {
-  const entries = []
-  for (const item of (Array.isArray(m.__openclaw?.media) ? m.__openclaw.media : []).slice(0, 24)) {
-    if (typeof item?.url !== 'string') continue
-    const ref = managedFile(item.url)
-    const name = safeName(item.fileName || ref?.name || item.path || item.url)
-    const path = ref?.path || item.path || item.url
-    if (
-      !name ||
-      typeof path !== 'string' ||
-      path.length > 2048 ||
-      /^(?!deck-media:|file:|sandbox:)[a-z]+:|^\/\//i.test(path)
-    )
-      continue
-    entries.push({ name, path, size: item.sizeBytes, mime: mimeFor(name) || item.contentType })
-  }
-  for (const part of Array.isArray(m.content) ? m.content : []) {
-    if (entries.length >= 24) break
-    const data = part?.data || part?.source?.data
-    const mime = part?.mimeType || part?.source?.media_type
-    if (
-      !['image', 'file', 'document', 'video', 'audio'].includes(part?.type) ||
-      typeof data !== 'string' ||
-      data.length > cap * 1.35
-    )
-      continue
+// Keep only display metadata on the wire. The private fields below are rebuilt
+// from this session's own gateway response whenever the user opens a file.
+function mediaEntries(m) {
+  const entries = new Map()
+  const projected = Array.isArray(m?.__openclaw?.media) ? m.__openclaw.media : []
+  const parts = Array.isArray(m?.content) ? m.content : []
+  function add(item, projection) {
+    if (!item || entries.size >= 24) return
+    const id = typeof item.artifactId === 'string' && item.artifactId.length <= 512 && item.artifactId
+    const mime = String(item.mimeType || item.contentType || item.source?.media_type || '')
+      .split(';')[0]
+      .toLowerCase()
+    const url =
+      item.url ||
+      item.source?.url ||
+      item.image_url?.url ||
+      (typeof item.image_url === 'string' ? item.image_url : undefined)
+    const managed = managedFile(url) || managedFile(item.path)
+    let data = item.data || item.source?.data
+    let type = mime
+    if (!data && typeof url === 'string' && url.startsWith('data:image/')) {
+      const match = /^data:(image\/(?:png|jpeg|webp|gif|avif));base64,/i.exec(url)
+      if (match) {
+        type = match[1].toLowerCase()
+        data = url.slice(match[0].length)
+      }
+    }
+    const inline = typeof data === 'string' && data.length && data.length <= cap * 1.35 && data
+    const ext =
+      { 'image/jpeg': 'jpg', 'application/pdf': 'pdf', 'video/mp4': 'mp4' }[type] ||
+      type.split('/')[1] ||
+      'bin'
     const name =
-      safeName(part.fileName || part.name) ||
-      '附件.' +
-        ({ 'image/jpeg': 'jpg', 'application/pdf': 'pdf', 'video/mp4': 'mp4' }[mime] ||
-          String(mime || '').split('/')[1] ||
-          'bin')
-    entries.push({ name, path: 'deck-media:' + token(data), mime, size: Buffer.byteLength(data, 'base64') })
+      safeName(
+        item.fileName ||
+          item.filename ||
+          item.name ||
+          managed?.name ||
+          item.path ||
+          (!inline && typeof url === 'string' && url.length <= 2048 ? url : ''),
+      ) || '附件.' + ext
+    let path
+    if (id) path = 'deck-artifact:' + token(id)
+    else if (managed) path = managed.path
+    else if (inline) path = 'deck-media:' + token(inline)
+    else {
+      path = item.path || url
+      if (!projection && !item.path && !item.url && !item.source?.url) return
+      if (
+        typeof path !== 'string' ||
+        !path ||
+        path.length > 2048 ||
+        /^(?!file:|sandbox:)[a-z][a-z\d.+-]*:|^\/\/|^\/(?:__openclaw__|api)\//i.test(path)
+      )
+        return
+    }
+    if (!entries.has(path))
+      entries.set(path, {
+        file: {
+          name,
+          path,
+          mime: mimeFor(name) || type,
+          size: inline ? Buffer.byteLength(inline, 'base64') : (item.sizeBytes ?? item.size),
+        },
+        id,
+        managed,
+        inline,
+      })
   }
-  return entries
+  for (const item of projected.slice(0, 24)) add(item, true)
+  for (const part of parts)
+    if (['image', 'image_url', 'input_image', 'file', 'document', 'video', 'audio'].includes(part?.type))
+      add(part, false)
+  return [...entries.values()]
+}
+
+export function messageFiles(m) {
+  return mediaEntries(m).map(({ file }) => file)
+}
+
+async function inventory(client, s) {
+  const res = await client.request('artifacts.list', { sessionKey: s.key, agentId: s.row.agent })
+  const attachments = res.attachments
+  if (attachments?.sessionId && s.sid && attachments.sessionId !== s.sid)
+    throw Error('会话已切换，请重新打开')
+  const rows = new Map()
+  for (const a of (res.artifacts || []).slice(0, 200)) {
+    if (a?.download?.mode === 'unsupported' || typeof a?.id !== 'string' || !a.id || a.id.length > 512)
+      continue
+    const path = 'deck-artifact:' + token(a.id)
+    rows.set(path, {
+      file: {
+        path,
+        name: safeName(a.fileName || a.filename || a.title) || '附件',
+        mime: a.mimeType,
+        size: a.sizeBytes,
+        seq: a.messageSeq,
+      },
+      id: a.id,
+    })
+  }
+  // Files on older pages may only appear in the gateway's attachment index.
+  if (Array.isArray(attachments?.messages))
+    for (const msg of attachments.messages) {
+      for (const entry of mediaEntries(msg)) {
+        if (!entry.file.path.startsWith('deck-')) continue
+        entry.file.seq = msg.__openclaw?.seq
+        if (!rows.has(entry.file.path)) rows.set(entry.file.path, entry)
+      }
+    }
+  return rows
 }
 export async function artifacts(client, s) {
-  const res = await client.request('artifacts.list', { sessionKey: s.key, agentId: s.row.agent })
-  return (res.artifacts || [])
-    .filter((a) => a.download?.mode !== 'unsupported' && typeof a.id === 'string' && a.id.length <= 512)
-    .slice(0, 200)
-    .map((a) => ({
-      path: 'deck-artifact:' + token(a.id),
-      name: safeName(a.fileName || a.filename || a.title) || '附件',
-      mime: a.mimeType,
-      size: a.sizeBytes,
-      seq: a.messageSeq,
-      id: a.id,
-    }))
+  return [...(await inventory(client, s)).values()].map(({ file }) => file)
 }
+
 export async function readMedia(
   client,
   s,
@@ -144,45 +218,80 @@ export async function readMedia(
   getHistory = () =>
     client.request('chat.history', {
       sessionKey: s.key,
+      agentId: s.row.agent,
       limit: 100,
       toolResultMaxChars: 24000,
       maxBytes: 500000,
     }),
+  thumbnail = false,
 ) {
   if (s.blocked) throw Error('网关禁止读取该会话工作区。')
-  if (path.startsWith('deck-artifact:')) {
-    const ref = (await artifacts(client, s)).find((a) => a.path === path)
-    if (!ref) throw Error('当前会话中已找不到这份附件')
-    if (ref.size > cap) throw Error('附件超过 24 MiB 预览限制')
-    const grant = await client.request('artifacts.download', {
-      sessionKey: s.key,
-      agentId: s.row.agent,
-      artifactId: ref.id,
-      transport: 'http',
-    })
-    if (grant.artifact?.id && grant.artifact.id !== ref.id) throw Error('附件版本已变化')
-    const bytes =
-      grant.encoding === 'base64' && grant.data
-        ? Buffer.from(grant.data, 'base64')
-        : await client.readArtifact(grant.url, cap)
-    return asFile(grant.filename || ref.name, ref.mime || grant.artifact?.mimeType, bytes)
-  }
-  // Only structured gateway records in this exact session can authorize a managed upload.
-  const history = await getHistory()
-  for (const msg of history.messages || []) {
-    const entry = messageFiles(msg).find((f) => f.path === path)
-    if (!entry) continue
-    for (const item of Array.isArray(msg.__openclaw?.media) ? msg.__openclaw.media : []) {
-      const ref = managedFile(item?.url)
-      if (!ref || ref.path !== path) continue
-      const file = await Library.readUpload(ref.base, ref.name)
-      return { ...file, name: entry.name, local: undefined }
-    }
-    for (const item of Array.isArray(msg.content) ? msg.content : []) {
-      const data = item?.data || item?.source?.data
-      if (typeof data === 'string' && 'deck-media:' + token(data) === path)
-        return asFile(entry.name, entry.mime, Buffer.from(data, 'base64'))
+  const artifact = path.startsWith('deck-artifact:')
+  let entry
+  // Prefer the original page for uploads. For generated files look up the
+  // stable artifact id, never a transient WebUI URL or arbitrary remote URL.
+  const lookup = async () => {
+    const history = await getHistory()
+    const sid = history?.sessionInfo?.sessionId || history?.sessionId
+    if (s.sid && sid && sid !== s.sid) throw Error('会话已切换，请重新打开')
+    if (history?.kind === 'reset' || history?.windowReset) throw Error('会话历史已变化，请重新打开')
+    for (const msg of history?.messages || []) {
+      const found = mediaEntries(msg).find((e) => e.file.path === path)
+      if (found) return found
     }
   }
-  throw Error('附件已过期或已不在该会话的最近记录中')
+  const indexed = async () => {
+    try {
+      return (await inventory(client, s)).get(path)
+    } catch (e) {
+      if (/会话已切换|无权|拒绝|forbidden|unauthorized|denied/i.test(e.message)) throw e
+    }
+  }
+  entry = artifact ? (await indexed()) || (await lookup()) : (await lookup()) || (await indexed())
+  if (!entry) throw Error('附件已过期或已不在该会话的记录中')
+  const { file, inline, managed, id } = entry
+  if (file.size > cap) throw Error('附件超过 24 MiB 预览限制')
+  const thumb = thumbnail && file.mime?.startsWith('image/')
+  if (id) {
+    const params = { sessionKey: s.key, agentId: s.row.agent, artifactId: id }
+    const download = async (http) => {
+      const payload = { ...params, ...(http ? { transport: 'http' } : {}) }
+      if (!thumb) return client.request('artifacts.download', payload)
+      try {
+        return await client.request('artifacts.download', { ...payload, previewWidth: 720 })
+      } catch (e) {
+        if (!/previewWidth/i.test(e.message) || !/unexpected|unknown|unsupported|invalid/i.test(e.message))
+          throw e
+        return client.request('artifacts.download', payload)
+      }
+    }
+    let grant = await download(true)
+    const read = async (r) => {
+      if (r.artifact?.id && r.artifact.id !== id) throw Error('附件版本已变化')
+      if (r.encoding === 'base64' && r.data) return Buffer.from(r.data, 'base64')
+      return client.readArtifact(r.url, cap)
+    }
+    let bytes
+    try {
+      bytes = await read(grant)
+    } catch (e) {
+      if (!grant?.url || /版本已变化|超过/.test(e.message)) throw e
+      grant = await download(false)
+      bytes = await read(grant)
+    }
+    return asFile(grant.filename || file.name, grant.mimeType || file.mime || grant.artifact?.mimeType, bytes)
+  }
+  if (managed) {
+    try {
+      const data = await Library.readUpload(managed.base, managed.name)
+      return { ...data, name: file.name, local: undefined }
+    } catch (e) {
+      if (!inline) {
+        if (e.code === 'ENOENT') throw Error('会话中仍有附件记录，但托管文件已移动或过期。')
+        throw e
+      }
+    }
+  }
+  if (inline) return asFile(file.name, file.mime, Buffer.from(inline, 'base64'))
+  throw Error('当前会话没有可读取的附件内容')
 }

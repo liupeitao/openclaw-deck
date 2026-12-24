@@ -38,13 +38,15 @@ export function displayNote(block) {
   return visible(text).trim()
 }
 
-export function messagesOf(messages, brief, showNotes = true, link) {
+export function messagesOf(messages, brief, showNotes = true, link, locate) {
   const rows = [],
     tools = new Map()
   for (const m of messages) {
     if (!m) continue
     const parts = Array.isArray(m.content) ? m.content.filter(Boolean) : []
+    const source = locate?.(m)
     const files = brief ? [] : messageFiles(m)
+    if (source) for (const f of files) f.source = source
     const time = m.timestamp
     const seq = m.__openclaw?.seq ? { seq: m.__openclaw.seq } : {}
     if (['assistant', 'user'].includes(m.role)) {
@@ -60,6 +62,7 @@ export function messagesOf(messages, brief, showNotes = true, link) {
           time,
           text,
           ...seq,
+          ...(source ? { source } : {}),
           ...(rewind ? { rewind } : {}),
           ...(!attached && files.length ? { files } : {}),
         })
@@ -93,6 +96,7 @@ export function messagesOf(messages, brief, showNotes = true, link) {
           continue
         flush()
         const tool = {
+          ...(source ? { source } : {}),
           id: clip(p.id || p.toolCallId || p.call_id, 256),
           name: clip(p.name || p.toolName, 120),
           args: visible(p.arguments ?? p.input ?? p.args),
@@ -107,6 +111,7 @@ export function messagesOf(messages, brief, showNotes = true, link) {
       const id = m.toolCallId || m.callId
       const tool = tools.get(id) || { id: clip(id, 256), name: clip(m.toolName || m.name, 120), args: '' }
       if (!tools.has(id)) rows.push({ role: 'tool', time, text: '', tool, ...seq })
+      if (source) tool.source = source
       tool.phase = m.isError ? 'error' : 'done'
       tool.output = visible(
         (typeof m.content === 'string'
@@ -182,10 +187,15 @@ export function previewPath(path, workspace) {
   return safe
 }
 
-export async function preview(client, s, path, workspace) {
+export async function preview(client, s, path, workspace, source, absolute = false) {
   const key = s.key
-  const safe = previewPath(path, workspace)
-  const params = { sessionKey: key, path: safe, ...(s.row?.agent ? { agentId: s.row.agent } : {}) }
+  const safe = absolute ? path : previewPath(path, workspace)
+  const params = {
+    sessionKey: key,
+    path: safe,
+    ...(source ? { messageEntryId: source.entryId } : {}),
+    ...(s.row?.agent ? { agentId: s.row.agent } : {}),
+  }
   const { file } = await client.request('sessions.files.get', params)
   if (!file || file.missing) throw Error('文件不存在')
   const cap = 24 * 1024 * 1024

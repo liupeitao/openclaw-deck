@@ -276,6 +276,12 @@ try {
   const { messages } = await b.handle('history', { id })
   const received = messages.find((m) => m.role === 'user' && m.files)?.files
   assert.equal(received?.length, attachments.length, 'attachment count')
+  const uploadOrigin = messages.find((m) => m.role === 'user')?.source
+  assert.ok(uploadOrigin)
+  const index = await b.handle('artifacts', { id })
+  assert.ok(received.every((f) => index.files.some((item) => item.path === f.path)))
+  const fromMessage = await b.handle('preview', { id, source: uploadOrigin, path: 'example.md' })
+  assert.equal(fromMessage.content, 'Deck file example')
   for (const a of received) {
     const f = await b.handle('preview', { id, path: a.path })
     assert.equal(f.name, a.name)
@@ -350,15 +356,21 @@ try {
   assert.equal((await b.handle('history', target)).messages.length, 0)
   const { versions } = await b.handle('versions', target)
   assert.ok(versions.length && !versions[0].active)
+  const exported = join(root, 'outside-report.md')
+  writeFileSync(exported, 'scoped export')
   const edited = await b.handle('send', {
     ...target,
-    text: 'Reply DECK_OK to the edited note',
+    text: 'Reply DECK_OK to the edited note [report](' + exported + ')',
     requestId: randomUUID(),
   })
   const finished = () => events.some((e) => e.run === edited.run && e.state === 'final')
   for (let i = 0; i < 80 && !finished(); i++) await delay(250)
   assert.ok(finished())
   const editedPage = await b.handle('history', target)
+  const origin = editedPage.messages.find((m) => m.role === 'user')?.source
+  assert.ok(origin)
+  const report = await b.handle('preview', { ...target, path: exported, source: origin })
+  assert.equal(report.content, 'scoped export')
   assert.ok(editedPage.messages.some((m) => m.role === 'user' && m.text.includes('edited note')))
   const next = await b.handle('versions', target)
   assert.ok(next.versions.some((v) => v.active))

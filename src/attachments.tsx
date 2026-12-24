@@ -58,10 +58,12 @@ function DraftIcon({ file }: { file: File }) {
 }
 export function DraftFiles({
   files,
+  open,
   remove,
   locked,
 }: {
   files: File[]
+  open: (file: File) => void
   remove: (i: number) => void
   locked: boolean
 }) {
@@ -69,11 +71,19 @@ export function DraftFiles({
     <div className="draftFiles" aria-label="待发送附件">
       {files.map((f, i) => (
         <div key={i + f.name} title={f.name}>
-          <DraftIcon file={f} />
-          <span>
-            <b className="crop">{f.name}</b>
-            <small>{byteLabel(f.size)}</small>
-          </span>
+          <button
+            type="button"
+            className="draftOpen"
+            disabled={locked}
+            aria-label={'预览 ' + f.name}
+            onClick={() => open(f)}
+          >
+            <DraftIcon file={f} />
+            <span>
+              <b className="crop">{f.name}</b>
+              <small>{byteLabel(f.size)}</small>
+            </span>
+          </button>
           <button disabled={locked} aria-label={'移除 ' + f.name} onClick={() => remove(i)}>
             <X size={15} />
           </button>
@@ -82,10 +92,11 @@ export function DraftFiles({
     </div>
   )
 }
-type Open = (path: string, hints?: string[]) => void
+type Open = (path: string, hints?: string[], source?: string, picked?: File) => void
 type CardProps = { item: Asset; preview: Open; session?: Session }
 function MediaCard({ item, preview, session }: CardProps) {
   const [src, set] = useState('')
+  const image = (item.mime || mimeFor(item.name)).startsWith('image/')
   const ref = useRef<HTMLButtonElement>(null)
   // Only fetch small, gateway-projected images, never arbitrary URLs supplied by a message.
   const id = session?.id,
@@ -95,17 +106,17 @@ function MediaCard({ item, preview, session }: CardProps) {
     if (
       !el ||
       !id ||
-      !item.path.startsWith('deck-media:') ||
-      !item.mime?.startsWith('image/') ||
-      !item.size ||
-      item.size > 2 * 1024 * 1024
+      item.picked ||
+      !/^deck-(media|artifact):/.test(item.path) ||
+      !image ||
+      (item.size != null && item.size > 6 * 1024 * 1024)
     )
       return
     let active = true
     const observer = new IntersectionObserver((events) => {
       if (!events.some((e) => e.isIntersecting)) return
       observer.disconnect()
-      api('preview', { id, generation, path: item.path })
+      api('preview', { id, generation, path: item.path, thumbnail: true })
         .then((f) => {
           if (active && f.base64 && /^image\/(png|jpeg|gif|webp|avif)$/.test(f.mime))
             set('data:' + f.mime + ';base64,' + f.content)
@@ -117,15 +128,21 @@ function MediaCard({ item, preview, session }: CardProps) {
       active = false
       observer.disconnect()
     }
-  }, [id, generation, item.path, item.size, item.mime])
+  }, [id, generation, item.path, item.size, item.picked, image])
   return (
     <button
       ref={ref}
-      className={'assetCard' + (src ? ' hasImage' : '')}
-      onClick={() => preview(item.path)}
+      className={'assetCard' + (src || (image && item.picked) ? ' hasImage' : '')}
+      onClick={() => preview(item.path, [], item.source, item.picked)}
       title={'预览 ' + item.name}
     >
-      {src ? <img alt="" src={src} /> : <FileGlyph name={item.name} />}
+      {item.picked ? (
+        <DraftIcon file={item.picked} />
+      ) : src ? (
+        <img alt={item.name} src={src} onError={() => set('')} />
+      ) : (
+        <FileGlyph name={item.name} />
+      )}
       <span>
         <b className="crop">{item.name}</b>
         <small>
@@ -150,7 +167,12 @@ export function FileStrip({
   return (
     <div className="assetStrip">
       {files.map((item, i) => (
-        <MediaCard key={item.path + i} item={item} session={session} preview={preview} />
+        <MediaCard
+          key={session?.id + ':' + session?.generation + ':' + item.path + ':' + i}
+          item={item}
+          session={session}
+          preview={preview}
+        />
       ))}
     </div>
   )
@@ -192,7 +214,12 @@ export function AttachmentShelf({
     for (const m of [...rows].reverse()) {
       for (const f of m.files || m.tool?.files || []) files.set(f.path, f)
       for (const path of attachments(m.text + '\n' + (m.tool?.output || ''))) {
-        if (!files.has(path)) files.set(path, { name: parseRef(path).path.split('/').pop() || path, path })
+        if (!files.has(path))
+          files.set(path, {
+            name: parseRef(path).path.split('/').pop() || path,
+            path,
+            source: m.tool?.source || m.source,
+          })
       }
     }
     for (const f of remote || []) files.set(f.path, f)
@@ -206,7 +233,7 @@ export function AttachmentShelf({
     body.current?.querySelector('.picked')?.scrollIntoView({ block: 'nearest' })
   }, [index, query])
   function open(f: Asset) {
-    preview(f.path, [...files.keys()].filter((k) => k.includes('/')).slice(0, 12))
+    preview(f.path, [...files.keys()].filter((k) => k.includes('/')).slice(0, 12), f.source, f.picked)
   }
   return (
     <Modal title={'会话附件  /  ' + entries.length} onClose={close} variant="assetShelf narrow">

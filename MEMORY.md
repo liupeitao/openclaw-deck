@@ -1,6 +1,6 @@
 # OpenClaw Deck 项目记忆
 
-应用基线为 **v6.1.0**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-24.md)，实测条件与数据见[回退与恢复验证](evidence/rewind-6.1.0.md)、[对话与任务验证](evidence/chat-6.0.2.md)、[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
+应用基线为 **v6.1.1**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-24.md)，实测条件与数据见[附件验证](evidence/attachments-6.1.1.md)、[回退与恢复验证](evidence/rewind-6.1.0.md)、[对话与任务验证](evidence/chat-6.0.2.md)、[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
 
 ## 运行方式
 
@@ -8,7 +8,7 @@
 - [会话与任务](docs/tasks.md)由网关提供。已受理的指令可借助本机审计索引重新定位，重启后能否恢复原文取决于可读的会话记录。界面没有模拟数据回退。
 - [对话历史](src/history.ts)按会话版本和展示方式隔离。网关受理后先显示用户消息，待历史写入再核对。[任务追踪](src/progress.ts)按会话版本和运行编号归并补充指令，[回执](server/orders.mjs)逐条保留。
 - [会话回退与版本](server/rewind.mjs)使用网关保存的消息标识和对话分支。切换路径时同一会话标识可能不变，需要同时更新历史、分页和流式回复。见[回退窗口](src/rewind.tsx)。
-- [预览](docs/files.md)区分本机目录、会话工作区和网关附件。将路径带进草稿不会扩大智能体的文件权限。
+- [预览](docs/files.md)区分本机目录、会话工作区和网关附件。[附件读取](server/media.mjs)按当前会话复查原消息页或网关索引。[文件定位](server/resolve.mjs)可使用服务端保存的消息位置。将路径带进草稿不会扩大智能体的文件权限。
 
 ## 排查入口
 

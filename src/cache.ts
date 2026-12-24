@@ -9,12 +9,14 @@ export class ReadCache {
   private max: number
   private budget: number
   private lifetime: number
+  private extraBytes?: (v: unknown) => number
   private enabled = true
   readonly stats = { hits: 0, reads: 0 }
-  constructor(max: number, budget: number, lifetime: number) {
+  constructor(max: number, budget: number, lifetime: number, extraBytes?: (v: unknown) => number) {
     this.max = max
     this.budget = budget
     this.lifetime = lifetime
+    this.extraBytes = extraBytes
   }
   enable(active: boolean) {
     if (!active) this.drop()
@@ -82,7 +84,8 @@ export class ReadCache {
     if (!this.enabled) return
     this.pending.delete(key)
     this.remove(key)
-    const size = (key.length + stamp.length + JSON.stringify(value).length) * 2
+    const size =
+      (key.length + stamp.length + JSON.stringify(value).length) * 2 + (this.extraBytes?.(value) || 0)
     if (size > this.budget) return
     this.sweep()
     this.entries.set(key, { value, stamp, time: Date.now(), size })
@@ -117,7 +120,14 @@ export class ReadCache {
     return promise
   }
 }
-export const historyReads = new ReadCache(20, 12 * 1024 * 1024, 300000)
+// A File serializes to {}, but still holds the selected bytes until history catches up.
+export const historyReads = new ReadCache(20, 12 * 1024 * 1024, 300000, (v) => {
+  let bytes = 0
+  const data = v as { sent?: import('./api').Msg[]; messages?: import('./api').Msg[] }
+  for (const rows of [data?.sent, data?.messages])
+    for (const row of rows || []) for (const f of row.files || []) bytes += f.picked?.size || 0
+  return bytes
+})
 export const lists = new ReadCache(64, 6 * 1024 * 1024, 180000)
 export function clearReads() {
   historyReads.drop()

@@ -2,14 +2,14 @@ const ext =
   '(?:mdx?|markdown|txt|log|html?|json[l5]?|toml|xml|ya?ml|csv|tsv|tsx?|[cm]?jsx?|png|jpe?g|gif|webp|avif|pdf|py|rs|go|sh|css|scss|less|zig|java|cpp|h|c|hpp|kt|sql|vue|svelte|rb|php|swift|dart|gd|tscn|lua|tex|ini|svg|rtf|ipynb|docx?|pptx?|xlsx?|od[tsp]|mp3|wav|ogg|m4a|mp4|webm|mov)'
 const suffix = '(?:#L\\d+(?:-L?\\d+)?|:\\d+(?::\\d+)?)?'
 const bare = new RegExp(
-  '(^|[\\s\\[\\](){},，。；：、"\\x27《（【:])(?:MEDIA:)?((?:file://(?:localhost)?/|media://(?:inbound|outbound)/|sandbox:/|~/|\\./|/)?(?:[\\p{L}\\p{M}\\p{N}_.@%+~-]+/)*[\\p{L}\\p{M}\\p{N}_.@%+~-]+\\.' +
+  '(^|[\\s\\[\\](){},，。；：、"\\x27《（【:])(?:MEDIA:(?!//))?((?:file://(?:localhost)?/|media://(?:inbound|outbound)/|sandbox:/|~/|\\./|/)?(?:[\\p{L}\\p{M}\\p{N}_.@%+~-]+/)*[\\p{L}\\p{M}\\p{N}_.@%+~-]+\\.' +
     ext +
     suffix +
     ')(?=$|[\\s,.;:\\]\\)\\}"\\x27，。；：、》）】！])',
   'giu',
 )
 export const inlineFile = new RegExp(
-  '^(?:MEDIA:)?(?:file://(?:localhost)?/|media://(?:inbound|outbound)/|sandbox:/|~/|\\./|/)?[^\\r\\n\\x00<>|]+\\.' +
+  '^(?:MEDIA:(?!//))?(?:file://(?:localhost)?/|media://(?:inbound|outbound)/|sandbox:/|~/|\\./|/)?[^\\r\\n\\x00<>|]+\\.' +
     ext +
     suffix +
     '$',
@@ -68,7 +68,7 @@ export function fileLinks() {
   return walk
 }
 export function parseRef(raw: string) {
-  let path = raw.trim().replace(/^MEDIA:\s*/i, '')
+  let path = raw.trim().replace(/^MEDIA:(?!\/\/)\s*/i, '')
   const loc = path.match(/(?:#L(\d+)(?:-L?\d+)?|:(\d+)(?::\d+)?)$/i)
   if (loc) path = path.slice(0, loc.index)
   path = path.split(/[?#]/)[0]

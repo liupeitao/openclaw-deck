@@ -231,9 +231,13 @@ export function Chat({
     creating = useRef('')
   const [picker, showPicker] = useState<Pick>(),
     [file, setFile] = useState('')
+  const [picked, showPicked] = useState<File>()
+  const origin = useRef<string | undefined>(undefined)
   const hints = useRef<string[]>([])
-  const preview = useCallback((path: string, refs: string[] = []) => {
+  const preview = useCallback((path: string, refs: string[] = [], source?: string, upload?: File) => {
     hints.current = refs
+    origin.current = source
+    showPicked(upload)
     setFile(path)
   }, [])
   const [models, setModels] = useState<Model[]>([]),
@@ -409,6 +413,7 @@ export function Chat({
   useEffect(() => {
     if (priorSession.current && priorSession.current !== sessionStamp) {
       attach([])
+      showPicked(undefined)
       listFiles(false)
       setFile('')
     }
@@ -668,7 +673,22 @@ export function Chat({
       drafts.delete(sessionDraft(session))
       attach([])
       setText('')
-      addMessage(session, { text: message, role: 'user', time: Date.now() })
+      // Keep draft bytes available until the gateway echoes the persisted media.
+      addMessage(session, {
+        text: message,
+        role: 'user',
+        time: Date.now(),
+        ...(uploads.length
+          ? {
+              files: uploads.map((f) => ({
+                path: 'deck-picked:' + requestId(),
+                name: f.name,
+                size: f.size,
+                picked: f,
+              })),
+            }
+          : {}),
+      })
       if (!result.followUp) watch({ id, state: 'sending', run: result.run, text: '' })
       else notify(result.queued ? '网关已排队' : '已补充到当前任务')
       sent(session, message, result.run, result.ref)
@@ -769,7 +789,12 @@ export function Chat({
     }
     return rows.map(({ msg: m, tools, idx: i }) =>
       tools ? (
-        <ToolGroup key={'t' + (tools[0]?.id || i)} calls={tools} preview={s ? preview : undefined} />
+        <ToolGroup
+          key={'t' + (tools[0]?.id || i)}
+          calls={tools}
+          session={s}
+          preview={s ? preview : undefined}
+        />
       ) : m?.role === 'reasoning' ? (
         <Note key={rowKey(m)} text={m.text} />
       ) : (
@@ -827,7 +852,7 @@ export function Chat({
                 <Copy size={13} />
               </button>
             </div>
-            <Rich text={m.text} preview={s ? preview : undefined} />
+            <Rich text={m.text} source={m.source} preview={s ? preview : undefined} />
             {lecturer && toMap && m.role === 'assistant' && /#L\d+/.test(m.text) && (
               <button className="btn bringMap" onClick={() => toMap(m.text)}>
                 带回图谱 ↗
@@ -1045,6 +1070,9 @@ export function Chat({
               if (e.nativeEvent.defaultPrevented) updateFollow(e.currentTarget)
             }}
             ref={scroller}
+            onLoadCapture={(e) => {
+              if (e.target instanceof HTMLImageElement) followTail()
+            }}
             onScroll={(e) => updateFollow(e.currentTarget)}
           >
             {posting && !messages.length && !busy ? (
@@ -1248,6 +1276,7 @@ export function Chat({
           {!!uploads.length && (
             <DraftFiles
               files={uploads}
+              open={(f) => preview(f.name, [], undefined, f)}
               locked={posting}
               remove={(i) => {
                 attach(uploads.filter((_, k) => k !== i))
@@ -1464,13 +1493,15 @@ export function Chat({
           error={picker === 'model' ? catalogError : undefined}
         />
       )}
-      {file && s && (
+      {file && (s || picked) && (
         <FilePreview
+          picked={picked}
+          sourceRef={origin.current}
           hints={hints.current}
-          path={file}
+          path={picked?.name || file}
           base={baseDir}
-          id={s.id}
-          generation={s.generation}
+          id={s?.id}
+          generation={s?.generation}
           close={() => preview('')}
         />
       )}

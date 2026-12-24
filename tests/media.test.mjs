@@ -122,3 +122,106 @@ test('missing files resolve under a verified root, avoid unsafe or ambiguous nam
   ])
     await assert.rejects(read(name))
 })
+
+test('only a current source message can resolve an external gateway file', async () => {
+  const { b, sessions } = fixture()
+  const [s, other] = (await b.overview()).sessions
+  const rpc = b.client.request
+  const raw = {
+    role: 'assistant',
+    content: '[报告](/tmp/allowed%20report.md) /tmp/.private/note.md /tmp/secrets.key',
+    __openclaw: { id: 'stored' },
+  }
+  const reads = []
+  b.client.request = async (method, params) => {
+    if (method === 'chat.history') return { sessionId: sessions[0].sessionId, messages: [raw] }
+    if (method === 'sessions.files.list') return { root: '/workspace' }
+    if (method === 'sessions.files.get') {
+      reads.push(params)
+      return { file: { name: 'report.md', content: 'ok' } }
+    }
+    return rpc(method, params)
+  }
+  const origin = (await b.handle('history', { id: s.id })).messages[0].source
+  assert.ok(origin)
+  const open = (path, params = {}) =>
+    b.handle('preview', { id: s.id, generation: s.generation, path, source: origin, ...params })
+  const path = '/tmp/allowed report.md'
+  assert.equal((await open(path)).content, 'ok')
+  await assert.rejects(open(path, { id: other.id, generation: other.generation }), /位置已过期/)
+  await assert.rejects(open(path, { source: 'stored' }), /位置已过期/)
+  for (const name of ['/tmp/unmentioned.md', '/tmp/.private/note.md', '/tmp/secrets.key', '../doc.md'])
+    await assert.rejects(open(name))
+  raw.content = 'report removed'
+  await assert.rejects(open(path))
+  assert.equal(reads.length, 1)
+  assert.equal(reads[0].messageEntryId, 'stored')
+  assert.equal(reads[0].path, path)
+})
+test('attachments indexed outside the recent history page are scoped to this session', async () => {
+  const { b, sessions } = fixture()
+  const [s] = (await b.overview()).sessions
+  const rpc = b.client.request
+  const attachments = {
+    sessionId: sessions[0].sessionId,
+    messages: [
+      {
+        role: 'user',
+        content: [{ type: 'document', fileName: 'notes.txt', mimeType: 'text/plain', data: content }],
+        __openclaw: { seq: 1 },
+      },
+    ],
+  }
+  b.client.request = async (method, params) => {
+    if (method === 'chat.history') return { messages: [] }
+    if (method === 'artifacts.list') return { artifacts: [], attachments }
+    return rpc(method, params)
+  }
+  const opts = { id: s.id, generation: s.generation }
+  const { files } = await b.handle('artifacts', opts)
+  assert.equal(files.length, 1)
+  assert.equal(files[0].seq, 1)
+  assert.equal(JSON.stringify(files).includes(content), false)
+  const read = () => b.handle('preview', { ...opts, path: files[0].path })
+  assert.equal((await read()).content, 'mock private attachment data')
+  attachments.sessionId = randomUUID()
+  await assert.rejects(read(), /切换/)
+  await assert.rejects(b.handle('artifacts', opts), /切换/)
+})
+
+test('generated image grants respect identity, thumbnail compatibility and authorization', async () => {
+  const { b } = fixture()
+  const [s] = (await b.overview()).sessions
+  const rpc = b.client.request
+  const opts = { id: s.id, generation: s.generation }
+  let mode = 'legacy'
+  const calls = []
+  b.client.request = async (method, params) => {
+    if (method === 'artifacts.list')
+      return { artifacts: [{ id: 'map', fileName: 'map.png', mimeType: 'image/png' }] }
+    if (method === 'artifacts.download') {
+      calls.push(params)
+      assert.equal(params.artifactId, 'map')
+      if (mode === 'legacy' && params.previewWidth)
+        throw Error('invalid params: unexpected property previewWidth')
+      if (mode === 'denied') throw Error('permission denied')
+      if (mode === 'stale') return { url: 'old', artifact: { id: 'replaced' } }
+      if (params.transport === 'http') return { url: 'temporary-grant', artifact: { id: 'map' } }
+      return { encoding: 'base64', data: content, artifact: { id: 'map' } }
+    }
+    return rpc(method, params)
+  }
+  b.client.readArtifact = async () => {
+    throw Error('transport unavailable')
+  }
+  const { files } = await b.handle('artifacts', opts)
+  const read = () => b.handle('preview', { ...opts, path: files[0].path, thumbnail: true })
+  assert.equal((await read()).content, content)
+  assert.ok(calls.some((p) => p.previewWidth === 720))
+  const count = calls.length
+  mode = 'denied'
+  await assert.rejects(read(), /denied/)
+  mode = 'stale'
+  await assert.rejects(read(), /版本已变化/)
+  assert.equal(calls.length, count + 2)
+})

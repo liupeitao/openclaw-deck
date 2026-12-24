@@ -34,7 +34,7 @@ import {
   Image as ImageIcon,
 } from 'lucide-react'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
-import { api, type ToolCall } from './api'
+import { api, type Session, type ToolCall } from './api'
 import { Modal, Empty } from './ui'
 import { FileStrip } from './attachments'
 import { mimeFor } from '../server/formats.mjs'
@@ -164,6 +164,8 @@ const FileText = memo(function FileText({
   )
 })
 export function FilePreview({
+  picked,
+  sourceRef,
   startLine,
   id,
   generation,
@@ -176,6 +178,8 @@ export function FilePreview({
   guide,
   skill,
 }: {
+  picked?: File
+  sourceRef?: string
   startLine?: number
   skill?: { agent: string; ref: string; name: string; provider: string }
   hints?: string[]
@@ -191,7 +195,9 @@ export function FilePreview({
   const [file, set] = useState<ViewFile>(),
     [err, fail] = useState(''),
     [note, say] = useState(''),
-    [stack, visit] = useState([local ? encodeURI(path).replace(/#/g, '%23').replace(/\?/g, '%3F') : path])
+    [stack, visit] = useState([
+      local || picked ? encodeURI(path).replace(/#/g, '%23').replace(/\?/g, '%3F') : path,
+    ])
   const { path: name, line: anchor } = parseRef(stack.at(-1)!)
   const line = stack.length === 1 && startLine ? startLine : anchor
   const pane = useRef<HTMLDivElement>(null)
@@ -223,6 +229,12 @@ export function FilePreview({
     fail('')
     say('')
     const version = ++rev.current
+    if (picked && stack.length === 1) {
+      void chosen(picked, true)
+      return () => {
+        rev.current++
+      }
+    }
     api<ViewFile>(
       skill ? 'skillfile' : guide ? 'guide' : local ? 'local' : 'preview',
       skill
@@ -230,6 +242,7 @@ export function FilePreview({
         : {
             id,
             path: name,
+            source: sourceRef,
             generation,
             base,
             agent: guide,
@@ -246,7 +259,7 @@ export function FilePreview({
     return () => {
       rev.current++
     }
-  }, [id, generation, name, local, base, guide, retry, skill?.ref, skill?.agent])
+  }, [id, generation, name, local, base, guide, retry, skill?.ref, skill?.agent, picked, sourceRef])
   const managed = /^deck-(media|artifact):/.test(name)
   const literal = file?.local || file?.resolved || (managed ? file?.name || '会话附件' : name)
   const next = useCallback(
@@ -356,9 +369,9 @@ export function FilePreview({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [stack, active])
-  async function chosen(f?: File) {
+  async function chosen(f?: File, fromChat = false) {
     if (!f) return
-    if (f.size > 12582912) {
+    if (f.size > (fromChat ? 16777216 : 12582912)) {
       fail('手动预览上限为 12 MiB')
       return
     }
@@ -387,7 +400,7 @@ export function FilePreview({
         truncated: !binary && f.size > 480000,
       })
       fail('')
-      say('手动选取 · 仅在本页显示')
+      say(fromChat ? '本页附件 · 当前文件副本' : '手动选取 · 仅在本页显示')
     } catch {
       fail('该文件不能在浏览器中预览')
     }
@@ -403,7 +416,7 @@ export function FilePreview({
         ? '引导文件'
         : file?.local
           ? '本机文件'
-          : note?.startsWith('手动')
+          : picked || note?.startsWith('手动')
             ? '本页文件'
             : '会话文件'
   return (
@@ -675,11 +688,13 @@ function readable(text: string) {
   return { text, lang: /^diff --git|^@@ /m.test(text) ? 'diff' : '' }
 }
 export const Rich = memo(function Rich({
+  source,
   text,
   preview,
 }: {
   text: string
-  preview?: (path: string, hints?: string[]) => void
+  source?: string
+  preview?: (path: string, hints?: string[], source?: string) => void
 }) {
   function link(href: string, children: ReactNode) {
     if (/^https?:\/\//i.test(href))
@@ -702,6 +717,7 @@ export const Rich = memo(function Rich({
             outputPaths(text.replaceAll('`', ' '))
               .filter((p) => p.includes('/'))
               .map((p) => parseRef(p).path),
+            source,
           )
         }}
       >
@@ -732,7 +748,7 @@ export const Rich = memo(function Rich({
         code: ({ children, className }) => {
           const code = String(children)
           if (!className && !code.includes('\n') && inlineFile.test(code))
-            return link(code.replace(/^MEDIA:/i, ''), code)
+            return link(code.replace(/^MEDIA:(?!\/\/)/i, ''), code)
           return <code className={className}>{children}</code>
         },
       }}
@@ -743,10 +759,12 @@ export const Rich = memo(function Rich({
 })
 export function ToolGroup({
   calls,
+  session,
   preview,
 }: {
   calls: ToolCall[]
-  preview?: (path: string, hints?: string[]) => void
+  session?: Session
+  preview?: (path: string, hints?: string[], source?: string) => void
 }) {
   const [opened, open] = useState(false)
   const [pos, select] = useState<number | null>(null)
@@ -883,11 +901,16 @@ export function ToolGroup({
           </details>
         )}
         <CodeBlock language={output.lang} text={output.text} output visible={opened} />
-        <FileStrip files={call.files} preview={preview} />
+        <FileStrip files={call.files} session={session} preview={preview} />
         {preview && resources.length > 0 && (
           <div className="toolFiles">
             {resources.slice(0, 10).map((p) => (
-              <button key={p} title={p} className="fileLink" onClick={() => preview(p, resources)}>
+              <button
+                key={p}
+                title={p}
+                className="fileLink"
+                onClick={() => preview(p, resources, call.source)}
+              >
                 <FileSearch size={14} />
                 {p.split('/').pop()}
               </button>

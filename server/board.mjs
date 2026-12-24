@@ -77,6 +77,7 @@ export class Board {
     this.catalogs = new Map()
     // Only keep page locators. Opening a file still requires a fresh, session-scoped history read.
     this.mediaPages = new Map()
+    this.messageSources = new Map()
     this.watches = new Map()
     this.runs = new Map()
     this.steered = new Map()
@@ -95,6 +96,7 @@ export class Board {
   handlers = {
     onHelloOk: (h) => {
       this.mediaPages.clear()
+      this.messageSources.clear()
       this.watches.clear()
       this.catalogs.clear()
       this.skillCache.clear()
@@ -475,28 +477,43 @@ export class Board {
     if (action === 'preview' || action === 'artifacts') {
       check(s, '请选择已有会话')
       if (b.generation) check(s.sid && b.generation === idOf(s.sid), '会话已切换，请重新打开')
+      // The client can select a displayed message, never supply a gateway entry id.
+      const source = b.source && this.messageSources.get(JSON.stringify([b.id, s.sid, b.source]))
+      if (b.source) check(source, '这条消息的位置已过期，请刷新会话后再打开')
       const link = mediaLink(b.path) || b.path
       const edge = this.mediaPages.get(JSON.stringify([b.id, s.sid, link]))
       const result =
         action === 'artifacts'
-          ? { files: (await artifacts(this.client, s)).map(({ id, ...f }) => f) }
+          ? { files: await artifacts(this.client, s) }
           : /^deck-(media|artifact):[a-f0-9]{32}$/.test(link)
-            ? await readMedia(this.client, s, link, () =>
-                this.once('attachment:' + JSON.stringify([s.key, s.sid, edge]), async () => {
-                  const page = await rpc('chat.history', {
-                    sessionKey: s.key,
-                    agentId: s.row.agent,
-                    ...edge,
-                    limit: 100,
-                    toolResultMaxChars: 24000,
-                    maxBytes: 500000,
-                  })
-                  const sid = page.sessionInfo?.sessionId || page.sessionId
-                  check(!s.sid || !sid || sid === s.sid, '会话已切换，请重新打开')
-                  return page
-                }),
+            ? await readMedia(
+                this.client,
+                s,
+                link,
+                () =>
+                  this.once('attachment:' + JSON.stringify([s.key, s.sid, edge]), async () => {
+                    const page = await rpc('chat.history', {
+                      sessionKey: s.key,
+                      agentId: s.row.agent,
+                      ...edge,
+                      limit: 100,
+                      toolResultMaxChars: 24000,
+                      maxBytes: 500000,
+                    })
+                    const sid = page.sessionInfo?.sessionId || page.sessionId
+                    check(!s.sid || !sid || sid === s.sid, '会话已切换，请重新打开')
+                    return page
+                  }),
+                b.thumbnail === true,
               )
-            : await resolvePreview(this.library, this.client, s, this.profiles.get(s.row.agent)?.workspace, b)
+            : await resolvePreview(
+                this.library,
+                this.client,
+                s,
+                this.profiles.get(s.row.agent)?.workspace,
+                b,
+                source,
+              )
       check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
       return result
     }
@@ -545,11 +562,22 @@ export class Board {
         this.changePath && s.sid && !b.brief && !this.readonly && !s.row.readOnly && !s.background
           ? this.paths.link(s, h, edge)
           : undefined
-      const messages = messagesOf(h.messages || [], b.brief, level !== 'off', link)
+      const locate = (message) => {
+        const entryId = message.__openclaw?.id
+        if (!s.sid || b.brief || typeof entryId !== 'string' || !entryId || entryId.length > 512) return
+        const ref = idOf(JSON.stringify([s.key, s.sid, entryId]))
+        const key = JSON.stringify([b.id, s.sid, ref])
+        this.messageSources.delete(key)
+        this.messageSources.set(key, { entryId, edge })
+        if (this.messageSources.size > 8192)
+          this.messageSources.delete(this.messageSources.keys().next().value)
+        return ref
+      }
+      const messages = messagesOf(h.messages || [], b.brief, level !== 'off', link, locate)
       if (s.sid && !b.brief)
         for (const m of messages) {
           for (const f of m.files || m.tool?.files || []) {
-            if (!f.path.startsWith('deck-media:')) continue
+            if (!/^deck-(media|artifact):/.test(f.path)) continue
             const key = JSON.stringify([b.id, s.sid, f.path])
             this.mediaPages.delete(key)
             if (edge) this.mediaPages.set(key, edge)

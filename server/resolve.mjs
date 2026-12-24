@@ -1,6 +1,6 @@
 import { join, dirname, isAbsolute, normalize, basename } from 'node:path'
 import { artifacts, readMedia, messageFiles } from './media.mjs'
-import { expand } from './library.mjs'
+import { canList, expand } from './library.mjs'
 import { preview, previewPath } from './conversation.mjs'
 
 const missing = /(?:session[ _-])?file[ _-]not[ _-]found|文件不存在|找不到该文件|enoent|does not exist/i
@@ -33,7 +33,59 @@ async function resolveName(lib, path, hints) {
   }
   return [...found]
 }
-export async function resolvePreview(lib, client, s, workspace, b) {
+// For an explicit absolute link outside the indexed roots, require a current,
+// exact transcript reference. Only the gateway can authorize and read it.
+async function mentionedFile(lib, client, s, source, path) {
+  if (
+    !source ||
+    !(path.startsWith(lib.home + '/') || path.startsWith('/tmp/')) ||
+    !path.split('/').slice(1).every(canList) ||
+    !/\.[a-z0-9]{1,14}$/i.test(path)
+  )
+    return false
+  const page = await client.request('chat.history', {
+    sessionKey: s.key,
+    agentId: s.row.agent,
+    ...source.edge,
+    limit: 100,
+    toolResultMaxChars: 24000,
+    maxBytes: 500000,
+  })
+  const sid = page.sessionInfo?.sessionId || page.sessionId
+  if (page.kind === 'reset' || page.windowReset || (sid && sid !== s.sid))
+    throw Error('会话历史已变化，请重新打开')
+  const row = page.messages?.find((m) => m.__openclaw?.id === source.entryId)
+  if (!row) return false
+  const text =
+    typeof row.content === 'string'
+      ? row.content
+      : Array.isArray(row.content)
+        ? row.content.map((part) => part?.text || part?.arguments?.path || part?.input?.path || '').join('\n')
+        : row.text || ''
+  const matches = (value) =>
+    [
+      path,
+      'file://' + path,
+      ...(path.startsWith(lib.home + '/') ? ['~' + path.slice(lib.home.length)] : []),
+    ].some((candidate) => {
+      let i = -1
+      while ((i = value.indexOf(candidate, i + 1)) >= 0) {
+        if (
+          (!i || /[\s("'\x60<\[：:]/.test(value[i - 1])) &&
+          (!value[i + candidate.length] || /[\s)"'\x60>\]#?:,;，。；]/.test(value[i + candidate.length]))
+        )
+          return true
+      }
+      return false
+    })
+  if (matches(text)) return true
+  try {
+    return matches(decodeURIComponent(text))
+  } catch {
+    return false
+  }
+}
+export async function resolvePreview(lib, client, s, workspace, b, source) {
   const raw = expand(b.path, lib.home)
   if (!raw || /^[a-z][a-z\d+.-]*:/i.test(raw)) throw Error('不支持该路径')
   const path = normalize(raw)
@@ -69,8 +121,13 @@ export async function resolvePreview(lib, client, s, workspace, b) {
     if (/^sandbox:\/mnt\/data\//i.test(b.path)) safe = previewPath(path.slice('/mnt/data/'.length))
     else {
       const meta = await client.request('sessions.files.list', params).catch(() => null)
-      if (!meta?.root || meta.root === '/') throw e
-      safe = previewPath(path, meta.root)
+      try {
+        if (!meta?.root || meta.root === '/') throw e
+        safe = previewPath(path, meta.root)
+      } catch {
+        if (!(await mentionedFile(lib, client, s, source, path))) throw e
+        return preview(client, s, path, workspace, source, true)
+      }
     }
   }
   const siblings = await resolveName(lib, safe, b.hints)
@@ -81,7 +138,7 @@ export async function resolvePreview(lib, client, s, workspace, b) {
   if (safe.startsWith('workspace/')) attempts.add(safe.slice(10))
   for (const candidate of attempts) {
     try {
-      return await preview(client, s, candidate, workspace)
+      return await preview(client, s, candidate, workspace, source)
     } catch (e) {
       if (!missing.test(e.message)) throw e
     }
@@ -91,7 +148,15 @@ export async function resolvePreview(lib, client, s, workspace, b) {
   const [inventory, listed, hist] = await Promise.all([
     artifacts(client, s).catch(() => []),
     client.request('sessions.files.list', { ...params, search: name.slice(0, 120) }).catch(() => null),
-    client.request('chat.history', { sessionKey: s.key, limit: 100, maxBytes: 500000 }).catch(() => null),
+    client
+      .request('chat.history', {
+        sessionKey: s.key,
+        agentId: s.row.agent,
+        ...source?.edge,
+        limit: 100,
+        maxBytes: 500000,
+      })
+      .catch(() => null),
   ])
   const options = new Map()
   for (const file of [...inventory, ...(hist?.messages || []).flatMap(messageFiles)]) {
@@ -123,7 +188,7 @@ export async function resolvePreview(lib, client, s, workspace, b) {
   if (choices.length === 1 && !partial) {
     const target = choices[0]
     if (/^deck-(media|artifact):/.test(target)) return readMedia(client, s, target, async () => hist)
-    const result = await preview(client, s, target, workspace)
+    const result = await preview(client, s, target, workspace, source)
     return { ...result, resolved: target }
   }
   if (choices.length)

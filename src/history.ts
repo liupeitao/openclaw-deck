@@ -16,17 +16,32 @@ export function primeHistory(s: Session, text?: string) {
 // Accepted turns can precede chat.history. Consume only new user echoes, in order.
 // Comparing to the prior tail keeps repeated identical prompts distinct.
 function reconcile(previous: History | undefined, next: History): History {
-  if (!previous?.sent?.length) return next
-  const known = new Set(previous.messages.filter((m) => m.role === 'user').map(rowId))
-  const pending = previous.sent.slice()
+  if (!previous?.sent?.length && !previous?.messages.some((m) => m.pickedUntil)) return next
+  const known = new Map(previous.messages.filter((m) => m.role === 'user').map((m) => [rowId(m), m]))
+  const pending = previous.sent?.slice() || []
+  const now = Date.now()
   for (const row of next.messages) {
-    if (row.role !== 'user' || known.has(rowId(row))) continue
-    const index = pending.findIndex((m) => m.text === row.text.trim())
-    if (index >= 0) pending.splice(0, index + 1)
-    if (!pending.length) break
+    if (row.role !== 'user') continue
+    let echo = known.get(rowId(row))
+    if (echo) {
+      // Only carry a temporary copy forward for exactly the same saved message.
+      if (!echo.pickedUntil || echo.source !== row.source || echo.time !== row.time || echo.text !== row.text)
+        continue
+    } else {
+      const index = pending.findIndex((m) => m.text === row.text.trim())
+      if (index < 0) continue
+      echo = pending[index]
+      pending.splice(0, index + 1)
+    }
+    // Text may arrive one poll before the media index. Persisted files always win.
+    const until = echo.pickedUntil ?? echo.time + 120000
+    if (!row.files?.length && until > now && echo.files?.some((f) => f.picked)) {
+      row.files = echo.files
+      row.pickedUntil = until
+    }
   }
   // An unrecognized/rewritten message must not linger indefinitely.
-  const sent = pending.filter((m) => Date.now() - m.time < 120000)
+  const sent = pending.filter((m) => now - m.time < 120000)
   if (sent.length && !next.messages.length) return { ...previous, sent }
   return sent.length ? { ...next, sent } : next
 }
