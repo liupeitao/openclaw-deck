@@ -2,7 +2,51 @@ import { chromium } from 'playwright'
 import { serve } from '../server/http.mjs'
 import { fixture } from './fixture.mjs'
 import assert from 'node:assert/strict'
-const { b, calls } = fixture()
+const { b, calls, jobs, sessions } = fixture()
+const now = Date.now()
+const minute = 60000
+const plan = (title, agent, minutesAgo, inMinutes, status) => ({
+  ...jobs[0],
+  id: 'demo-' + title,
+  name: title,
+  agentId: agent,
+  schedule: { everyMs: (minutesAgo + inMinutes) * minute },
+  state: {
+    lastRunStatus: status,
+    lastRunAtMs: now - minutesAgo * minute,
+    nextRunAtMs: now + inMinutes * minute,
+  },
+})
+jobs.push(
+  plan('仓库变更摘要', 'atlas', 7, 23, 'ok'),
+  plan('更新项目索引', 'pixel', 20, 40, 'ok'),
+  plan('归档构建日志', 'echo', 74, 46, 'skipped'),
+  plan('收集告警样本', 'nova', 28, 2, 'ok'),
+  { ...plan('备份工作区', 'quark', 130, 50, 'ok'), enabled: false },
+  { ...plan('界面回归检查', 'orbit', 5, 15, 'ok'), state: { nextRunAtMs: now + 480 * minute } },
+  { ...plan('离线资源校验', 'echo', 15, 45, 'ok'), state: { nextRunAtMs: now - 180 * minute } },
+)
+Object.assign(jobs[0].state, { runningAtMs: now - minute, nextRunAtMs: now + 59 * minute })
+jobs[0].schedule = { everyMs: 60 * minute }
+jobs[1].state.nextRunAtMs = now + 7 * minute
+jobs[1].schedule = { everyMs: 15 * minute }
+const weekly = new Date(now - 14 * minute)
+weekly.setSeconds(0, 0)
+jobs[2].state.lastRunAtMs = weekly.getTime()
+jobs[2].state.nextRunAtMs = weekly.getTime() + 7 * 24 * 60 * minute
+jobs[2].schedule = { expr: [weekly.getMinutes(), weekly.getHours(), '*', '*', weekly.getDay()].join(' ') }
+sessions[2].status = 'error'
+sessions[3].status = 'timeout'
+;[
+  '追踪发布流水线',
+  '梳理依赖更新范围',
+  '排查服务超时',
+  '汇总待审批的变更',
+  '核对测试清单',
+  '设计文档预览交互',
+].forEach((title, i) => {
+  sessions[i + 5].displayName = title
+})
 const request = b.client.request
 b.client.request = async (method, params) => {
   const result = await request(method, params)
@@ -46,6 +90,17 @@ try {
   await page.addInitScript(() =>
     localStorage.setItem('oc.deck:preferences', JSON.stringify({ quality: 1, light: 'night' })),
   )
+  await page.addInitScript(() => {
+    window.draws = 0
+    const proto = WebGL2RenderingContext.prototype
+    for (const key of ['drawArrays', 'drawElements', 'drawArraysInstanced', 'drawElementsInstanced']) {
+      const draw = proto[key]
+      proto[key] = function (...args) {
+        window.draws++
+        return draw.apply(this, args)
+      }
+    }
+  })
   await page.goto(app.url)
   await wait('.port .agent')
   await page.waitForTimeout(800)
@@ -57,8 +112,14 @@ try {
   assert.match(await compass(), /巡航/)
   assert.equal(await page.locator('.opticEntry').count(), 5)
   assert.match(await page.locator('.opticTitle').innerText(), /27/)
+  await page.waitForTimeout(500)
+  const draws = await page.evaluate(() => window.draws)
+  assert.ok(draws > 0)
+  assert.match(await page.locator('main > canvas').evaluate((e) => getComputedStyle(e).filter), /blur/)
   await key('ArrowDown')
   assert.equal(await picked.textContent(), 'Orbit')
+  await page.waitForTimeout(440)
+  assert.equal(await page.evaluate(() => window.draws), draws)
   await shot('visor-agents')
   await page.keyboard.type('guide-20')
   assert.equal(await picked.textContent(), '向导 20')
@@ -80,12 +141,20 @@ try {
     (v) => document.querySelector('.telemetry svg.lucide-navigation')?.getAttribute('style') !== v,
     hold,
   )
+  assert.ok((await page.evaluate(() => window.draws)) > draws)
   await station(1)
   await wait('.optic.feed')
+  await page.locator('dialog.visor .toast').waitFor({ state: 'hidden' })
   await shot('visor-feed')
+  assert.ok((await page.locator('.timeRow').getByText('运行中', { exact: true }).count()) >= 1)
+  await page.locator('.opticFilters').getByText('定时任务').click()
+  assert.equal(await page.locator('.timeRow .timeKind:not(.cron)').count(), 0)
+  assert.equal(await picked.textContent(), '构建报告')
   await key('Alt+4')
   await wait('.optic.jobs')
   assert.equal(await page.locator('dialog[open]').count(), 1)
+  await box.fill(jobs[2].schedule.expr)
+  assert.equal(await picked.textContent(), '周报汇总')
   await box.fill('周报')
   await picked.waitFor()
   await key('Enter')
@@ -95,6 +164,34 @@ try {
   assert.equal(await box.inputValue(), '周报')
   await box.fill('')
   await shot('visor-jobs')
+  const history = page.locator('.timeLane:not(.planned)')
+  const future = page.locator('.timeLane.planned')
+  assert.equal(await history.locator('strong').first().textContent(), '构建报告')
+  assert.equal(await future.locator('strong').first().textContent(), '收集告警样本')
+  assert.equal(await future.locator('.laneHead span').first().textContent(), '8')
+  assert.equal(await future.locator('.timeStale').textContent(), '待同步 1')
+  assert.equal(await future.locator('.timeRow').filter({ hasText: '备份工作区' }).count(), 0)
+  assert.equal(await future.getByText('待同步', { exact: true }).count(), 1)
+  const height = async (lane) => (await lane.locator('.timeRow').first().boundingBox()).height
+  assert.equal(await height(history), await height(future))
+  await key('ArrowRight')
+  await wait('.planned [aria-selected=true]')
+  assert.equal(await picked.textContent(), '构建报告')
+  await key('Enter')
+  await wait('.jobInfo')
+  await key('Escape')
+  await wait('.planned [aria-selected=true]')
+  await key('ArrowLeft')
+  assert.equal(await history.locator('[aria-selected=true]').count(), 1)
+  await box.fill('周报')
+  await key('ArrowRight')
+  assert.equal(await history.locator('[aria-selected=true]').count(), 1)
+  await key('Alt+ArrowRight')
+  await wait('.planned [aria-selected=true]')
+  await page.locator('.opticFilters').getByText('已暂停').click()
+  await box.fill('')
+  assert.equal(await picked.textContent(), '备份工作区')
+  assert.equal(await future.locator('.timeRow').count(), 0)
   await key('Escape')
   await station(2)
   await wait('.optic.jobs')
@@ -102,6 +199,33 @@ try {
   await station(3)
   await wait('.optic.sessions')
   await shot('visor-sessions')
+  assert.ok(await page.locator('.timeScroll').evaluate((e) => e.scrollWidth <= e.clientWidth))
+  await page.locator('.opticFilters').getByText('异常').click()
+  assert.deepEqual(await page.locator('.timeState').allTextContents(), ['失败', '超时'])
+  await page.locator('.opticFilters').getByText('全部').click()
+  const visibleRows = () =>
+    page.locator('.timeScroll').evaluate((scroller) => {
+      const { top, bottom } = scroller.getBoundingClientRect()
+      return [...scroller.querySelectorAll('.timeRow')]
+        .filter((row) => {
+          const r = row.getBoundingClientRect()
+          return r.top >= top && r.bottom <= bottom
+        })
+        .map((r) => r.id)
+    })
+  const density = (await visibleRows()).length
+  console.log('Fully visible session rows', density)
+  assert.ok(density >= 9)
+  await key('PageDown')
+  await key('PageDown')
+  const deep = await box.getAttribute('aria-activedescendant')
+  await key('Enter')
+  await wait('dialog.chat[open] textarea:focus')
+  await key('Escape')
+  await wait('.optic.sessions input:focus')
+  await page.waitForTimeout(300)
+  assert.equal(await box.getAttribute('aria-activedescendant'), deep)
+  assert.ok((await visibleRows()).includes(deep))
   await box.fill('清单')
   await key('ArrowDown')
   const before = await picked.textContent()
@@ -134,7 +258,26 @@ try {
       selector,
     )
   }
+  await key('Alt+4')
+  await wait('.optic.jobs .laneSwitch')
+  await page.locator('.laneSwitch button').last().click()
+  await wait('.planned [aria-selected=true]')
+  await shot('visor-jobs-mobile')
+  assert.ok(await page.locator('.timeScroll:visible').evaluate((e) => e.scrollWidth <= e.clientWidth))
+  await key('Alt+3')
+  await wait('.optic.sessions')
+  await shot('visor-sessions-mobile')
+  assert.ok(await page.locator('.timeScroll').evaluate((e) => e.scrollWidth <= e.clientWidth))
   await page.setViewportSize({ width: 844, height: 390 })
+  await shot('visor-sessions-landscape')
+  const more = await page.locator('.timeActions > button').boundingBox()
+  const viewport = await page.locator('.timeScroll').boundingBox()
+  assert.ok(more.y >= viewport.y + viewport.height || more.y + more.height <= viewport.y)
+  await key('Alt+4')
+  await wait('.optic.jobs .laneSwitch')
+  await shot('visor-jobs-landscape')
+  await key('Alt+2')
+  await wait('.optic.agents')
   await page.waitForTimeout(300)
   await shot('visor-landscape')
   await page.getByRole('button', { name: '收起目镜' }).click()

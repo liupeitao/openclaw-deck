@@ -1,6 +1,6 @@
 # OpenClaw Deck 里程碑
 
-当前应用版本为 **v6.2.0**。这里按用户能完成的任务归纳进展。逐版提交见[版本沿革](memory/2026-12-25.md)，测试条件与实测数据见[目镜与返回验证](evidence/visor-6.2.0.md)、[流式回复验证](evidence/streaming-6.1.3.md)、[同名文件验证](evidence/file-context-6.1.2.md)、[附件验证](evidence/attachments-6.1.1.md)、[回退与恢复验证](evidence/rewind-6.1.0.md)、[对话与任务验证](evidence/chat-6.0.2.md)、[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)与[前版验证记录](evidence/2026-12-22.md)。
+当前应用版本为 **v6.3.0**。这里按用户能完成的任务归纳进展。逐版提交见[版本沿革](memory/2026-12-25.md)，测试条件与实测数据见[时间线验证](evidence/timeline-6.3.0.md)、[目镜与返回验证](evidence/visor-6.2.0.md)、[流式回复验证](evidence/streaming-6.1.3.md)、[同名文件验证](evidence/file-context-6.1.2.md)、[附件验证](evidence/attachments-6.1.1.md)、[回退与恢复验证](evidence/rewind-6.1.0.md)、[对话与任务验证](evidence/chat-6.0.2.md)、[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)与[前版验证记录](evidence/2026-12-22.md)。
 
 ## 已交付
 
@@ -33,6 +33,7 @@
 | 2026-12-24 | v6.1.2 | 按同一回复给出的目录打开同名文件，区分工作区文件和发送时的附件。 | [文件定位](docs/files.md) |
 | 2026-12-24 | v6.1.3 | 补齐网关只发增量时的中间文字，大段回复分帧显示。 | [流式回复验证](evidence/streaming-6.1.3.md) |
 | 2026-12-25 | v6.2.0 | 飞行途中用四个目镜查看角色和任务，Alt+N 新对话，Esc 按来路返回 | [目镜与返回验证](evidence/visor-6.2.0.md) |
+| 2026-12-25 | v6.3.0 | 飞行途中按时间浏览会话与动态，并排查看最近执行和即将执行的任务 | [时间线验证](evidence/timeline-6.3.0.md) |
 
 ## v4.6.0 的验证范围
 

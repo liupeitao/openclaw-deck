@@ -1,4 +1,8 @@
-/* The cockpit stays visible between the two rails. No full-frame backdrop blur. */
+/* Filter the paused scene rather than resampling the backdrop on every interaction. */
+main.viewingVisor > :is(canvas, .backup) {
+  filter: blur(clamp(14px, 1.5vw, 36px)) saturate(0.8) brightness(0.76);
+  transform: scale(1.08);
+}
 dialog.visor[open],
 dialog.visor > .inner {
   width: 100vw;
@@ -31,17 +35,8 @@ dialog.visor::backdrop {
   isolation: isolate;
   font-size: var(--size);
   background:
-    linear-gradient(180deg, #010b1def, transparent 28%, transparent 66%, #020b1df5),
-    radial-gradient(ellipse at 50% 53%, transparent 10%, #02102828 25%, #010b20bc 52%, #010b20f7 92%),
-    linear-gradient(
-      90deg,
-      #020819df,
-      #01091896 23%,
-      transparent 40%,
-      transparent 60%,
-      #030f2190 82%,
-      #030c20c2
-    );
+    radial-gradient(ellipse at 68% 44%, #0b29582e, #050e2199 70%),
+    linear-gradient(180deg, #010b1dd9, #04152c55 32%, #02122d42 62%, #020b1dec);
   animation: opticEnter 0.24s both;
 }
 .optic::after {
@@ -204,7 +199,7 @@ dialog.visor::backdrop {
   left: 0;
   top: 23%;
   height: 59%;
-  width: 34%;
+  width: 45%;
   animation: opticWheel 0.33s both;
 }
 .opticArc {
@@ -232,7 +227,7 @@ dialog.visor::backdrop {
   background: repeating-conic-gradient(var(--metal) 0 0.23deg, transparent 0.23deg 1.4deg);
   mask-image: radial-gradient(closest-side, transparent 97%, black 97.4%);
 }
-.opticEntry {
+.opticTrack .opticEntry {
   position: absolute;
   left: calc(var(--x) - var(--face) / 2);
   right: 0;
@@ -242,11 +237,8 @@ dialog.visor::backdrop {
   gap: 1.2em;
   text-align: left;
   justify-content: start;
-  transition:
-    left 0.2s,
-    top 0.2s;
 }
-.opticEntry[aria-selected='true'] {
+.opticTrack .opticEntry[aria-selected='true'] {
   background: linear-gradient(90deg, var(--lit), transparent);
   gap: 1.7em;
 }
@@ -269,7 +261,7 @@ dialog.visor::backdrop {
   height: 45%;
   color: var(--optic);
 }
-.opticEntry[aria-selected='true'] .opticFace {
+.opticTrack .opticEntry[aria-selected='true'] .opticFace {
   border: 2px solid var(--optic);
   background: radial-gradient(ellipse at bottom, var(--metal), #061327 80%);
   box-shadow:
@@ -299,14 +291,14 @@ dialog.visor::backdrop {
   font-size: 0.8em;
   color: #b8d1e5;
 }
-.opticEntry[aria-selected='true'] strong {
+.opticTrack .opticEntry[aria-selected='true'] strong {
   color: var(--optic);
   font-size: 1.37em;
 }
 .opticName > span {
   min-width: 0;
 }
-.optic.agents .opticEntry[aria-selected='true']:after {
+.optic.agents .opticTrack .opticEntry[aria-selected='true']:after {
   content: '';
   border-block: 0.4em solid transparent;
   border-left: 0.57em solid var(--optic);
@@ -348,9 +340,9 @@ dialog.visor::backdrop {
 }
 .opticProjection {
   position: absolute;
-  right: 4.5%;
+  right: 10%;
   top: 19%;
-  width: 33%;
+  width: 39%;
   height: 68%;
   flex-direction: column;
   text-align: center;
@@ -398,17 +390,7 @@ dialog.visor::backdrop {
   width: 92%;
   top: -10%;
 }
-.opticToken {
-  position: absolute;
-  right: 11%;
-  bottom: 16%;
-  width: 18%;
-  height: auto;
-  padding: 4%;
-  border: 1px solid var(--metal);
-  border-radius: 50%;
-  background: #081526ed;
-}
+
 .opticSummary {
   max-width: 100%;
   max-height: 23dvh;
@@ -530,6 +512,7 @@ dialog.visor::backdrop {
   }
   .opticProjection {
     width: 37%;
+    right: 6%;
   }
   .opticKeys {
     left: 4%;
@@ -550,7 +533,7 @@ dialog.visor::backdrop {
   .opticTrack {
     width: 48%;
   }
-  .opticEntry {
+  .opticTrack .opticEntry {
     left: 10%;
     height: 18%;
   }
@@ -607,18 +590,18 @@ dialog.visor::backdrop {
     width: 54%;
     height: 53%;
   }
-  .opticEntry {
+  .opticTrack .opticEntry {
     left: 7%;
     gap: 0.75em;
   }
-  .opticEntry[aria-selected='true'] {
+  .opticTrack .opticEntry[aria-selected='true'] {
     gap: 0.75em;
   }
   .opticName strong,
-  .opticEntry[aria-selected='true'] strong {
+  .opticTrack .opticEntry[aria-selected='true'] strong {
     font-size: 1.05em;
   }
-  .optic.agents .opticEntry[aria-selected='true']:after,
+  .optic.agents .opticTrack .opticEntry[aria-selected='true']:after,
   .opticName small {
     display: none;
   }
@@ -626,7 +609,7 @@ dialog.visor::backdrop {
     width: 36px;
     height: 36px;
   }
-  .opticEntry[aria-selected='true'] .opticFace {
+  .opticTrack .opticEntry[aria-selected='true'] .opticFace {
     outline: none;
     box-shadow: 0 0 0 2px var(--optic);
   }
@@ -730,7 +713,7 @@ dialog.visor::backdrop {
   .opticFoot > button kbd {
     display: none;
   }
-  .opticEntry {
+  .opticTrack .opticEntry {
     transition: none;
   }
   .opticPedestal {
@@ -744,7 +727,7 @@ dialog.visor::backdrop {
     gap: 0.75dvh;
   }
   .opticName strong,
-  .opticEntry[aria-selected='true'] strong {
+  .opticTrack .opticEntry[aria-selected='true'] strong {
     font-size: 1em;
   }
   .optic .opticAccept {

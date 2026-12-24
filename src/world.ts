@@ -44,6 +44,7 @@ export type Options = {
   field?: () => HTMLDivElement | null
   companion?: () => HTMLDivElement | null
   panel: boolean
+  visor?: boolean
 }
 export function world(
   canvas: HTMLCanvasElement,
@@ -362,7 +363,9 @@ export function world(
   const anchorPos: T.Vector3[] = []
   const scope = new AbortController(),
     signal = scope.signal
+  let visorFrame = false
   function resize() {
+    visorFrame = false
     const w = canvas.clientWidth,
       h = canvas.clientHeight
     lastQ = opts.quality
@@ -607,6 +610,10 @@ export function world(
     lastFrame = now
     if (lastQ !== opts.quality) resize()
     if (opts.panel) keys.clear()
+    // Keep a single composed frame behind the frosted visor. Redraw only on
+    // entry or resize, so switching tabs and scrolling submit no city draws.
+    if (!opts.visor) visorFrame = false
+    else if (visorFrame) return
     if (!opts.dialogue && cached) invalidate()
     // On slow renderers a single city draw can swallow an entire text burst.
     // Reuse the last portrait during output, then resume on the first pause.
@@ -1018,6 +1025,7 @@ export function world(
     )
       freezeCity()
     compositor.draw(scene, camera, cached ? 1 : opts.quality)
+    visorFrame = !!opts.visor
     sceneStats.count++
     sceneStats.calls = renderer.info.render.calls
     sceneStats.triangles = renderer.info.render.triangles

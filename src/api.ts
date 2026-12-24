@@ -64,6 +64,7 @@ export type Job = {
   name: string
   enabled: boolean
   status: string
+  running?: number
   last?: number
   next?: number
   rev?: string

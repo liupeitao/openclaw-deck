@@ -363,6 +363,7 @@ function App() {
     light: prefs.light,
     reduced: prefs.reduced,
     panel: !!panel || !!readingReport || !!confirm,
+    visor: !!flight && isScope(panel),
   })
   useEffect(() => {
     cacheEnabled(!prefs.privateMode)
@@ -1133,9 +1134,9 @@ function App() {
     open(null)
     if (free) notify('当前智能体 · ' + a.name)
   }
-  function inspect(j: Job) {
+  function inspect(j: Job, row = 'j:' + j.id) {
     chooseJob(j)
-    open('job', 'j:' + j.id)
+    open('job', row)
   }
   function openEvent(e: EventItem) {
     if (e.job) inspect(e.job)
@@ -1429,6 +1430,7 @@ function App() {
       className={[
         panel === 'chat' || panel === 'vault' || visor ? 'conversing' : '',
         panel === 'facility' ? 'inside' : '',
+        visor ? 'viewingVisor' : '',
         flight?.walking ? 'walking' : '',
         hidden ? 'hidden' : '',
         flight ? 'flying' : '',
@@ -2168,7 +2170,6 @@ function App() {
           agents={agents}
           sessions={sessions}
           jobs={jobs}
-          events={events}
           busy={busy}
           selected={selected}
           live={live}
@@ -2464,7 +2465,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.2.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.3.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

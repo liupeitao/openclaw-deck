@@ -52,6 +52,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
+[目镜时间线](../evidence/timeline-6.3.0.md)验证排序、分栏切换、窄屏和背景绘制。调度台用网关摘要的 `runningAtMs`、`lastRunAtMs`、`nextRunAtMs`，浏览列表不会逐个读取任务历史。
+
 [目镜与逐层返回](../evidence/visor-6.2.0.md)覆盖巡航悬停、四个入口、触屏布局、原路返回和随行。更新角色模型时按[美术资源](../ASSETS.md)重新生成目镜图集并构建。
 
 [开发接力测试](../tests/chain.mjs)由 `npm run chain` 启动，使用模拟网关验证依赖、重试和交接范围。

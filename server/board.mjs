@@ -394,6 +394,7 @@ export class Board {
               : plan.everyMs
                 ? '每 ' + (plan.everyMs / 60000).toFixed(1) + ' 分钟'
                 : plan.at || plan.kind,
+            running: s.runningAtMs,
             last: s.lastRunAtMs,
             next: s.nextRunAtMs,
             status: s.runningAtMs ? 'running' : s.lastRunStatus || s.lastStatus,

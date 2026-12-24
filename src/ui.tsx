@@ -1,3 +1,4 @@
+import { runTime } from './timeline'
 import { isEngineer } from '../server/codex.mjs'
 import { useEffect, useRef, type ReactNode } from 'react'
 import {
@@ -107,16 +108,14 @@ export function feed(sessions: Session[], jobs: Job[]): EventItem[] {
       title: session.title,
       agent: session.agent,
     })),
-    ...jobs
-      .filter((j) => j.last)
-      .map((job) => ({
-        job,
-        id: job.id,
-        at: job.last!,
-        state: job.status,
-        title: job.name,
-        agent: job.agent,
-      })),
+    ...jobs.map((job) => ({
+      job,
+      id: job.id,
+      at: runTime(job),
+      state: job.status,
+      title: job.name,
+      agent: job.agent,
+    })),
   ]
     .filter((e) => e.at)
     .sort((a, b) => b.at - a.at)

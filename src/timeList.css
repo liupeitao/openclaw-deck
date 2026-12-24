@@ -1,0 +1,636 @@
+.optic.timeline {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) clamp(255px, 26vw, 480px);
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+  padding: clamp(12px, 2.4dvh, 34px) max(4.5vw, (100vw - 2100px)/2);
+  gap: clamp(8px, 1.65dvh, 22px) 2vw;
+  font-size: clamp(14px, 1.05vw, 19px);
+  background: linear-gradient(180deg, #061328dd, #03112682 40%, #030f22ed);
+}
+.timeline :is(.opticTop, .opticTitle, .opticSearch, .opticFilters, .opticFoot) {
+  position: static;
+  inset: auto;
+}
+.timeline .opticTop,
+.timeBoard,
+.timeActions,
+.timeline .opticFoot {
+  grid-column: 1/-1;
+  min-width: 0;
+}
+.timeline .opticTop {
+  grid-row: 1;
+}
+.timeNow,
+.timeActions,
+.timeSelection,
+.timeHints,
+.laneHead,
+.timeDate,
+.timeState,
+.timeKind,
+.timeSubject,
+.laneSwitch {
+  display: flex;
+  align-items: center;
+  gap: 0.55em;
+}
+.timeNow {
+  position: absolute;
+  left: 50%;
+  translate: -50%;
+  font: 1em var(--mono);
+  letter-spacing: 0.04em;
+  color: #e3f1ff;
+}
+.timeNow span {
+  font: 0.85em var(--sans, sans-serif);
+  color: #aac2da;
+}
+.timeline .opticTitle {
+  grid-area: 2/1;
+  white-space: nowrap;
+  gap: 0.65em;
+}
+.timeline .opticTitle small {
+  font-size: 0.92em;
+  letter-spacing: 0;
+}
+.timeline .opticSearch {
+  grid-area: 2/3;
+  width: auto;
+  min-width: 0;
+  border-radius: 0.72em;
+}
+.timeline .opticFilters {
+  grid-area: 2/2;
+  gap: 0.35em;
+}
+.timeline .opticFilters button {
+  padding: 0.32em 0.8em;
+}
+.timeline .opticFoot {
+  position: relative;
+}
+.timeBoard {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.laneSwitch {
+  display: none;
+}
+.timeRails {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 1.35vw;
+}
+.jobs .timeRails {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.timeLane {
+  --hour: 6.7em;
+  --gutter: 1.15em;
+  --cols: var(--hour) minmax(0, 1fr) 13% 22% 7em 1em;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid #6396b96b;
+  border-radius: 1em;
+  background: linear-gradient(120deg, #0e273ef7, #081a30fa);
+  box-shadow: 0 12px 40px #0003;
+}
+.jobs .timeLane {
+  --hour: 5.7em;
+  --cols: var(--hour) minmax(0, 1fr) 7.3em 1em;
+  --rail: #69dedc;
+}
+.jobs .timeLane.planned {
+  --rail: #cba6ff;
+}
+.laneHead,
+.timeLabels {
+  flex: none;
+  padding: 0 var(--gutter);
+  height: 3.1em;
+  background: #1736509c;
+  border-bottom: 1px solid #7bb4e84d;
+}
+.laneHead {
+  color: var(--rail);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--rail) 12%, transparent), transparent);
+}
+.laneHead b {
+  font-size: 1.09em;
+  letter-spacing: 0.025em;
+}
+.laneHead span {
+  font: 0.94em var(--mono);
+  padding: 0.05em 0.5em;
+  background: #00132d77;
+  border-radius: 0.3em;
+}
+.laneHead .timeStale {
+  font: inherit;
+  font-size: 0.8em;
+  color: #ffcd79;
+  background: #ffcd7912;
+}
+.laneHead small {
+  margin-left: auto;
+  color: #b8cfe4;
+}
+.timeScroll {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  scroll-padding-block-start: 2.1em;
+}
+.timeLabels,
+.optic .timeRow {
+  display: grid;
+  gap: 0;
+  grid-template-columns: var(--cols);
+  align-items: center;
+  text-align: left;
+}
+.timeLabels {
+  color: #b6cee3;
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+.timeLabels span {
+  font-size: 0.9em;
+}
+.timeLabels span:last-child {
+  text-align: center;
+}
+.timeDate {
+  height: 2.1em;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-inline: var(--gutter);
+  background: #102a42;
+  color: #b7d4ee;
+  white-space: pre;
+  font-weight: 600;
+}
+.timeDate::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: linear-gradient(90deg, #77b0d64d, transparent);
+  margin-left: 0.5em;
+}
+.timeDate svg {
+  color: var(--rail, var(--optic));
+}
+.optic .timeRow {
+  --tone: #afc5dd;
+  position: relative;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  color: #e4f2ff;
+  min-height: 3.2em;
+  line-height: 1.4;
+  padding: 0.45em var(--gutter);
+  box-shadow: inset 0 -1px 0 #83b3dd22;
+  transition: none;
+}
+.jobs .timeRow {
+  min-height: 4.15em;
+}
+.timeRow[data-tone='good'] {
+  --tone: #67e7af;
+}
+.timeRow[data-tone='live'] {
+  --tone: #57ddff;
+}
+.timeRow[data-tone='upcoming'] {
+  --tone: #d1b3ff;
+}
+.timeRow[data-tone='bad'] {
+  --tone: #ff9284;
+}
+.timeRow[data-tone='warn'] {
+  --tone: #ffcd79;
+}
+.optic .timeRow.paired {
+  background: linear-gradient(90deg, var(--lit), transparent);
+  box-shadow:
+    inset 2px 0 var(--metal),
+    inset 0 -1px 0 #83b3dd22;
+}
+.optic .timeRow:hover {
+  background: #75c6ff12;
+}
+.optic .timeRow[aria-selected='true'] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--optic) 17%, transparent), var(--lit));
+  box-shadow:
+    inset 3px 0 var(--optic),
+    inset 0 0 0 1px var(--metal);
+  color: white;
+}
+.timeRow time {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: flex-start;
+  font: 1em var(--mono);
+  color: #d5e7f8;
+}
+.timeRow time:before,
+.timeRow time:after {
+  content: '';
+  position: absolute;
+  right: 1.4em;
+  background: #41607b;
+}
+.timeRow time:before {
+  width: 1px;
+  top: -0.45em;
+  bottom: -0.45em;
+}
+.timeRow time:after {
+  width: 0.48em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--tone);
+  box-shadow: 0 0 0 3px #10263e;
+  translate: calc(50% - 0.5px) 0;
+}
+.timeRow[aria-selected='true'] time:after {
+  box-shadow:
+    0 0 0 3px #10263e,
+    0 0 12px var(--tone);
+}
+.timeSubject,
+.timeText {
+  min-width: 0;
+}
+.timeKind,
+.timeGroup {
+  flex: none;
+  background: #7ccfff0c;
+  color: #9aceed;
+  border: 1px solid #80c4f233;
+  border-radius: 0.35em;
+  font-size: 0.81em;
+  padding: 0.2em 0.5em;
+  gap: 0.32em;
+}
+.timeKind.cron {
+  color: #d9bdff;
+  border-color: #bc98fc44;
+  background: #9471fe12;
+}
+.timeGroup {
+  flex: 0 2 auto;
+  max-width: 22%;
+  color: #aac3d8;
+}
+.timeGroup,
+.timeText strong,
+.timeText small,
+.timeDetail,
+.timeOwner {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.timeText strong {
+  display: block;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.timeText strong svg,
+.timeUnread {
+  display: inline-block;
+  color: var(--optic);
+  margin-right: 0.45em;
+  vertical-align: middle;
+}
+.timeUnread {
+  background: currentColor;
+  width: 0.5em;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.timeSubject,
+.timeDetail,
+.timeOwner {
+  padding-right: 1em;
+}
+.timeOwner {
+  font-size: 0.94em;
+  color: #cde0f3;
+}
+.timeDetail,
+.timeText small,
+.timeRow time small {
+  color: #a7c3db;
+  font-size: 0.87em;
+}
+.timeRow time small {
+  font-size: 0.78em;
+}
+.timeText small {
+  display: none;
+}
+.jobs .timeText small {
+  display: block;
+  margin-top: 0.17em;
+}
+.timeText small b {
+  color: #ffcb7a;
+  margin-left: 0.6em;
+}
+.timeState {
+  justify-self: center;
+  gap: 0.34em;
+  justify-content: center;
+  padding: 0.2em 0.6em;
+  border-radius: 0.42em;
+  background: color-mix(in srgb, var(--tone) 9%, transparent);
+  color: var(--tone);
+  border: 1px solid color-mix(in srgb, var(--tone) 29%, transparent);
+  font-size: 0.86em;
+  white-space: nowrap;
+}
+.timeChevron {
+  color: #94b1cf99;
+}
+.timeRow[aria-selected='true'] .timeChevron {
+  color: var(--optic);
+}
+.timeEmpty {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.7em;
+  color: #abc6db;
+}
+.timeActions {
+  font-size: 0.91em;
+  min-height: 2.5em;
+  color: #d4e6f8;
+}
+.timeHints {
+  margin-right: auto;
+  gap: 0.4em;
+  color: #b9cfe5;
+}
+.timeHints kbd:nth-child(odd):not(:first-child) {
+  margin-left: 0.72em;
+}
+.timeActions button,
+.laneSwitch button {
+  background: #112e49;
+  border: 1px solid #81b9df52;
+  padding: 0.38em 0.82em;
+}
+.timeActions .timeOpen {
+  color: var(--optic);
+  border-color: var(--metal);
+  background: var(--lit);
+  font-weight: 600;
+}
+.timeSelection {
+  min-width: 0;
+  justify-content: flex-end;
+}
+.timeSelection .timeProfile {
+  display: block;
+  max-width: 16em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 1150px) {
+  .optic.timeline {
+    padding-inline: 3vw;
+    column-gap: 1.2vw;
+  }
+  .timeline .opticFilters button {
+    padding-inline: 0.58em;
+  }
+  .timeLane {
+    --gutter: 0.75em;
+  }
+  .jobs .timeLane {
+    --hour: 5.25em;
+  }
+  .timeRow time:before,
+  .timeRow time:after {
+    right: 0.95em;
+  }
+}
+@media (max-width: 970px) {
+  .timeLane {
+    --cols: var(--hour) minmax(0, 1fr) 18% 7em 1em;
+  }
+  .timeDetail,
+  .timeLabels span:nth-child(4) {
+    display: none;
+  }
+  .jobs .timeRails {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .laneSwitch {
+    display: flex;
+    margin-bottom: 0.6em;
+  }
+  .laneSwitch button {
+    flex: 1;
+  }
+  .timeLane.secondary,
+  .laneHead,
+  .timeActions kbd,
+  .timeHints,
+  .timeNow span {
+    display: none;
+  }
+  .timeActions {
+    justify-content: flex-end;
+  }
+  .timeSelection {
+    margin-left: auto;
+  }
+  .timeline .opticSearch {
+    font-size: 0.92em;
+  }
+  .timeline .opticFilters {
+    gap: 0;
+  }
+  .timeline .opticTitle {
+    gap: 0.4em;
+    font-size: 0.88em;
+  }
+}
+@media (max-width: 820px) {
+  .optic.timeline {
+    grid-template-columns: minmax(0, 1fr) 48%;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
+    row-gap: 8px;
+  }
+  .timeline .opticFilters {
+    grid-area: 3/1/4/-1;
+    gap: 0.45em;
+  }
+  .timeline .opticSearch {
+    grid-area: 2/2;
+  }
+  .timeNow {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .optic.timeline {
+    font-size: 14px;
+    padding: 1.5dvh 2vw;
+  }
+  .timeRow .timeOwner,
+  .timeKind,
+  .timeGroup,
+  .timeChevron,
+  .timeLabels,
+  .timeSelection .timeProfile {
+    display: none;
+  }
+  .jobs .timeLane,
+  .timeLane {
+    --hour: 4.55em;
+    --gutter: 0.55em;
+    --cols: var(--hour) minmax(0, 1fr) auto;
+  }
+  .timeRow time {
+    font-size: 0.9em;
+  }
+  .timeRow time:before,
+  .timeRow time:after {
+    right: 0.62em;
+  }
+  .timeRow time small {
+    font-size: 0.8em;
+  }
+  .timeText small {
+    display: block;
+  }
+  .timeState {
+    padding: 0.17em 0.39em;
+    font-size: 0.81em;
+  }
+  .timeSubject {
+    padding-right: 0.45em;
+  }
+  .timeDate {
+    font-size: 0.9em;
+  }
+  .timeline .opticTitle {
+    font-size: 0.78em;
+  }
+  .timeline .opticTitle small {
+    font-size: 1.04em;
+  }
+  .timeline .opticSearch {
+    font-size: 12px;
+  }
+  .timeline .opticTop button {
+    padding-inline: 0.55em;
+  }
+  .timeline .opticFoot {
+    min-height: 0;
+  }
+  .timeActions button {
+    padding-inline: 0.55em;
+  }
+  .timeActions:not(:has(button)) {
+    display: none;
+  }
+}
+@media (max-height: 575px) {
+  .optic.timeline {
+    padding-block: 6px;
+    column-gap: 0.6em;
+    row-gap: 5px;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+  .timeline .opticTop {
+    grid-area: 1/-2;
+    justify-self: end;
+  }
+  .timeline .opticSearch {
+    grid-area: 1/-2;
+    margin-right: 42px;
+  }
+  .timeline .opticTitle {
+    grid-area: 1/1;
+  }
+  .timeline .opticFilters {
+    grid-row: 1;
+  }
+  .timeLabels,
+  .timeNow,
+  .timeHints,
+  .timeSelection {
+    display: none;
+  }
+  .timeActions {
+    grid-area: 4/1/5/-1;
+    justify-self: end;
+    align-self: center;
+    margin-right: 8em;
+    min-height: 0;
+    z-index: 1;
+  }
+  .timeBoard {
+    grid-row: 3;
+  }
+  .timeline .opticFoot {
+    grid-row: 4;
+    min-height: 0;
+  }
+  .timeline .opticFoot div {
+    width: auto;
+  }
+  .laneSwitch {
+    margin-bottom: 4px;
+  }
+  .laneSwitch button {
+    min-height: 28px;
+    padding-block: 0.1em;
+  }
+  .timeDate {
+    height: 1.75em;
+    font-size: 0.9em;
+  }
+}
+@media (max-height: 575px) and (max-width: 820px) {
+  .timeline .opticFilters {
+    grid-row: 2;
+  }
+  .timeActions {
+    grid-row: 2;
+    margin-right: 0;
+  }
+}
+@media (max-width: 420px) {
+  .timeline .opticTitle svg {
+    display: none;
+  }
+  .timeActions button svg {
+    display: none;
+  }
+}

@@ -24,6 +24,7 @@
 | 按项目整理会话 | 在 **J** 列表选中会话后按 **Alt+G** 分组，在对话里用 `/branch` 新建子会话 |
 | 修改发过的消息 | 在自己的消息旁点「回退」或按 **Alt+Z** 重新编辑，**Alt+V** 找回原对话 |
 | 飞行中切换智能体 | 按 **2** 原地悬停，输入名称，**↑ ↓** 选择，按 **Enter** 切换并继续巡航 |
+| 飞行中追踪进展 | **3** 看最近会话，**4** 对照最近执行与后续计划，**5** 查看[实时动态](docs/usage.md) |
 | 找到某个智能体的记录和能力 | 按 **J** 搜会话，按 **I** 查档案、技能和 MCP 工具，**Alt+N** 新建对话 |
 | 同时交给几个人处理 | 按 **G** 组队，最多 4 位成员各自执行，按 **U** 看进度 |
 | 找回发过的指令和交付文件 | 按 **L** 定位原对话，在完整对话中按 **Alt+B** 查附件和产物 |
@@ -52,5 +53,5 @@
 
 - [启动与对话](docs/usage.md) · [快捷键速查](docs/keyboard.md) · [档案与转达](docs/agents.md) · [协作与汇报](docs/tasks.md)
 - [书院、悬赏与飞靶](docs/realms.md) · [街区与飞行](docs/city.md) · [附件与预览](docs/files.md) · [权限、缓存与排障](docs/operations.md)
-- [开发与验证](docs/development.md) · [验证记录](evidence/visor-6.2.0.md) · [美术资源](ASSETS.md)
+- [开发与验证](docs/development.md) · [验证记录](evidence/timeline-6.3.0.md) · [美术资源](ASSETS.md)
 - [里程碑](MILESTONES.md) · [维护约定](AGENTS.md) · [当前基线](MEMORY.md) · [版本沿革](memory/2026-12-24.md)
