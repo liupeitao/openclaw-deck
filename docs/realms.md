@@ -61,7 +61,7 @@ openclaw templates add "$PWD/templates/yanzhou" --agent-id yanzhou
 openclaw config set agents.entries.yanzhou.newSessionPermissionMode read-only
 ```
 
-部分 CLI 会对未发布的本地模板要求额外确认。请先核对上述预演结果。刷新 Deck，搜索 `yanzhou`，到达后按 **F** 对话。讲师按「先猜、循迹、验证」讲解，契约要求每轮最多新读三个相关文件。契约用于约束讲解行为，实际权限仍由 OpenClaw 控制。
+部分 CLI 会对未发布的本地模板要求额外确认。请先核对上述预演结果。刷新 Deck，搜索 `yanzhou`，到砚舟身边后按 **F** 新建会话。书院入口和讲师的驻点相互分开。讲师按「先猜、循迹、验证」讲解，契约要求每轮最多新读三个相关文件。契约用于约束讲解行为，实际权限仍由 OpenClaw 控制。
 
 ## 东北 · 云阙关
 

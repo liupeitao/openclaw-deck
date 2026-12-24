@@ -1,6 +1,6 @@
 # OpenClaw Deck 项目记忆
 
-应用基线为 **v6.0.0**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-24.md)，实测条件与数据见[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
+应用基线为 **v6.0.1**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-24.md)，实测条件与数据见[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
 
 ## 运行方式
 
@@ -9,6 +9,8 @@
 - [预览](docs/files.md)区分本机目录、会话工作区和网关附件。将路径带进草稿不会扩大智能体的文件权限。
 
 ## 排查入口
+
+- 场景里的 F 先用[世界坐标](src/world.ts)判断入口，再由[场景界面](src/main.tsx)选择新会话的角色。有关联消息时用 T 展开。天色的默认值和时段见[时间计算](src/skyTime.ts)。排查固定夜景先核对顶栏模式和当前浏览器的设置。
 
 - [历史分页](src/history.ts)和[待发送队列](src/turnQueue.ts)按会话隔离。补充指令可能获得新的运行编号，[服务端](server/board.mjs)合并同一轮事件并核对会话版本。完全访问仅在明确确认后使用单次授权。
 

@@ -1,0 +1,119 @@
+.skyClock,
+.skyOptions {
+  --sun: #a4bcff;
+}
+:is(.skyClock, .skyOptions)[data-phase='day'] {
+  --sun: #ffe384;
+}
+:is(.skyClock, .skyOptions)[data-phase='dawn'] {
+  --sun: #ffb179;
+}
+:is(.skyClock, .skyOptions)[data-phase='dusk'] {
+  --sun: #ff9ec9;
+}
+.skyClock {
+  color: var(--sun);
+  gap: 7px;
+  padding: 4px 7px;
+  margin-left: 3px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+.skyClock:hover {
+  background: #94cfff17;
+}
+.skyClock span {
+  display: grid;
+  justify-items: start;
+  gap: 3px;
+  line-height: 1;
+}
+.skyClock .clock {
+  margin: 0;
+  display: block;
+  font:
+    600 13px/1 'IBM Plex Mono',
+    monospace;
+  color: #e6f4ff;
+}
+.skyClock small {
+  font-size: 10px;
+  letter-spacing: 0.14em;
+}
+.skyOptions .option {
+  padding-bottom: 10px;
+}
+.skyPreview {
+  margin-bottom: 13px;
+  border-radius: 10px;
+  padding: 11px 15px;
+  background: linear-gradient(110deg, color-mix(in srgb, var(--sun) 11%, #0a1a2c), #071727);
+  color: var(--sun);
+}
+.skyPreview > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+.skyPreview span {
+  margin-left: auto;
+  color: #d4e4f6;
+  font:
+    12px 'IBM Plex Mono',
+    monospace;
+}
+.skyTrack {
+  position: relative;
+  margin: 13px 0 10px;
+  height: 5px;
+  border-radius: 20px;
+  background: linear-gradient(
+    90deg,
+    #283860 20%,
+    #ffa267 27%,
+    #8adaff 34%,
+    #57bfff 69%,
+    #fb839c 77%,
+    #514876 84%,
+    #283860
+  );
+}
+.skyTrack i {
+  position: absolute;
+  top: 50%;
+  width: 11px;
+  height: 11px;
+  transform: translate(-50%, -50%);
+  border-radius: 100%;
+  background: white;
+  box-shadow: 0 0 10px var(--sun);
+}
+.skyPreview small {
+  display: block;
+  color: #abc1d5;
+  line-height: 1.55;
+  font-size: 12px;
+}
+@media (max-width: 1269px) {
+  .skyClock {
+    margin-left: 0;
+    padding: 5px;
+  }
+  .skyClock span {
+    display: none;
+  }
+}
+@media (max-width: 520px) {
+  .skyClock {
+    display: none;
+  }
+  .skyOptions .option {
+    gap: 4px;
+    font-size: 13px;
+  }
+  .skyOptions select {
+    max-width: 64%;
+  }
+}

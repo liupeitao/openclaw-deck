@@ -49,13 +49,23 @@ try {
   })
   await page.goto(app.url)
   await wait('.port .agent')
+  await wait('main.flat')
+  await page.evaluate(() =>
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyF', key: 'f', isComposing: true })),
+  )
+  assert.equal(await page.locator('dialog').count(), 0)
+  await press('f')
+  await wait('.chat textarea:focus')
+  assert.match(await page.textContent('.chat h2'), /新建会话/)
+  await press('Escape')
+  await page.waitForSelector('dialog.chat', { state: 'detached' })
   await press('j')
   await page.locator('[data-record]').first().click()
   await wait('.chat textarea:focus')
   await wait('.log .trace')
   await page.waitForFunction(() => document.querySelector('.chat .log').scrollTop > 500)
   const bottom = await at()
-  const draft = 'jkduTt[]'
+  const draft = 'jkduTtfFzZ[]'
   await page.keyboard.type(draft)
   assert.equal(await page.inputValue('.chat textarea'), draft)
   assert.equal(await at(), bottom)

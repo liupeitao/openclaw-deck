@@ -19,7 +19,7 @@
 | 看懂手头的代码 | 在项目目录按 **Alt+A** 展开[代码脑图](docs/realms.md)，按 **Alt+4** 追踪函数调用，按 **T** 请砚舟讲解 |
 | 查看近期项目的 Issue 和 PR | 在[云阙关](docs/realms.md)接入 Gitee，搜索、读详情、选智能体起草分析请求 |
 | 休息一下 | 去鸣镝泽打 45 秒飞靶，**Tab** 瞄准、**空格** 射击 |
-| 继续上次对话，或者另开话题 | 按 **X** 搭话，按 **Shift+X** 新开会话 |
+| 继续上次对话，或者另开话题 | 按 **X** 搭话，**T** 展开原对话，建筑入口外按 **F** 新建会话 |
 | 在回复中追加要求 | 完整对话按 **Enter** 补充，**Ctrl+Enter** 排队，按 **Alt+P** 选会话权限 |
 | 按项目整理会话 | 在 **J** 列表选中会话后按 **Alt+G** 分组，在对话里用 `/branch` 新建子会话 |
 | 找到某个智能体的记录和能力 | 按 **J** 搜会话，按 **I** 查档案、技能和 MCP 工具 |
@@ -30,7 +30,7 @@
 | 把任务分给多人 | 按 **7** 开始[开发接力](docs/tasks.md)，逐步验收，审查与验证可以并行 |
 | 整理经验 | 按 **I** 再按 **Alt+M** 看[记忆星图](docs/agents.md)，按 **L** 从回复整理技能草稿 |
 | 核对理解与改动影响 | 书院内按 **Alt+Q** 进入[研习室](docs/realms.md)，答题并查看源码依据 |
-| 在城市中办事 | 按 **M** 搜「星港驿站」并出发，到站按 **F** 进入。设置里可切换[星港天色](docs/city.md) |
+| 在城市中办事 | 按 **M** 搜「星港驿站」并出发，到站按 **F** 进入。**Z** 切换[星港天色](docs/city.md)，**Shift+Z** 恢复自动 |
 | 请 Ken 审查代码 | [配置好 Ken](docs/codex.md) 后按 **Alt+C** 搭话，在项目目录按同一组键起草审查请求 |
 | 从本机项目开始讨论 | 按 **P** 去项目大厦，或按 **O** 进文件馆，选好文件再起草问题 |
 
@@ -50,5 +50,5 @@
 
 - [启动与对话](docs/usage.md) · [快捷键速查](docs/keyboard.md) · [档案与转达](docs/agents.md) · [协作与汇报](docs/tasks.md)
 - [书院、悬赏与飞靶](docs/realms.md) · [街区与飞行](docs/city.md) · [附件与预览](docs/files.md) · [权限、缓存与排障](docs/operations.md)
-- [开发与验证](docs/development.md) · [验证记录](evidence/world-6.0.0.md) · [美术资源](ASSETS.md)
+- [开发与验证](docs/development.md) · [验证记录](evidence/controls-6.0.1.md) · [美术资源](ASSETS.md)
 - [里程碑](MILESTONES.md) · [维护约定](AGENTS.md) · [当前基线](MEMORY.md) · [版本沿革](memory/2026-12-24.md)

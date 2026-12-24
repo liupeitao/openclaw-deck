@@ -1,5 +1,5 @@
 import { isEngineer } from '../server/codex.mjs'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import {
   Activity,
   CodeXml,
@@ -151,14 +151,6 @@ export function EventLine({
       <time>{time(e.at, !small)}</time>
     </button>
   )
-}
-export function Clock() {
-  const [now, set] = useState(Date.now())
-  useEffect(() => {
-    const t = setInterval(() => set(Date.now()), 1000)
-    return () => clearInterval(t)
-  }, [])
-  return <time className="clock">{time(now)}</time>
 }
 export function SearchBox({
   value,

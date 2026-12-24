@@ -157,17 +157,17 @@ export function FieldBubble({
   expand,
   talk,
   relay,
-  near,
+  fresh,
   readOnly,
 }: {
   log: () => void
   agent: Agent
   field: ReturnType<typeof useField>
   privateMode: boolean
-  expand: () => void
+  expand?: () => void
   talk: () => void
   relay?: () => void
-  near: boolean
+  fresh?: () => void
   readOnly: boolean
 }) {
   const active = field.route
@@ -190,7 +190,11 @@ export function FieldBubble({
       <div className="floatName">
         <i />
         <b className="crop">{agent.name}</b>
-        {active ? <small data-state={state}>{labels[state] || '现场对话'}</small> : <small>附近</small>}
+        {active ? (
+          <small data-state={state}>{labels[state] || '现场对话'}</small>
+        ) : (
+          <small>{readOnly ? '只读' : '附近'}</small>
+        )}
         {active?.ref && (
           <button title="在已发指令中查看 · L" aria-label="在已发指令中查看" onClick={log}>
             <History size={15} />
@@ -216,11 +220,18 @@ export function FieldBubble({
             {active ? '回复' : '搭话'}
           </button>
         )}
-        <button onClick={expand} disabled={field.posting}>
-          <kbd>{near ? 'F' : 'T'}</kbd>
-          {active ? '展开' : '对话'}
-          <ArrowUpRight size={14} />
-        </button>
+        {expand && (
+          <button onClick={expand} disabled={field.posting}>
+            <kbd>T</kbd>
+            {active ? '展开' : '上次'}
+            <ArrowUpRight size={14} />
+          </button>
+        )}
+        {!readOnly && fresh && (
+          <button onClick={fresh}>
+            <kbd>F</kbd>新会话
+          </button>
+        )}
         {relay && (
           <button title={'委托转达给 ' + agent.name} onClick={relay} disabled={field.posting}>
             <kbd>Y</kbd>

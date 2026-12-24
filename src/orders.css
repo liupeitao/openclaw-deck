@@ -202,6 +202,7 @@ main:has(.fieldBalloon) .target {
   white-space: pre-line;
 }
 .floatActions {
+  flex-wrap:wrap;
   gap: 5px;
 }
 .floatActions button {
@@ -214,6 +215,23 @@ main:has(.fieldBalloon) .target {
   background: #8cbcea12;
   color: #cae3fa;
   white-space: nowrap;
+}
+.fieldBalloon .floatActions:has(> :nth-child(4)) {
+  display:grid;
+  grid-template-columns:repeat(4, minmax(0, 1fr));
+  min-width:min(290px,calc(100vw - 54px));
+}
+.fieldBalloon .floatActions:has(> :nth-child(4)) button {
+  padding-inline:2px;
+  gap:3px;
+}
+.fieldBalloon .floatActions:has(> :nth-child(4)) button svg {
+  display:none;
+}
+@media (max-width:345px) {
+  .fieldBalloon .floatActions:has(> :nth-child(4)) {
+    grid-template-columns:repeat(2, minmax(0, 1fr));
+  }
 }
 .floatActions button.fieldSay {
   color: #a4f6ed;

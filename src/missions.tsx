@@ -284,6 +284,8 @@ export function ReturnSignal({
   waiting,
   reply,
   replyRef,
+  turnRef,
+  expand,
 }: {
   row: Order
   anchor: RefObject<HTMLDivElement | null>
@@ -295,6 +297,8 @@ export function ReturnSignal({
   waiting: number
   reply?: (session?: Session) => void
   replyRef: RefObject<HTMLButtonElement | null>
+  turnRef: RefObject<HTMLButtonElement | null>
+  expand: (detail?: Detail) => void
 }) {
   const [data, set] = useState<Detail>()
   const [file, view] = useState('')
@@ -342,7 +346,7 @@ export function ReturnSignal({
             <X size={15} />
           </button>
         </div>
-        <button ref={root} className="floatCopy" onClick={open}>
+        <button ref={root} className="floatCopy" onClick={open} title="查看汇报结果 · L">
           {!privateMode && <span className="crop">{row.text || data?.text}</span>}
           <strong aria-live="polite">
             {privateMode
@@ -373,8 +377,8 @@ export function ReturnSignal({
           </div>
         )}
         <div className="floatActions">
-          <button className="fieldSay" onClick={open}>
-            <kbd>T</kbd>查看结果
+          <button ref={turnRef} className="fieldSay" onClick={() => expand(data)}>
+            <kbd>T</kbd>展开会话
             <ArrowUpRight size={14} />
           </button>
           {reply && data?.session && !data.session.readOnly && !privateMode && (

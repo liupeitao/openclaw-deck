@@ -1,3 +1,4 @@
+import { skyAt, type SkyMode } from './skyTime'
 import { realms, gateZ, nearGate, type Realm } from './realms'
 import { campus } from './campus'
 import { berthZ, dockAt, type Dock, hubs, type WorkSite } from './atlas'
@@ -12,6 +13,7 @@ import { fleet, type Roster } from './fleet'
 import { districts, locationOf, gates, type Flight, type Trial } from './atlas'
 
 export type WorldControls = {
+  enterNearby: () => boolean
   brake: () => boolean
   launch: (target?: number, agent?: number) => void
   street: (hub?: number) => void
@@ -29,7 +31,7 @@ export type Options = {
   paused: boolean
   reduced: boolean
   quality: number
-  light?: string
+  light?: SkyMode
   dock?: (dest: Dock) => void
   fromSite?: boolean
   site?: WorkSite
@@ -61,7 +63,7 @@ export function world(
     camera = new T.PerspectiveCamera(40, 1, 0.08, 1800)
   const glow = lights(),
     env = studio(scene),
-    daylight = new T.Vector2(),
+    daylight = new T.Vector4(),
     bg = sky(scene, daylight)
   const animateDeck = deck(scene, glow),
     animateTraffic = traffic(scene, glow)
@@ -70,27 +72,27 @@ export function world(
   const ambient = scene.children.find((n) => n instanceof T.HemisphereLight) as T.HemisphereLight
   const night = new T.Color(0x102955),
     gold = new T.Color(0xc67670),
+    duskColor = new T.Color(0xa05695),
     noon = new T.Color(0x90c6eb)
   let lastSky = '',
-    nextHour = 0
-  function illuminate(now: number) {
-    const mode = opts.light || 'night'
-    if (mode === lastSky && (mode !== 'local' || now < nextHour)) return
-    const clock = new Date(),
-      hour = clock.getHours() + clock.getMinutes() / 60
-    const sun =
-      mode === 'local' ? Math.min(hour - 5, 20 - hour) : mode === 'day' ? 4 : mode === 'dawn' ? 1 : 0
-    const day = T.MathUtils.smoothstep(sun, 1, 2.4)
-    const rose = T.MathUtils.smoothstep(sun, 0, 1) * (1 - day)
-    daylight.set(day, rose)
-    scene.fog!.color.copy(night).lerp(noon, day).lerp(gold, rose)
+    lastTick = -1
+  function illuminate() {
+    const mode = opts.light || 'local'
+    const now = Date.now()
+    const tick = mode === 'local' ? Math.floor(now / 60000) : mode === 'cycle' ? Math.floor(now / 125) : 0
+    if (mode === lastSky && tick === lastTick) return
+    lastSky = mode
+    lastTick = tick
+    const { day, twilight: rose, dusk, azimuth } = skyAt(mode, now)
+    if (daylight.x === day && daylight.y === rose && daylight.z === dusk && daylight.w === azimuth) return
+    daylight.set(day, rose, dusk, azimuth)
+    scene.fog!.color.copy(night).lerp(noon, day).lerp(gold, rose).lerp(duskColor, dusk)
     ambient.intensity = 1 + day * 1.35 + rose * 0.4
     ambient.color
       .set(0xfff0f3)
       .lerp(noon, day * 0.5)
       .lerp(gold, rose * 0.5)
-    lastSky = mode
-    nextHour = now + 60000
+      .lerp(duskColor, dusk * 0.45)
     if (cached) invalidate()
   }
   const district = campus(scene, glow)
@@ -231,10 +233,11 @@ export function world(
   const framing = new T.Quaternion(),
     rise = new T.Quaternion(),
     rightAxis = new T.Vector3(1, 0, 0)
+  function currentGate() {
+    return flight && !trial && !waypoint && !walking ? nearGate(pilot.x, pilot.y, pilot.z) : undefined
+  }
   function currentDock() {
-    return flight && !walking && !waypoint && !trial && !nearest
-      ? dockAt(pilot.x, pilot.y, pilot.z)
-      : undefined
+    return flight && !walking && !waypoint && !trial ? dockAt(pilot.x, pilot.y, pilot.z) : undefined
   }
   function stop() {
     lookYaw = holdLook = 0
@@ -547,24 +550,6 @@ export function world(
         }
         keys.add(e.code)
       }
-      if (!e.repeat && e.code === 'KeyF') {
-        e.preventDefault()
-        const gate = flight && nearGate(pilot.x, pilot.y, pilot.z)
-        const dock = currentDock()
-        if (pair === 'yanzhou' && nearest === pair) {
-          opts.interact?.(pair)
-        } else if (gate && opts.enter) {
-          stop()
-          opts.enter(gate)
-        } else if (nearHub >= 0) {
-          stop()
-          walkTo = -1
-          opts.arrive?.(nearHub)
-        } else if (dock && opts.dock) {
-          stop()
-          opts.dock(dock)
-        } else opts.interact?.(nearest || opts.roster?.selected || '')
-      }
       if (e.code === 'Space' && flight && (waypoint || !(e.target as HTMLElement)?.closest('button'))) {
         e.preventDefault()
         if (walking && walkTo === -1) {
@@ -650,7 +635,7 @@ export function world(
     const dt = Math.min(walking ? 0.108 : 0.066, (now - last) / 1000)
     last = now
     lastPaint = now
-    illuminate(now)
+    illuminate()
     if (!opts.reduced && !opts.paused) t += dt
     if (opts.panel) keys.clear()
     const sprint = down('ShiftLeft') || down('ShiftRight')
@@ -974,7 +959,7 @@ export function world(
           speed: Math.round(velocity.length()),
           district: walking ? (pilot.x < 53 ? '星港天桥' : '项目街区') : district,
           walking,
-          gate: pair === 'yanzhou' && pair === nearest ? undefined : nearGate(pilot.x, pilot.y, pilot.z),
+          gate: currentGate(),
           dock: currentDock(),
           hub: nearHub,
           near: nearest,
@@ -1020,6 +1005,23 @@ export function world(
   id = requestAnimationFrame(frame)
   return {
     launch,
+    enterNearby() {
+      if (!flight || trial || opts.panel) return false
+      const gate = currentGate(),
+        dock = currentDock()
+      if (gate) {
+        stop()
+        opts.enter?.(gate)
+      } else if (nearHub >= 0) {
+        stop()
+        walkTo = -1
+        opts.arrive?.(nearHub)
+      } else if (dock) {
+        stop()
+        opts.dock?.(dock)
+      } else return false
+      return true
+    },
     brake() {
       if (!flight || (!waypoint && walkTo < 0)) return false
       yaw += lookYaw

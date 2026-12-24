@@ -276,7 +276,9 @@ export function Instruments({
                   : where.dock
                     ? 'F 进入' + dockNames[where.dock]
                     : where.walking
-                      ? 'B 步行 · F 进入'
+                      ? (where.hub ?? -1) >= 0
+                        ? 'F 进入' + hubs[where.hub!].name
+                        : '步行 · F 新会话'
                       : 'M 导航 · Shift 加速'}
           </small>
         </span>

@@ -82,10 +82,10 @@ try {
   await page.keyboard.press('r')
   await page.waitForSelector('.telemetry', { state: 'detached' })
   await page.setViewportSize({ width: 1152, height: 720 })
-  for (const light of ['dawn', 'day', 'local', 'night']) {
+  for (const light of ['dawn', 'day', 'dusk', 'cycle', 'local', 'night']) {
     await page.click('[title="系统设置"]')
     const choice = page.locator('[aria-label="星港天色"]')
-    if (light === 'dawn') assert.equal(await choice.inputValue(), 'night')
+    if (light === 'dawn') assert.equal(await choice.inputValue(), 'local')
     await choice.selectOption(light)
     assert.equal(
       await page.evaluate(() => JSON.parse(localStorage.getItem('oc.deck:preferences')).light),
@@ -136,10 +136,19 @@ try {
     await page.waitForSelector('dialog.' + room, { state: 'detached' })
     await signal.waitFor()
   }
+  // Fly out of the doorway without resetting. The same key must now start a fresh chat.
+  await page.keyboard.down('e')
+  await page.waitForSelector('.dockSignal', { state: 'detached' })
+  await page.keyboard.up('e')
+  await page.keyboard.press('f')
+  await page.locator('.chat h2').filter({ hasText: '新建会话' }).waitFor()
+  assert.equal(await page.inputValue('.chat textarea'), '')
+  await page.keyboard.press('Escape')
+  await page.waitForSelector('.chat', { state: 'detached' })
   assert.ok(!calls.some(([m]) => m === 'chat.send' || m === 'sessions.create'))
   assert.deepEqual(errors, [])
   console.log(
-    'Agent arrival, Esc stability, R reset, no auto-send, race gate crossing, lighting modes and all five district entries passed',
+    'Agent arrival, Esc stability, R reset, no auto-send, race gate crossing, lighting modes and all five district entries plus F after departure passed',
   )
 } finally {
   if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/flight-test.png' })

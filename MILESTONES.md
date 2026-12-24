@@ -1,6 +1,6 @@
 # OpenClaw Deck 里程碑
 
-当前应用版本为 **v6.0.0**。这里按用户能完成的任务归纳进展。逐版提交见[版本沿革](memory/2026-12-24.md)，测试条件与实测数据见[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)与[前版验证记录](evidence/2026-12-22.md)。
+当前应用版本为 **v6.0.1**。这里按用户能完成的任务归纳进展。逐版提交见[版本沿革](memory/2026-12-24.md)，测试条件与实测数据见[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)与[前版验证记录](evidence/2026-12-22.md)。
 
 ## 已交付
 
@@ -26,6 +26,7 @@
 | 2026-12-24 | v5.7.0 | 在角色星图搜索引导和任务，按文件名追踪引用，从已完成回复导出可编辑技能草稿。 | [记忆星图与技能草稿](docs/agents.md) |
 | 2026-12-24 | v5.8.0 | 从真实导入行生成读码练习，按 Git 变更追踪引用，用本地 V8 覆盖率核对运行证据。 | [问津研习室](docs/realms.md) |
 | 2026-12-24 | v6.0.0 | 在地图搜五座城区的功能、飞抵后进站，切换夜景、晨曦、白昼或跟随本机时间。 | [星港昼夜](docs/city.md) |
+| 2026-12-24 | v6.0.1 | 在建筑入口按 F 进门，其他位置按 F 新建会话。T 展开原对话，Z 切换天色，Shift+Z 恢复自动。 | [快捷键速查](docs/keyboard.md) |
 
 ## v4.6.0 的验证范围
 

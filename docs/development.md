@@ -36,6 +36,7 @@ CHROME=/opt/google/chrome/chrome npm run orders
 CHROME=/opt/google/chrome/chrome npm run return
 CHROME=/opt/google/chrome/chrome npm run search
 CHROME=/opt/google/chrome/chrome npm run flight
+CHROME=/opt/google/chrome/chrome npm run sky
 CHROME=/opt/google/chrome/chrome npm run district
 CHROME=/opt/google/chrome/chrome npm run vault
 CHROME=/opt/google/chrome/chrome npm run catalog

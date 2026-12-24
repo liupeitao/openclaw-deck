@@ -17,14 +17,17 @@ const buildGroups = (engineer: string) => [
     Command,
     '场景里用单键打开功能。列表里直接输入即可搜索。',
     [
-      ['?', '打开操作指南'],
+      ['?', '打开操作指南，Alt 加分类序号切页'],
+      ['F', '建筑入口进门，其他位置给头顶角色或当前角色新建会话'],
+      ['T', '展开头顶消息的原会话，汇报直达对应轮次，审批提醒打开审批页'],
+      ['Z · Shift Z', '星港天色 · 切换光照、恢复跟随本机时间'],
       ['Alt C', '呼叫 ' + engineer + ' · 需网关已配置该角色'],
       ['F8', '性能监视器 · 帧率、绘制调用、内存、同步耗时和缓存命中率'],
       ['/ · Ctrl K', '全局搜索与命令'],
       ['1 · 2 · 3', '甲板、智能体、会话'],
-      ['7', '开发接力 · Alt 1–6 切换阶段，按步骤确认派发与验收'],
-      ['6', '星港驿站 · Alt 1–3 切换审批、待发队列、工作回顾'],
       ['4 · 5', '定时任务、实时动态'],
+      ['6', '星港驿站 · Alt 1–3 切换审批、待发队列、工作回顾'],
+      ['7', '开发接力 · Alt 1–6 切换阶段，按步骤确认派发与验收'],
       ['Ctrl F', '选中当前搜索词'],
       ['↑ ↓ · Enter', '在列表中选择、打开'],
       ['Tab · Shift Tab', '下一个、上一个控件'],
@@ -110,7 +113,8 @@ const buildGroups = (engineer: string) => [
       ['G', '协作小队与编队跟随'],
       ['X · Shift X', '现场搭话、新开会话'],
       ['Y', '委托当前智能体转达'],
-      ['T', '展开头顶对话、汇报或随行会话'],
+      ['F', '离开建筑入口后新建完整会话，发送前不创建记录'],
+      ['T', '展开头顶消息、汇报或随行的原会话，L 查看指令回执'],
       ['Ctrl Enter', '从甲板发送并展开完整对话'],
     ],
   ],
@@ -120,7 +124,7 @@ const buildGroups = (engineer: string) => [
     '进入目录后直接输入可筛选本层。用 Alt 加方向键在层级和历史间移动。',
     [
       ['P · O · N', '前往项目大厦、文件馆、节点站'],
-      ['F', '进入附近建筑或与智能体对话'],
+      ['F', '看到入口提示时进入建筑'],
       ['Alt 1–3', '在三座建筑间切换'],
       ['Alt ↑', '目录上一级'],
       ['退格', '搜索为空时返回父目录'],
@@ -147,7 +151,8 @@ const buildGroups = (engineer: string) => [
       ['空格', '飞行刹停，步行跳跃'],
       ['B · E', '进入步行街、重新起飞'],
       ['M', '星港全舆图，可搜功能和地点导航'],
-      ['F', '抵达后按雷达提示进站，靠近智能体可搭话'],
+      ['F', '抵达建筑时进站，其他位置新建会话'],
+      ['Z · Shift Z', '切换天色或恢复自动，演示模式两分钟一昼夜'],
       ['[ · ]', '切换智能体'],
       ['V · C', '穿环计时、环城巡航'],
       ['H', '隐藏或显示界面'],
@@ -192,7 +197,9 @@ export function Help({ close, engineer = 'Ken' }: { close: () => void; engineer?
     .map(([name, , , rows], i) => ({
       name,
       i,
-      rows: rows.filter((r) => (filter ? norm(name + r.join(' ')).includes(filter) : i === tab)),
+      rows: rows.filter((r) =>
+        filter ? filter === 'alt' + (i + 1) || norm(name + r.join(' ')).includes(filter) : i === tab,
+      ),
     }))
     .filter((g) => g.rows.length)
   useEffect(() => {
@@ -202,15 +209,16 @@ export function Help({ close, engineer = 'Ken' }: { close: () => void; engineer?
     <Modal title="操作指南" variant="keyGuide" onClose={close}>
       <section
         onKeyDown={(e) => {
-          if (e.nativeEvent.isComposing || e.ctrlKey || e.metaKey) return
+          if (e.nativeEvent.isComposing || e.keyCode === 229 || e.ctrlKey || e.metaKey) return
           if (e.key === 'Escape' && q) {
             e.preventDefault()
             search('')
             return
           }
-          if (e.altKey && /^Digit[1-7]$/.test(e.code)) {
+          const digit = /^Digit([1-9])$/.exec(e.code)
+          if (e.altKey && !e.shiftKey && digit && Number(digit[1]) <= groups.length) {
             e.preventDefault()
-            change(Number(e.code.slice(-1)) - 1)
+            change(Number(digit[1]) - 1)
             return
           }
           if (e.altKey) return
@@ -274,7 +282,7 @@ export function Help({ close, engineer = 'Ken' }: { close: () => void; engineer?
                 </h3>
                 <div className="keyList">
                   {g.rows.map(([key, label]) => (
-                    <div key={key}>
+                    <div key={key + label}>
                       <span>{label}</span>
                       <kbd>{key}</kbd>
                     </div>
@@ -284,7 +292,7 @@ export function Help({ close, engineer = 'Ken' }: { close: () => void; engineer?
             ))}
           </div>
         </div>
-        <footer>↑ ↓ 切换分类　·　输入搜索　·　PgUp / PgDn 翻屏　·　Esc 返回</footer>
+        <footer>Alt 1–{groups.length} 切换分类　·　输入搜索　·　PgUp / PgDn 翻屏　·　Esc 返回</footer>
       </section>
     </Modal>
   )

@@ -71,7 +71,9 @@ import {
   type Session,
   type Summary,
 } from './api'
-import { AgentLine, CheckBox, Clock, Empty, EventLine, feed, Modal, SearchBox, type EventItem } from './ui'
+import { skyMode, skyLabel, nextSky, type SkyMode } from './skyTime'
+import { FlatCity, SkyClock, SkyControls } from './skyUi'
+import { AgentLine, CheckBox, Empty, EventLine, feed, Modal, SearchBox, type EventItem } from './ui'
 import { Multi } from './multi'
 import { Chat, bases, drafts, type Thread } from './chat'
 import { JobPanel, Schedules } from './jobs'
@@ -83,7 +85,7 @@ import './style.css'
 import './speech.css'
 import './district.css'
 import './reader.css'
-import { Orders, who, labels, stateOf, type Order, type Turn } from './orders'
+import { Orders, who, labels, stateOf, type Order, type Detail, type Turn } from './orders'
 import { useField, FieldBubble } from './field'
 import './orders.css'
 import { Tracker, ReturnSignal, useMissions } from './missions'
@@ -134,7 +136,7 @@ const settingsKey = 'oc.deck:preferences'
 type Prefs = {
   monitor: boolean
   quality: number
-  light: string
+  light: SkyMode
   reduced: boolean
   audio: boolean
   privateMode: boolean
@@ -144,14 +146,15 @@ function preferences() {
   const init: Prefs = {
     monitor: false,
     quality: 1.2,
-    light: 'night',
+    light: 'local',
     reduced: matchMedia('(prefers-reduced-motion: reduce)').matches,
     audio: false,
     privateMode: false,
     returns: true,
   }
   try {
-    return { ...init, ...JSON.parse(localStorage.getItem(settingsKey) || '{}') }
+    const saved = JSON.parse(localStorage.getItem(settingsKey) || '{}')
+    return { ...init, ...saved, light: skyMode(saved?.light) }
   } catch {
     return init
   }
@@ -201,6 +204,7 @@ function App() {
   const [typing, typingNow] = useState(false),
     [readingReport, reading] = useState<Order>()
   const reportRef = useRef<HTMLDivElement>(null),
+    reportTurn = useRef<HTMLButtonElement>(null),
     replyRef = useRef<HTMLButtonElement>(null)
   const [confirm, ask] = useState<Confirm>(),
     [confirming, lock] = useState(false),
@@ -355,6 +359,11 @@ function App() {
     try {
       localStorage.setItem(settingsKey, JSON.stringify(next))
     } catch {}
+  }
+  function changeSky(reset: boolean) {
+    const light = reset ? 'local' : nextSky(prefs.light)
+    preference({ light })
+    notify('星港天色　' + skyLabel(light, Date.now()) + '　·　Z 切换　Shift+Z 自动')
   }
   useEffect(() => sweepDrafts(live), [live])
   const [loadingJobs, setLoadingJobs] = useState(true)
@@ -536,6 +545,30 @@ function App() {
     !field.route &&
     approvals.items.find((o) => o.stamp !== quiet && agents.some((a) => a.id === o.agent))
   const returning = readingReport || (canReport && !alert ? currentReport : undefined)
+  const atDoor = !flat && !!(flight?.gate || flight?.dock || (flight?.hub ?? -1) >= 0)
+  const focusId = returning?.agent || (alert && alert.agent) || bubbleAgent?.id || selected?.id
+  const sceneAgent = agents.find((a) => a.id === focusId)
+  const remembered = !field.route && neighbor ? field.previous(neighbor.id)?.session : undefined
+  function newSceneChat() {
+    // Don't silently send to another role or replace an existing field conversation.
+    if (!sceneAgent || !online) return notify('请先连接网关并选择智能体')
+    if (standby(sceneAgent.id)) return notify('Clawdex 待机中，按 Alt+C 呼叫 Ken')
+    if (!data.write) return notify('只读连接无法新建会话，按 J 查看历史')
+    start(sceneAgent)
+  }
+  async function expandReport(row: Order, existing?: Detail) {
+    const detail = existing?.session
+      ? existing
+      : await api<Detail>('order', { ref: row.ref }).catch(() => undefined)
+    if (reportRef.current?.dataset.report !== row.ref) return
+    if (detail?.session?.id === row.id && detail.session.agent === row.agent) {
+      missions.ack(row.ref)
+      resume(detail.session, detail.turn)
+    } else {
+      showOrders(row.ref)
+      notify('暂时无法定位原会话，已打开这条指令的回执')
+    }
+  }
   useEffect(() => {
     if (visibleReply && !returning)
       rememberReply((old) => (old.includes(visibleReply) ? old : [...old.slice(-99), visibleReply]))
@@ -1172,6 +1205,16 @@ function App() {
             ],
           )
       }
+      if (e.code === 'KeyZ') {
+        e.preventDefault()
+        changeSky(e.shiftKey)
+        return
+      }
+      if (e.code === 'KeyF' && !e.shiftKey) {
+        e.preventDefault()
+        if (flat || !world.current?.enterNearby()) newSceneChat()
+        return
+      }
       if (e.code === 'KeyX' && !flat && !flight?.trial) {
         e.preventDefault()
         if (returning) {
@@ -1183,24 +1226,14 @@ function App() {
         sayTo(field.route?.visitor ? bubbleAgent : neighbor || bubbleAgent || selected, e.shiftKey)
         return
       }
-      if (e.code === 'KeyT' && returning) {
+      if (e.code === 'KeyT' && !e.shiftKey) {
         e.preventDefault()
-        showOrders(returning.ref)
-        return
-      }
-      if (e.code === 'KeyT' && field.route) {
-        e.preventDefault()
-        expandField()
-        return
-      }
-      if (e.code === 'KeyT' && flight?.gate && neighbor) {
-        e.preventDefault()
-        interact(neighbor.id)
-        return
-      }
-      if (e.code === 'KeyT' && floating && followed) {
-        e.preventDefault()
-        resume(followed.session)
+        if (alert) open('station')
+        else if (returning) reportTurn.current?.click()
+        else if (field.route) expandField()
+        else if (remembered) resume(remembered)
+        else if (!neighbor && floating && followed) resume(followed.session)
+        else notify(atDoor ? '暂无头顶会话，按 F 进入建筑' : '暂无头顶会话，按 F 新建会话')
         return
       }
       if (['KeyP', 'KeyO', 'KeyN', 'KeyB'].includes(e.code)) {
@@ -1230,7 +1263,7 @@ function App() {
       const cmd = commands.find((c) => c.key === e.key.toLowerCase() && c.key)
       if (cmd) {
         e.preventDefault()
-        if (cmd.id === 'orders') showOrders()
+        if (cmd.id === 'orders') showOrders(returning?.ref || field.route?.ref || '')
         else open(cmd.id)
       }
     }
@@ -1316,7 +1349,7 @@ function App() {
       ].join(' ')}
     >
       <canvas ref={cv} aria-label="三维甲板，拖动旋转，WASD 移动，R 复位" />
-      {flat && <img className="backup" alt="" src="/deck.webp" />}
+      {flat && <FlatCity mode={prefs.light} />}
       <div className="shade" />
       {prefs.monitor && (
         <PerformanceBar
@@ -1325,7 +1358,7 @@ function App() {
           sync={online ? data.ms : undefined}
         />
       )}
-      {floating && followed && !bubbleAgent && !returning && (
+      {floating && followed && !bubbleAgent && !returning && !alert && (
         <div className="companion" ref={bubble}>
           <button className="bubbleCopy" onClick={() => resume(followed.session)} title="展开随行会话 · T">
             <span>
@@ -1399,7 +1432,7 @@ function App() {
               {!!(chain.active + chain.waiting) && <b>{chain.active + chain.waiting}</b>}
             </button>
           )}
-          <Clock />
+          <SkyClock mode={prefs.light} change={changeSky} />
           <span className="rule" />
           <button className="ico audio" title={prefs.audio ? '关闭音效' : '开启音效'} onClick={toggleSound}>
             {prefs.audio ? <Volume2 /> : <VolumeX />}
@@ -1639,7 +1672,7 @@ function App() {
           </div>
           <button className="floatCopy" onClick={() => open('station')}>
             <strong>有一条命令需要你确认</strong>
-            <span>查看执行目录与命令 · 6</span>
+            <span>查看执行目录与命令 · T / 6</span>
           </button>
         </div>
       )}
@@ -1649,6 +1682,8 @@ function App() {
           row={returning}
           anchor={reportRef}
           replyRef={replyRef}
+          turnRef={reportTurn}
+          expand={(detail) => void expandReport(returning, detail)}
           reply={online && data.write ? replyToReport : undefined}
           agents={agents}
           privateMode={prefs.privateMode}
@@ -1674,9 +1709,9 @@ function App() {
             field={field}
             log={() => showOrders(field.route?.ref)}
             privateMode={prefs.privateMode}
-            near={!flight?.gate && neighbor?.id === bubbleAgent.id}
-            readOnly={!online || !data.write}
-            expand={() => (field.route ? expandField() : interact(bubbleAgent.id))}
+            fresh={atDoor ? undefined : newSceneChat}
+            readOnly={!online || !data.write || standby(bubbleAgent.id)}
+            expand={field.route ? expandField : remembered ? () => resume(remembered) : undefined}
             talk={() => sayTo(bubbleAgent)}
             relay={
               online &&
@@ -1982,8 +2017,11 @@ function App() {
           </button>
         </div>
         <div className="caption">
-          <button onClick={() => start(recipient)}>
-            <Plus size={14} />
+          <button
+            onClick={() => (online && !data.write ? open('sessions') : newSceneChat())}
+            title={sceneAgent?.name}
+          >
+            {!atDoor && online && data.write ? <kbd>F</kbd> : <Plus size={14} />}
             {online && !data.write ? '查看会话' : '新建会话'}
           </button>
           <span />
@@ -2254,7 +2292,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.0.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.0.1 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -2287,19 +2325,7 @@ function App() {
                 <option value={2}>超清</option>
               </select>
             </label>
-            <label className="option">
-              星港天色
-              <select
-                aria-label="星港天色"
-                value={prefs.light}
-                onChange={(e) => preference({ light: e.target.value })}
-              >
-                <option value="night">霓虹夜景</option>
-                <option value="dawn">金色晨曦</option>
-                <option value="day">晴空白昼</option>
-                <option value="local">跟随本机时间</option>
-              </select>
-            </label>
+            <SkyControls mode={prefs.light} change={(light) => preference({ light })} flat={flat} />
             <CheckBox checked={prefs.monitor} change={(monitor) => preference({ monitor })}>
               性能监视器 · F8
             </CheckBox>

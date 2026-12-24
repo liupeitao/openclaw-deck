@@ -1,7 +1,7 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "6.0.0",
+  "version": "6.0.1",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
@@ -16,6 +16,7 @@
     "academy": "node tests/academy.mjs",
     "scroll-map": "node tests/scroll-map.mjs",
     "flight": "node tests/flight.mjs",
+    "sky": "node tests/sky.mjs",
     "district": "node tests/district.mjs",
     "clawdex:setup": "node scripts/codex.mjs",
     "codex:setup": "node scripts/codex.mjs",

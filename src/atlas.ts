@@ -62,12 +62,12 @@ export const districts = [
   },
 ]
 export function dockAt(x: number, y: number, z: number) {
-  return districts.find((d) => Math.hypot(x - d.x, y - d.y - 4, z - d.z - berthZ) < 12)?.dock
+  return districts.find((d) => Math.hypot(x - d.x, y - d.y - 4, z - d.z - berthZ) < 6)?.dock
 }
 export function locationOf(n: number, id?: string) {
   if (id === 'yanzhou') {
     const site = realms[0]
-    return { x: site.x - 3.5, z: site.z + gateZ - 4.2, y: site.y + 4, station: site.name }
+    return { x: site.x - 3.5, z: site.z + gateZ + 19, y: site.y + 4, station: site.name }
   }
   const post = id === 'ken' ? 1 : id === 'kitty' ? 4 : id === 'bench' ? 3 : undefined
   const station = post ?? n % districts.length,
