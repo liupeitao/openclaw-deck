@@ -34,6 +34,8 @@ CHROME=/opt/google/chrome/chrome npm run conversation
 CHROME=/opt/google/chrome/chrome npm run first-turn
 CHROME=/opt/google/chrome/chrome npm run rewind
 CHROME=/opt/google/chrome/chrome npm run attachments
+CHROME=/opt/google/chrome/chrome npm run visor
+CHROME=/opt/google/chrome/chrome npm run back
 CHROME=/opt/google/chrome/chrome npm run streaming
 CHROME=/opt/google/chrome/chrome DECK_TEST_WEBGL=1 npm run streaming
 CHROME=/opt/google/chrome/chrome npm run smoke
@@ -49,6 +51,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 ```
 
 ## 验证范围
+
+[目镜与逐层返回](../evidence/visor-6.2.0.md)覆盖巡航悬停、四个入口、触屏布局、原路返回和随行。更新角色模型时按[美术资源](../ASSETS.md)重新生成目镜图集并构建。
 
 [开发接力测试](../tests/chain.mjs)由 `npm run chain` 启动，使用模拟网关验证依赖、重试和交接范围。
 

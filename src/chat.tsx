@@ -12,7 +12,16 @@ import type { TurnQueue } from './turnQueue'
 import { Paperclip, FolderOpen, Shield, GitBranch, ListOrdered, CornerDownLeft } from 'lucide-react'
 import { lists } from './cache'
 import { primeHistory, useHistory } from './history'
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Rich, ToolGroup, FilePreview } from './content'
 import { Chooser, depth, type Pick, type Choice } from './chooser'
 import { ChevronDown, Cpu, BrainCircuit, UserRound } from 'lucide-react'
@@ -69,6 +78,16 @@ function download(text: string, name: string) {
   setTimeout(() => URL.revokeObjectURL(href), 3000)
 }
 export const bases = new Map<string, string>()
+// Short-lived navigation state only. Never persist local File objects to storage.
+export type ChatPlace = {
+  uploads: File[]
+  top?: number
+  turn: number | null
+  renderCount: number
+  mode: 'steer' | 'queue'
+  model: string
+  thinking: string
+}
 export type Thread = {
   agent: Agent
   session?: Session
@@ -100,6 +119,10 @@ function Note({ text }: { text: string }) {
   )
 }
 export function Chat({
+  snapshot,
+  restore,
+  suspended,
+  backLabel,
   queue,
   child,
   toMap,
@@ -127,6 +150,10 @@ export function Chat({
   fresh,
   tasks,
 }: {
+  snapshot: React.Ref<() => ChatPlace>
+  restore?: ChatPlace
+  suspended: boolean
+  backLabel: string
   queue: TurnQueue
   child: (s: Session) => void
   toMap?: (text: string) => void
@@ -175,7 +202,7 @@ export function Chat({
     warn: setError,
     busy,
   } = useHistory(s, live, false, thread.turn, posting)
-  const [mode, setMode] = useState<'steer' | 'queue'>('steer')
+  const [mode, setMode] = useState<'steer' | 'queue'>(restore?.mode ?? 'steer')
   const [permission, setPermission] = useState(s?.permission || '')
   useEffect(() => setPermission(s?.permission || ''), [s?.id, s?.generation, s?.permission])
   const waiting = queue.tickets.filter((t) => t.payload.id === s?.id)
@@ -186,7 +213,7 @@ export function Chat({
       return 17
     }
   })
-  const [turn, focusTurn] = useState<number | null>(null)
+  const [turn, focusTurn] = useState<number | null>(restore?.turn ?? null)
   const [indexOpen, find] = useState(false)
   const reading = useReading((s?.id || 'new') + '.' + s?.generation, queue.privateMode)
   function jumpTo(m: Msg) {
@@ -209,7 +236,7 @@ export function Chat({
     })
   }
   const pages = useRef(0)
-  const located = useRef(false)
+  const located = useRef(restore?.turn != null)
   useEffect(() => {
     if (!thread.turn || located.current || loading || !messages.length) return
     const turns = messages.filter((m) => m.role === 'user')
@@ -235,8 +262,25 @@ export function Chat({
     } catch {}
   }
   const scroller = useRef<HTMLDivElement>(null),
-    sticky = useRef(true),
+    sticky = useRef(restore?.top == null),
     input = useRef<HTMLTextAreaElement>(null)
+  // A visit to orders, tasks or the agent's sessions should not discard a
+  // file selection, undo stack, open tool details or position in the log.
+  const resumeTop = useRef<number | undefined>(restore?.top)
+  useLayoutEffect(() => {
+    const log = scroller.current
+    if (!log || suspended) return
+    return () => {
+      resumeTop.current = log.scrollTop
+    }
+  }, [suspended])
+  useEffect(() => {
+    const log = scroller.current
+    if (suspended || !log || loading) return
+    if (sticky.current) log.scrollTop = log.scrollHeight
+    else if (resumeTop.current != null) log.scrollTop = resumeTop.current
+    resumeTop.current = undefined
+  }, [suspended, loading])
   const lastReq = useRef({ key: '', text: '', id: '' }),
     creating = useRef('')
   const [picker, showPicker] = useState<Pick>(),
@@ -251,11 +295,11 @@ export function Chat({
     setFile(path)
   }, [])
   const [models, setModels] = useState<Model[]>([]),
-    [model, chooseModel] = useState(''),
-    [thinking, think] = useState('')
+    [model, chooseModel] = useState(restore?.model ?? ''),
+    [thinking, think] = useState(restore?.thinking ?? '')
   const [catalogError, setCatalogError] = useState(''),
     [listing, setListing] = useState(false),
-    [follow, setFollow] = useState(true)
+    [follow, setFollow] = useState(restore?.top == null)
   const base = s || agent
   const chosen = models.find((m) => m.id === model)
   const levels = chosen?.levels || base.levels || []
@@ -415,7 +459,7 @@ export function Chat({
     showPath({ message, count })
   }
   const pickerFile = useRef<HTMLInputElement>(null)
-  const [uploads, attach] = useState<File[]>([])
+  const [uploads, attach] = useState<File[]>(restore?.uploads ?? [])
   const [shelf, listFiles] = useState(false)
   const [dropping, drag] = useState(false)
   const sessionStamp = s && s.id + ':' + (s.generation || '')
@@ -443,6 +487,7 @@ export function Chat({
     }
   }
   useEffect(() => {
+    if (suspended) return
     function key(e: KeyboardEvent) {
       if (
         pathTarget ||
@@ -536,6 +581,7 @@ export function Chat({
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [
+    suspended,
     indexOpen,
     pathTarget,
     pathBlock,
@@ -785,7 +831,18 @@ export function Chat({
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }
   // Render the visible tail first. Prepend the rest between frames without moving the reader.
-  const [renderCount, expand] = useState(12)
+  const [renderCount, expand] = useState(restore?.renderCount ?? 12)
+  // One chat stays mounted behind a child panel. If that panel opens a
+  // second chat, keep a small snapshot instead of mounting another history.
+  useImperativeHandle(snapshot, () => () => ({
+    uploads,
+    top: sticky.current ? undefined : scroller.current?.scrollTop,
+    turn,
+    renderCount,
+    mode,
+    model,
+    thinking,
+  }))
   const hidden = turn === null ? Math.max(0, stages.length - renderCount) : 0
   useEffect(() => {
     if (!hidden || renderCount >= 120) return
@@ -942,7 +999,12 @@ export function Chat({
     if (!posting) close()
   }
   return (
-    <Modal title={agent.name + '  /  ' + (s?.title || '新建会话')} variant="chat" onClose={back}>
+    <Modal
+      title={agent.name + '  /  ' + (s?.title || '新建会话')}
+      variant="chat"
+      suspended={suspended}
+      onClose={back}
+    >
       {indexOpen && (
         <MessageIndex
           messages={messages}
@@ -959,7 +1021,7 @@ export function Chat({
       <div className="stage" data-busy={!!busy}>
         <button className="backWorld" onClick={back} disabled={posting}>
           <ChevronLeft size={17} />
-          {thread.turn ? '返回指令' : '返回现场'} <kbd>Esc</kbd>
+          {backLabel} <kbd>Esc</kbd>
         </button>
         <button className="person" onClick={greet} title="与角色互动" aria-label="与角色互动" />
         <div className="signature">

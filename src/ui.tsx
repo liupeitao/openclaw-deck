@@ -137,7 +137,12 @@ export function EventLine({
   const cls = err ? 'coral' : run ? 'cyan' : e.job ? 'gold' : done ? 'mint' : 'lilac'
   const text = (e.job ? '定时任务' : '会话') + (done ? '完成' : status(e.state))
   return (
-    <button className="row event" onClick={() => open(e)} title={e.title}>
+    <button
+      className="row event"
+      data-path={(e.job ? 'j:' : 's:') + e.id}
+      onClick={() => open(e)}
+      title={e.title}
+    >
       <span className={'eventIcon ' + cls}>
         <Icon size={small ? 16 : 18} />
       </span>
@@ -214,23 +219,28 @@ export function CheckBox({
   )
 }
 export function Modal({
+  suspended = false,
   onClose,
   title,
   children,
   onHighlight,
+  initialRow,
   onBackdrop,
   variant = '',
 }: {
+  suspended?: boolean
   onClose: () => void
   title: string
   children: ReactNode
   onHighlight?: (key: string) => void
+  initialRow?: string
   onBackdrop?: (x: number, y: number) => boolean
   variant?: string
 }) {
   const node = useRef<HTMLDialogElement>(null)
   useSearchRouting(node)
   useEffect(() => {
+    if (suspended) return
     const d = node.current!
     d.showModal()
     const input = d.querySelector<HTMLInputElement>('input[data-search],textarea:not(:disabled)')
@@ -263,11 +273,18 @@ export function Modal({
           if (row && list.contains(row)) highlight([...list.querySelectorAll(selector)].indexOf(row), false)
         }
         list.addEventListener('focusin', focused)
+        let restore = initialRow
         const update = () => {
           if (!active || active.disabled || !list.contains(active)) {
-            const restored = list.querySelector('[data-restore]')
-            const index = restored ? [...list.querySelectorAll(selector)].indexOf(restored) : 0
-            highlight(Math.max(0, index), false)
+            const rows = [...list.querySelectorAll<HTMLButtonElement>(selector)]
+            const restored = restore
+              ? rows.find((row) => row.dataset.path === restore)
+              : list.querySelector('[data-restore]')
+            if (rows.length) restore = undefined
+            highlight(
+              restored ? Math.max(0, rows.indexOf(restored as HTMLButtonElement)) : 0,
+              !!restored && !!initialRow,
+            )
           }
         }
         const observer = new MutationObserver(update)
@@ -281,6 +298,7 @@ export function Modal({
         // An earlier onHighlight update can render the old controlled value over the keystroke.
         const reset = (event: Event) => {
           if (event.target !== input) return
+          restore = undefined
           list.scrollTop = 0
           highlight(0, false)
         }
@@ -328,12 +346,32 @@ export function Modal({
       }
     }
     return () => d.close()
-  }, [])
+  }, [suspended])
   return (
     <dialog
       ref={node}
       aria-label={title}
       className={variant}
+      onKeyDown={(e) => {
+        if (
+          e.nativeEvent.isComposing ||
+          e.keyCode === 229 ||
+          e.defaultPrevented ||
+          !e.altKey ||
+          e.ctrlKey ||
+          e.shiftKey ||
+          e.metaKey ||
+          e.code !== 'KeyN'
+        )
+          return
+        if ((e.target as HTMLElement).closest('dialog') !== e.currentTarget) return
+        const action = e.currentTarget.querySelector<HTMLButtonElement>(
+          'button[aria-keyshortcuts="Alt+N"]:enabled',
+        )
+        if (!action) return
+        e.preventDefault()
+        if (!e.repeat) action.click()
+      }}
       onClick={(e) => {
         if (e.target === node.current && !onBackdrop?.(e.clientX, e.clientY)) onClose()
       }}
@@ -344,7 +382,7 @@ export function Modal({
       }}
     >
       <div className="inner">
-        {variant !== 'chat' && variant !== 'vault' && variant !== 'facility' && (
+        {variant !== 'chat' && variant !== 'vault' && variant !== 'facility' && variant !== 'visor' && (
           <div className="bar">
             <span className="accent" />
             <h2>{title}</h2>

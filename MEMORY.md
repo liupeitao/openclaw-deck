@@ -1,9 +1,10 @@
 # OpenClaw Deck 项目记忆
 
-应用基线为 **v6.1.3**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-24.md)，实测条件与数据见[流式回复验证](evidence/streaming-6.1.3.md)、[同名文件验证](evidence/file-context-6.1.2.md)、[附件验证](evidence/attachments-6.1.1.md)、[回退与恢复验证](evidence/rewind-6.1.0.md)、[对话与任务验证](evidence/chat-6.0.2.md)、[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
+应用基线为 **v6.2.0**，与 [package.json](package.json) 和[网关客户端版本](server/gateway.mjs)一致。使用文档和模拟演示于 `5b47b58` 加入。已交付能力和后续验证候选见[里程碑](MILESTONES.md)，逐版提交见[版本沿革](memory/2026-12-22.md)和[本版记录](memory/2026-12-25.md)，实测条件与数据见[目镜与返回验证](evidence/visor-6.2.0.md)、[流式回复验证](evidence/streaming-6.1.3.md)、[同名文件验证](evidence/file-context-6.1.2.md)、[附件验证](evidence/attachments-6.1.1.md)、[回退与恢复验证](evidence/rewind-6.1.0.md)、[对话与任务验证](evidence/chat-6.0.2.md)、[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)、[Clawdex 接入验证](evidence/clawdex-4.6.1.md)和[前版验证记录](evidence/2026-12-22.md)。
 
 ## 运行方式
 
+- [目镜](src/visor.tsx)复用甲板数据和场景暂停逻辑。[窗口切换](src/main.tsx)记录来路，关闭退一层。随行、选择智能体、主动导航和复位直接回现场。返回旧对话时禁用自动发送。见[使用指南](docs/usage.md)。
 - [启动脚本](start.sh)调用 [Node 服务](server/main.mjs)，从提交到仓库的 `dist/` 加载前端。服务只监听本机回环地址，连接 PATH 中 OpenClaw 提供的 GatewayClient。面向一名已授权的 Linux 桌面用户。
 - [会话与任务](docs/tasks.md)由网关提供。已受理的指令可借助本机审计索引重新定位，重启后能否恢复原文取决于可读的会话记录。界面没有模拟数据回退。
 - [网关流式消息](server/chat-stream.mjs)按会话和原始运行编号还原正文，看到完整消息时不重复追加增量。[对话显示](src/streamText.ts)只对打开的回复分帧，任务状态、队列和终止操作直接处理网关事件。

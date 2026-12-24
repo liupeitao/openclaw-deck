@@ -114,6 +114,7 @@ type Props = {
   agent: Agent
   agents: Agent[]
   tab: Page
+  initialList?: ListPosition
   target?: string
   pair: (id: string) => void
   jobs: Job[]
@@ -565,12 +566,16 @@ function GroupEditor({
     </Modal>
   )
 }
-const recent = new Map<string, { query: string; filter: string; offset: number; top: number; id: string }>()
+type ListPosition = { query: string; filter: string; offset: number; top: number; id: string }
+const recent = new Map<string, ListPosition>()
+export function lastList(id: string) {
+  return recent.get(id)
+}
 export function Vault(p: Props) {
   const { agent, agents, tab, jobs, live, privateMode } = p
   const i = agents.indexOf(agent),
     id = agent.id
-  const saved = tab === 'sessions' ? recent.get(id) : undefined
+  const saved = tab === 'sessions' ? (p.initialList ?? recent.get(id)) : undefined
   const listPane = useRef<HTMLDivElement>(null)
   const restore = useRef(saved)
   const [stars, showStars] = useState(false)
@@ -767,12 +772,28 @@ export function Vault(p: Props) {
       item?.scrollIntoView({ block: 'nearest' })
     }
   }, [list.data, lookup, provisional])
+  function rememberList(record?: string) {
+    if (!lookup) return
+    const focused = listPane.current?.querySelector<HTMLElement>('[data-record]:focus')
+    recent.set(id, {
+      query,
+      filter,
+      offset,
+      top: listPane.current?.scrollTop || 0,
+      id: record || focused?.dataset.record || cursor?.replace(/^record-/, '') || '',
+    })
+  }
+  function newChat() {
+    if (!p.write) return
+    rememberList()
+    p.start(agent)
+  }
   function openOrders() {
-    if (lookup) recent.set(id, { query, filter, offset, top: listPane.current?.scrollTop || 0, id: '' })
+    rememberList()
     p.outbox()
   }
   function resume(row: Session) {
-    if (lookup) recent.set(id, { query, filter, offset, top: listPane.current?.scrollTop || 0, id: row.id })
+    rememberList(row.id)
     p.resume(row)
   }
   const active = rows.filter((s) => running(s, live))
@@ -1311,9 +1332,15 @@ export function Vault(p: Props) {
                 <ScanFace />
                 {p.leader?.id === id ? '回到现场' : '设为当前'}
               </button>
-              <button className="hot" disabled={!p.write} onClick={() => p.start(agent)}>
+              <button
+                className="hot"
+                disabled={!p.write}
+                onClick={newChat}
+                title="新对话 · Alt+N"
+                aria-keyshortcuts="Alt+N"
+              >
                 <Plus />
-                新对话
+                新对话 <kbd>Alt N</kbd>
               </button>
             </div>
           </div>

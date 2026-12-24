@@ -1,9 +1,10 @@
 import { lastUpdate, sweepDrafts, updateDraft, useStreamText } from './streamText'
 import { sessionStatus } from './progress'
+import { Visor, isScope, type Scope } from './visor'
 import { PerformanceBar } from './performance'
 import { Help } from './help'
 import { agentPrefix, cacheEnabled, clearReads, lists, historyReads } from './cache'
-import { Vault, warmAgent, type Page } from './vault'
+import { Vault, warmAgent, lastList, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
 import { findEngineer, isEngineer as standby } from '../server/codex.mjs'
 import { hubs, type WorkSite } from './atlas'
@@ -76,7 +77,7 @@ import { skyMode, skyLabel, nextSky, type SkyMode } from './skyTime'
 import { FlatCity, SkyClock, SkyControls } from './skyUi'
 import { AgentLine, CheckBox, Empty, EventLine, feed, Modal, SearchBox, type EventItem } from './ui'
 import { Multi } from './multi'
-import { Chat, bases, drafts, type Thread } from './chat'
+import { Chat, bases, drafts, type Thread, type ChatPlace } from './chat'
 import { JobPanel, Schedules } from './jobs'
 import type { WorldControls, Options } from './world'
 import '@fontsource/space-grotesk/latin-500.css'
@@ -116,6 +117,19 @@ type Panel =
   | 'audit'
   | 'multi'
   | null
+type Book = { id: string; page: Page; target?: string; initialList?: ReturnType<typeof lastList> }
+type ReturnPoint = {
+  panel: NonNullable<Panel>
+  query: string
+  filter: number
+  cursor: string
+  book?: Book
+  thread?: Thread
+  chatKey: number
+  place?: ChatPlace
+  fromSite: boolean
+  order?: { filter: string; agent: string; choice: string; query: string }
+}
 type Confirm = { title: string; detail: string; fn: () => Promise<void> }
 const commands = [
   { id: 'chain', name: '开发接力 · 拆解、实现、并行审查与验收', icon: Waypoints, key: '7' },
@@ -170,6 +184,8 @@ function App() {
   const [site, locate] = useState<WorkSite>()
   const [fromSite, restore] = useState(false)
   const [chatKey, setChatKey] = useState(0)
+  const snapshot = useRef<() => ChatPlace>(null)
+  const [chatPlace, restoreChat] = useState<ChatPlace>()
   const [spot, setSpot] = useState(-1)
   const [data, setData] = useState<Summary>(initial),
     [more, setMore] = useState<Session[]>([]),
@@ -177,12 +193,15 @@ function App() {
   const [panel, setPanel] = useState<Panel>(null),
     [thread, setThread] = useState<Thread>(),
     [job, chooseJob] = useState<Job>()
-  const [book, bookAt] = useState<{ id: string; page: Page; target?: string }>()
+  const [book, bookAt] = useState<Book>()
   const [coursePath, study] = useState('')
   const readLesson = useRef<import('./courseGraph').Reader | undefined>(undefined)
-  const realmFrom = useRef<Panel>(null),
-    returnRoom = useRef<Panel>(null)
-  const backToVault = useRef(false)
+  const trailStack = useRef<ReturnPoint[]>([])
+  const previous = trailStack.current.at(-1)?.panel
+  const [cursor, setCursor] = useState('')
+  const chatBehind =
+    panel !== 'chat' &&
+    trailStack.current.some((entry) => entry.panel === 'chat' && entry.chatKey === chatKey)
   const [picked, setPicked] = useState(''),
     [prefs, setPrefs] = useState(preferences)
   const [live, setLive] = useState<Record<string, Live>>({}),
@@ -199,9 +218,7 @@ function App() {
     [orderAgent, filterRecipient] = useState(''),
     [chosenOrder, chooseOrder] = useState(''),
     [orderQuery, searchOrders] = useState('')
-  const ordersFromVault = useRef(false),
-    backToOrders = useRef(false),
-    floatingRef = useRef<HTMLDivElement>(null)
+  const floatingRef = useRef<HTMLDivElement>(null)
   const [typing, typingNow] = useState(false),
     [readingReport, reading] = useState<Order>()
   const reportRef = useRef<HTMLDivElement>(null),
@@ -303,8 +320,7 @@ function App() {
     field.clear()
     pick(s.agent)
     carry({ session: s, last })
-    restore(false)
-    close()
+    open(null)
     if (!flight || fromSite || flight.trial) world.current?.street()
   }
   Object.assign(options.current, {
@@ -646,7 +662,6 @@ function App() {
     else quick.current?.focus({ preventScroll: true })
   }
   function showOrders(ref = '', actor = '') {
-    ordersFromVault.current = panel === 'vault'
     chooseOrder(ref)
     searchOrders('')
     filterOrders('all')
@@ -726,17 +741,34 @@ function App() {
     bookAt({ id: agent.id, page, target })
     open('vault')
   }
-  function open(p: Panel) {
-    if (p === 'chat' && panel !== 'chat') {
-      returnRoom.current =
-        panel === 'chain' || panel === 'station' || realms.some((d) => d.id === panel) ? panel : null
-      backToVault.current = panel === 'vault'
-      backToOrders.current = panel === 'orders'
+  function open(p: Panel, row = cursor) {
+    restoreChat(undefined)
+    if (!p) trailStack.current = []
+    else if (panel && p !== panel && !(flight && isScope(panel) && isScope(p))) {
+      // Only remember navigation, never an action or an automatic send.
+      trailStack.current.push({
+        panel,
+        query,
+        filter,
+        cursor: row,
+        // A deeper visit to the same agent can have its own search.
+        book:
+          panel === 'vault' && book?.page === 'sessions' ? { ...book, initialList: lastList(book.id) } : book,
+        place: panel === 'chat' ? snapshot.current?.() : undefined,
+        fromSite,
+        chatKey,
+        thread: panel === 'chat' && thread ? { ...thread, submit: false } : undefined,
+        order:
+          panel === 'orders'
+            ? { filter: orderFilter, agent: orderAgent, choice: chosenOrder, query: orderQuery }
+            : undefined,
+      })
     }
+    setCursor('')
     if (p !== 'chat' && p !== 'facility') restore(false)
     if (p === 'feed') freeze(undefined)
     if (prefs.audio) sound(p ? 460 : 260)
-    if (p === panel && p === 'chat') setChatKey((n) => n + 1)
+    if (p === 'chat' && (panel === 'chat' || chatBehind)) setChatKey((n) => n + 1)
     setPanel(p)
     search('')
     setFilter(0)
@@ -752,9 +784,34 @@ function App() {
     }
   }
   function close() {
-    open(null)
+    const dest = trailStack.current.pop()
+    if (!dest) return open(null)
+    setPanel(dest.panel)
+    search(dest.query)
+    setFilter(dest.filter)
+    setCursor(dest.cursor)
+    restore(dest.fromSite || dest.panel === 'facility')
+    if (dest.book) bookAt(dest.book)
+    restoreChat(dest.place)
+    if (dest.thread) {
+      setThread(dest.thread)
+      setChatKey(dest.chatKey)
+    }
+    if (dest.order) {
+      filterOrders(dest.order.filter)
+      filterRecipient(dest.order.agent)
+      chooseOrder(dest.order.choice)
+      searchOrders(dest.order.query)
+    }
+  }
+  function switchScope(scope: Scope) {
+    if (panel !== scope) open(scope)
   }
   function fly(i: number) {
+    if (flight) {
+      switchScope((['agents', 'feed', 'jobs', 'sessions'] as const)[i])
+      return
+    }
     tell('')
     if (prefs.audio) sound(305 + i * 65)
     if (flat || !world.current) {
@@ -770,7 +827,7 @@ function App() {
     setSpot(-1)
     world.current?.home()
     hide(false)
-    close()
+    open(null)
   }
   function start(agent = selected, submit = false) {
     if (!agent) {
@@ -903,7 +960,7 @@ function App() {
   function resume(s: Session, turn?: Turn) {
     const a = agents.find((a) => a.id === s.agent) || { name: s.agent, id: s.agent, model: s.model }
     setThread({ agent: a, session: s, turn })
-    open('chat')
+    open('chat', 's:' + s.id)
   }
   function pick(id: string) {
     if (field.route?.agent.id !== id || selected?.id !== id) field.clear()
@@ -943,15 +1000,9 @@ function App() {
     start(agent)
     return ''
   }
-  function exitRealm() {
-    const dest = realmFrom.current
-    if (dest === 'facility') restore(true)
-    open(dest)
-  }
   const [repoName, filterRepo] = useState('')
   function enterRealm(id: Realm, path = '') {
     filterRepo(id === 'bounties' ? path : '')
-    realmFrom.current = panel === 'atlas' || panel === 'facility' ? panel : null
     if (id !== 'academy') {
       open(id)
       return
@@ -974,7 +1025,7 @@ function App() {
       arrive(hub)
       return
     }
-    if (panel) close()
+    if (panel) open(null)
     hide(false)
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     world.current.street(hub)
@@ -1005,31 +1056,12 @@ function App() {
     restore(true)
     start(target)
   }
-  function leaveChat() {
-    if (returnRoom.current) {
-      open(returnRoom.current)
-      return
-    }
-    if (backToOrders.current) {
-      open('orders')
-      return
-    }
-    if (backToVault.current && book) {
-      open('vault')
-      return
-    }
-    if (fromSite && site) {
-      open('facility')
-      return
-    }
-    close()
-  }
   function launch(station?: number, index?: number) {
     if (flat || !world.current) {
       notify('三维视图不可用')
       return
     }
-    if (panel) close()
+    if (panel) open(null)
     const emptyGreeting =
       station != null &&
       field.route &&
@@ -1048,7 +1080,7 @@ function App() {
   function formation(ids: string[]) {
     deploy(ids.filter((id) => id !== selected?.id))
     world.current?.jump()
-    close()
+    open(null)
   }
   function dispatch(ids: string[], task: string) {
     if (ids.some(standby)) return notify('Clawdex 正在待机，请先调整小队成员')
@@ -1098,12 +1130,12 @@ function App() {
     pick(a.id)
 
     world.current?.jump()
-    close()
+    open(null)
     if (free) notify('当前智能体 · ' + a.name)
   }
   function inspect(j: Job) {
     chooseJob(j)
-    open('job')
+    open('job', 'j:' + j.id)
   }
   function openEvent(e: EventItem) {
     if (e.job) inspect(e.job)
@@ -1306,11 +1338,13 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
+  const visor = flight && isScope(panel) ? panel : undefined
   const fits = (s: Session) =>
     (matches(
       query,
       prefs.privateMode ? '' : s.title,
       s.agent,
+      agents.find((a) => a.id === s.agent)?.name,
       s.model,
       s.category,
       prefs.privateMode ? '' : s.group || '',
@@ -1326,7 +1360,9 @@ function App() {
             r.generation === s.generation &&
             matches(query, r.text, r.to),
         ))) &&
-    [true, sessionStatus(s, live[s.id]) === 'running', failed(sessionStatus(s, live[s.id])), s.unread][filter]
+    [true, sessionStatus(s, live[s.id]) === 'running', failed(sessionStatus(s, live[s.id])), !!s.unread][
+      filter
+    ]
   const info = online
     ? data.errors?.length
       ? '部分数据不可用'
@@ -1335,7 +1371,7 @@ function App() {
         : '只读连接'
     : data.error
   const viewJob = (j: Job) => (
-    <button className="row" key={j.id} onClick={() => inspect(j)}>
+    <button className="row" key={j.id} data-path={'j:' + j.id} onClick={() => inspect(j)}>
       <CalendarClock size={17} />
       <span className="crop fill">{j.name}</span>
       <small>{j.agent}</small>
@@ -1361,7 +1397,7 @@ function App() {
   )
   const viewSession = (s: Session) => (
     <div className="line" key={s.id}>
-      <button className="row session fill" onClick={() => resume(s)}>
+      <button className="row session fill" data-path={'s:' + s.id} onClick={() => resume(s)}>
         <MessageSquare size={18} className={s.unread ? 'cyan' : 'muted'} />
         <span className="crop fill">
           <strong>{prefs.privateMode ? '会话 ' + s.id.slice(0, 6) : s.title}</strong>
@@ -1391,7 +1427,7 @@ function App() {
   return (
     <main
       className={[
-        panel === 'chat' || panel === 'vault' ? 'conversing' : '',
+        panel === 'chat' || panel === 'vault' || visor ? 'conversing' : '',
         panel === 'facility' ? 'inside' : '',
         flight?.walking ? 'walking' : '',
         hidden ? 'hidden' : '',
@@ -1789,7 +1825,7 @@ function App() {
           live={live}
           agents={agents}
           privateMode={prefs.privateMode}
-          close={() => (ordersFromVault.current && book ? open('vault') : close())}
+          close={close}
           resume={resume}
           choice={chosenOrder}
           choose={chooseOrder}
@@ -1806,6 +1842,7 @@ function App() {
           pair={(target) => bookAt({ ...book, target })}
           agent={subject}
           tab={book.page}
+          initialList={book.initialList}
           agents={agents}
           target={book.target}
           leader={selected}
@@ -1879,26 +1916,26 @@ function App() {
           map={() => open('atlas')}
         />
       )}
-      {(panel === 'bounties' || (panel === 'chat' && returnRoom.current === 'bounties')) && (
+      {(panel === 'bounties' || trailStack.current.some((r) => r.panel === 'bounties')) && (
         <Bounties
           initialQuery={repoName}
-          hidden={panel === 'chat'}
-          close={exitRealm}
+          hidden={panel !== 'bounties'}
+          close={close}
           prepare={prepareStudy}
           agents={agents.filter((a) => !standby(a.id))}
           chosen={engineer || (selected && !standby(selected.id) ? selected : undefined)}
         />
       )}
-      {panel === 'range' && <Range close={exitRealm} audio={prefs.audio} reduced={prefs.reduced} />}
-      {(panel === 'academy' || (panel === 'chat' && returnRoom.current === 'academy')) && (
+      {panel === 'range' && <Range close={close} audio={prefs.audio} reduced={prefs.reduced} />}
+      {(panel === 'academy' || trailStack.current.some((r) => r.panel === 'academy')) && (
         <Academy
           privateMode={prefs.privateMode}
           receiver={readLesson}
-          hidden={panel === 'chat'}
+          hidden={panel !== 'academy'}
           reduced={prefs.reduced}
           path={coursePath}
           choose={study}
-          close={exitRealm}
+          close={close}
           prepare={prepareStudy}
           teacher={agents.some((a) => a.id === 'yanzhou')}
         />
@@ -2121,9 +2158,50 @@ function App() {
           <Shrink size={18} />
         </button>
       )}
-      {panel && ['agents', 'sessions', 'feed', 'quick'].includes(panel) && (
+      {visor && flight && (
+        <Visor
+          key={visor}
+          mode={visor}
+          where={flight}
+          privateMode={prefs.privateMode}
+          reduced={prefs.reduced}
+          agents={agents}
+          sessions={sessions}
+          jobs={jobs}
+          events={events}
+          busy={busy}
+          selected={selected}
+          live={live}
+          pins={pins}
+          accept={fits}
+          online={online}
+          write={online && data.write}
+          query={query}
+          search={search}
+          cursor={cursor}
+          move={setCursor}
+          filter={filter}
+          narrow={setFilter}
+          loading={loadingJobs && (visor === 'jobs' || visor === 'feed')}
+          more={(next === undefined ? data.next : next) != null}
+          pending={paging}
+          next={loadMore}
+          refresh={refresh}
+          open={switchScope}
+          close={close}
+          pick={selectAgent}
+          dossier={(agent, sessions) => dossier(agent, sessions ? 'sessions' : 'bio')}
+          resume={resume}
+          pin={pin}
+          inspect={inspect}
+          start={start}
+        />
+      )}
+      {!visor && panel && ['agents', 'sessions', 'feed', 'quick'].includes(panel) && (
         <Modal
           key={panel}
+          initialRow={cursor}
+          onHighlight={setCursor}
           title={
             titles[panel as keyof typeof titles] +
             (panel === 'sessions' ? '  /  ' + data.total : panel === 'agents' ? '  /  ' + agents.length : '')
@@ -2137,9 +2215,15 @@ function App() {
               hint={panel === 'quick' ? '搜索命令、智能体、已加载会话和任务…' : '输入关键词搜索…'}
             />
             {panel === 'sessions' && (
-              <button className="btn primary" onClick={() => start()} disabled={!data.write || !online}>
+              <button
+                className="btn primary"
+                title="新建会话 · Alt+N"
+                aria-keyshortcuts="Alt+N"
+                onClick={() => start()}
+                disabled={!selected || !data.write || !online || standby(selected.id)}
+              >
                 <Plus size={17} />
-                新建会话
+                新建会话 <kbd>Alt N</kbd>
               </button>
             )}
           </div>
@@ -2169,6 +2253,7 @@ function App() {
                 .map((c) => (
                   <button
                     key={c.id}
+                    data-path={'action:' + c.id}
                     className="row"
                     onClick={() => (c.id === 'orders' ? showOrders() : open(c.id))}
                   >
@@ -2181,7 +2266,12 @@ function App() {
               realms
                 .filter((d) => matches(query, d.name, d.code, d.info))
                 .map((d) => (
-                  <button key={d.id} className="row" onClick={() => enterRealm(d.id)}>
+                  <button
+                    key={d.id}
+                    data-path={'realm:' + d.id}
+                    className="row"
+                    onClick={() => enterRealm(d.id)}
+                  >
                     <MapIcon size={18} color={d.color} />
                     {d.name} · {d.info}
                   </button>
@@ -2223,7 +2313,12 @@ function App() {
                 .filter((r) => matches(query, r.text, r.to, who(r, agents)))
                 .slice(0, 5)
                 .map((r) => (
-                  <button key={r.ref} className="row" onClick={() => showOrders(r.ref)}>
+                  <button
+                    key={r.ref}
+                    data-path={'receipt:' + r.ref}
+                    className="row"
+                    onClick={() => showOrders(r.ref)}
+                  >
                     <SendHorizontal size={16} />
                     <span className="crop fill">{r.text || r.title || '已发指令'}</span>
                     <small>{who(r, agents)}</small>
@@ -2240,22 +2335,35 @@ function App() {
           )}
         </Modal>
       )}
-      {panel === 'chat' && thread && (
+      {(panel === 'chat' || chatBehind) && thread && (
         <Chat
+          snapshot={snapshot}
+          restore={chatPlace}
+          suspended={chatBehind}
+          backLabel={
+            previous
+              ? previous === 'orders'
+                ? '返回指令'
+                : previous === 'sessions' || (previous === 'vault' && book?.page === 'sessions')
+                  ? '返回列表'
+                  : '返回上层'
+              : '返回现场'
+          }
           queue={turnQueue}
           child={(session) => {
+            restoreChat(undefined)
             setThread({ agent: thread.agent, session })
             setChatKey((n) => n + 1)
           }}
           toMap={
-            returnRoom.current === 'academy'
+            previous === 'academy'
               ? (text) => {
                   const count = readLesson.current?.(text)
                   if (!count) {
                     notify('没有匹配当前仓库和行号的标注。')
                     return
                   }
-                  leaveChat()
+                  close()
                 }
               : undefined
           }
@@ -2269,8 +2377,8 @@ function App() {
             open('chat')
           }}
           sent={(s, txt, run, ref) => {
-            if (!backToOrders.current) chooseOrder(ref)
-            if ((flight?.near === s.agent || field.route?.agent.id === s.agent) && !backToOrders.current)
+            if (previous !== 'orders') chooseOrder(ref)
+            if ((flight?.near === s.agent || field.route?.agent.id === s.agent) && previous !== 'orders')
               field.seen(thread.agent, s, txt, run, ref)
           }}
           outbox={() => showOrders(orders.find((r) => r.id === thread.session?.id)?.ref)}
@@ -2291,7 +2399,7 @@ function App() {
             start(a)
           }}
           thread={{ ...thread, session: selectedSession, replaced }}
-          close={leaveChat}
+          close={close}
           refresh={refresh}
           confirmAction={confirmAction}
           newSession={(session) => setThread({ ...thread, session, submit: false })}
@@ -2324,14 +2432,26 @@ function App() {
           conceal={prefs.privateMode}
         />
       )}
-      {panel === 'jobs' && (
-        <Schedules loading={loadingJobs} jobs={jobs} choose={inspect} close={close} refresh={refresh} />
+      {!visor && panel === 'jobs' && (
+        <Schedules
+          cursor={cursor}
+          move={setCursor}
+          query={query}
+          search={search}
+          filter={filter}
+          setFilter={setFilter}
+          loading={loadingJobs}
+          jobs={jobs}
+          choose={inspect}
+          close={close}
+          refresh={refresh}
+        />
       )}
       {panel === 'job' && currentJob && (
         <JobPanel
           job={currentJob}
           write={online && data.schedule}
-          close={() => open('jobs')}
+          close={close}
           confirmAction={confirmAction}
           refresh={refresh}
         />
@@ -2344,7 +2464,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.1.3 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.2.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -2415,7 +2535,7 @@ function App() {
         </Modal>
       )}
       {panel === 'audit' && (
-        <Modal title="本地操作记录" onClose={() => open('settings')}>
+        <Modal title="本地操作记录" onClose={close}>
           <div className="scroll list">
             {!entries?.length && <Empty loading={!entries}>{entries ? '暂无操作记录' : '读取中'}</Empty>}
             {entries?.map((e, i) => (
@@ -2471,7 +2591,7 @@ function App() {
           {toast}
         </div>
       )}
-      {toast && panel && <DialogToast message={toast} />}
+      {toast && panel && <DialogToast key={'notice:' + panel} message={toast} />}
     </main>
   )
 }

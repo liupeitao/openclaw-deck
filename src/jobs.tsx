@@ -4,26 +4,41 @@ import { CalendarClock, Pause, Play, Power, RefreshCw } from 'lucide-react'
 import { api, failed, matches, requestId, status, time, type Job, type Run } from './api'
 import { Duration, Empty, Modal, SearchBox } from './ui'
 export function Schedules({
+  cursor,
+  move,
+  query,
+  search,
+  filter,
+  setFilter,
   jobs,
   loading,
   close,
   choose,
   refresh,
 }: {
+  cursor: string
+  move: (id: string) => void
+  query: string
+  search: (value: string) => void
+  filter: number
+  setFilter: (i: number) => void
   jobs: Job[]
   loading: boolean
   close: () => void
   choose: (j: Job) => void
   refresh: () => void
 }) {
-  const [query, search] = useState(''),
-    [filter, setFilter] = useState(0)
   const filtered = jobs.filter(
     (j) =>
       matches(query, j.name, j.agent, j.schedule) && [true, j.enabled, failed(j.status), !j.enabled][filter],
   )
   return (
-    <Modal title={'定时任务  /  ' + (loading ? '…' : jobs.length)} onClose={close}>
+    <Modal
+      initialRow={cursor}
+      onHighlight={move}
+      title={'定时任务  /  ' + (loading ? '…' : jobs.length)}
+      onClose={close}
+    >
       <div className="tools">
         <SearchBox value={query} change={search} hint="搜索任务、智能体或执行计划" />
         <button className="ico" title="刷新" onClick={refresh}>
@@ -39,7 +54,7 @@ export function Schedules({
       </div>
       <div className="scroll list">
         {filtered.map((j) => (
-          <button key={j.id} className="row job" onClick={() => choose(j)}>
+          <button key={j.id} data-path={'j:' + j.id} className="row job" onClick={() => choose(j)}>
             <CalendarClock className={j.enabled ? 'cyan' : 'muted'} size={19} />
             <span className="crop fill">
               <strong>{j.name}</strong>

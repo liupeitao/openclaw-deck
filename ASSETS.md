@@ -2,6 +2,7 @@
 
 - 城市天际线使用内置 image_gen 工具生成，项目文件为 public/horizon.webp。作为远景天空使用。最终提示词见下方。
 - public/claw.svg 为本项目绘制的界面图标。机械龙虾、甲板、金属部件、灯光、飞行器、城市近景、粒子和表面纹理由 src/model.ts、src/fleet.ts、src/city.ts、src/campus.ts、src/world.ts、src/optics.ts 和 src/deck.ts 实时构建。public/deck.webp 是关闭 UI 后截取的兼容模式背景。
+- [目镜图集](public/portraits.webp)来自项目自身的机械龙虾和智能体模型。每格 360 × 360，共 36 格。修改模型后从仓库根目录执行 `CHROME=/opt/google/chrome/chrome node tests/portraits.mjs`，再运行 `npm run build`。参见[图集生成脚本](tests/portraits.mjs)。
 - 界面图标使用 Lucide，字体使用 Space Grotesk、IBM Plex Mono 和系统中文字体。第三方许可见 dist/bundled-licenses.md。
 
 ## 城市天际线提示词

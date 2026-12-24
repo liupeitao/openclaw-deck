@@ -1,7 +1,7 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "6.1.3",
+  "version": "6.2.0",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
@@ -11,6 +11,8 @@
     "rewind": "node tests/rewind.mjs",
     "attachments": "node tests/attachments.mjs",
     "streaming": "node tests/streaming.mjs",
+    "visor": "node tests/visor.mjs",
+    "back": "node tests/back.mjs",
     "conversation": "node tests/conversation.mjs",
     "chain": "node tests/chain.mjs",
     "smoke": "node tests/browser.mjs",

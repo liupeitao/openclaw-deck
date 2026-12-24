@@ -1213,3 +1213,8 @@ dialog.groupEditor .inner {
     padding: 5px;
   }
 }
+.vaultActions .hot kbd{font-size:.77em}
+@media (max-width: 1080px) {
+  .vaultActions button {padding-inline:7px;gap:4px}
+  .vaultActions button svg {display:none}
+}

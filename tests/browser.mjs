@@ -154,6 +154,8 @@ try {
   assert.match(await page.inputValue('.chat textarea'), /【atlas】[\s\S]*【pixel】/)
   assert.equal(calls.filter(([m]) => m === 'chat.send').length, 4)
   await esc()
+  await page.waitForSelector('dialog[open] .synthesis button')
+  await esc()
   await page.keyboard.press('m')
   await page.waitForSelector('.atlas input:focus')
   await page.waitForTimeout(350)
