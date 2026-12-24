@@ -2344,7 +2344,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.1.2 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.1.3 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

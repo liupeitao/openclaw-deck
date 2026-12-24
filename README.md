@@ -51,5 +51,5 @@
 
 - [启动与对话](docs/usage.md) · [快捷键速查](docs/keyboard.md) · [档案与转达](docs/agents.md) · [协作与汇报](docs/tasks.md)
 - [书院、悬赏与飞靶](docs/realms.md) · [街区与飞行](docs/city.md) · [附件与预览](docs/files.md) · [权限、缓存与排障](docs/operations.md)
-- [开发与验证](docs/development.md) · [验证记录](evidence/file-context-6.1.2.md) · [美术资源](ASSETS.md)
+- [开发与验证](docs/development.md) · [验证记录](evidence/streaming-6.1.3.md) · [美术资源](ASSETS.md)
 - [里程碑](MILESTONES.md) · [维护约定](AGENTS.md) · [当前基线](MEMORY.md) · [版本沿革](memory/2026-12-24.md)

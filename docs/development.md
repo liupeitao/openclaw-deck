@@ -34,6 +34,8 @@ CHROME=/opt/google/chrome/chrome npm run conversation
 CHROME=/opt/google/chrome/chrome npm run first-turn
 CHROME=/opt/google/chrome/chrome npm run rewind
 CHROME=/opt/google/chrome/chrome npm run attachments
+CHROME=/opt/google/chrome/chrome npm run streaming
+CHROME=/opt/google/chrome/chrome DECK_TEST_WEBGL=1 npm run streaming
 CHROME=/opt/google/chrome/chrome npm run smoke
 CHROME=/opt/google/chrome/chrome npm run orders
 CHROME=/opt/google/chrome/chrome npm run return

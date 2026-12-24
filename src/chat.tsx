@@ -1,5 +1,5 @@
 import { isEngineer } from '../server/codex.mjs'
-import { useStreamText } from './streamText'
+import { usePacedText, useStreamText } from './streamText'
 import { readChat } from './readKeys'
 import { accept, checkFiles } from '../server/formats.mjs'
 import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachments'
@@ -34,16 +34,26 @@ const StreamingReply = memo(function StreamingReply({
   live,
   preview,
   follow,
+  playing,
 }: {
+  playing: (run?: string) => void
   live?: Live
   preview: (path: string, refs?: string[]) => void
   follow: () => void
 }) {
-  const text = useStreamText(live)
+  const target = useStreamText(live)
+  const final = live?.state === 'final'
+  const text = usePacedText(target, final, final || Date.now() - (live?.received || 0) > 400)
+  const blocks = useMemo(() => streamBlocks(text), [text])
+  const complete = final && text === target
+  useLayoutEffect(() => {
+    if (!final) playing(live?.run)
+    else if (complete) playing(undefined)
+  }, [final, live?.run, complete, playing])
   useLayoutEffect(follow, [text, follow])
   return (
     <div className="typing" aria-live="polite">
-      {streamBlocks(text).map((block, i) => (
+      {blocks.map((block, i) => (
         <Rich key={i} text={block} preview={preview} />
       ))}
     </div>
@@ -731,6 +741,12 @@ export function Chat({
     },
     [notify],
   )
+  const [playing, setPlaying] = useState<string>()
+  const finishing = !!(playing && live?.run === playing && live.state === 'final' && live.text)
+  // History can already contain the final reply while the last frames are
+  // being painted. Reveal the saved row once, with its normal actions.
+  const holdLast =
+    finishing && messages.at(-1)?.role === 'assistant' && messages.at(-1)?.text.trim() === live?.text.trim()
   const { stages, offsets } = useMemo(() => {
     const stages: { msg?: Msg; tools?: ToolCall[]; idx: number }[] = []
     const offsets: number[] = []
@@ -741,6 +757,7 @@ export function Chat({
     }
     const liveMap = new Map((live?.tools || []).map((t) => [t.id, t]))
     messages.forEach((m, idx) => {
+      if (holdLast && idx === messages.length - 1) return
       if (m.tool) {
         const t = m.tool
         append(t.output && t.phase !== 'recorded' ? t : liveMap.get(t.id) || t, idx)
@@ -757,7 +774,7 @@ export function Chat({
       if (reply) stages.push(reply)
     }
     return { stages, offsets }
-  }, [messages, live?.tools, live?.state])
+  }, [messages, live?.tools, live?.state, holdLast])
   const current = turn == null ? offsets.length - 1 : Math.min(turn, offsets.length - 1)
   function move(delta: number) {
     const n = current + delta
@@ -1169,6 +1186,7 @@ export function Chat({
               )}
             {isEnd &&
               !busy &&
+              !finishing &&
               live?.state === 'final' &&
               live.text &&
               settled !== live.run &&
@@ -1185,13 +1203,20 @@ export function Chat({
                   )}
                 </div>
               )}
-            {isEnd && busy && (
+            {isEnd && (busy || finishing) && (
               <div className="msg">
                 <div className="who cyan">
-                  <LoaderCircle className="spin" size={16} />
-                  {agent.name} 正在处理
+                  {busy && <LoaderCircle className="spin" size={16} />}
+                  {agent.name}
+                  {busy && ' ' + speaking}
                 </div>
-                <StreamingReply live={live} preview={preview} follow={followTail} />
+                <StreamingReply
+                  key={JSON.stringify([s?.id, s?.generation, live?.run])}
+                  live={live}
+                  playing={setPlaying}
+                  preview={preview}
+                  follow={followTail}
+                />
               </div>
             )}
           </div>

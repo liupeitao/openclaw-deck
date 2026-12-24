@@ -136,7 +136,9 @@ dialog.chat > .inner {
   box-shadow:
     0 20px 70px #0006,
     inset 0 1px #bce6ff18;
-  backdrop-filter: blur(24px);
+  /* These panels are already 97–99% opaque. Avoid re-blurring the animated
+     city across the entire chat on every streamed line. */
+  backdrop-filter: none;
 }
 .speech {
   min-height: 0;

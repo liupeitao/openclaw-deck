@@ -1,3 +1,4 @@
+import { ChatStreams } from './chat-stream.mjs'
 import { inspectProject } from './project.mjs'
 import { Approvals } from './approvals.mjs'
 import { Bounties } from './bounties.mjs'
@@ -21,15 +22,6 @@ const clean = (v, n = 240) =>
         .trim()
         .slice(0, n)
     : ''
-const msgText = (m) =>
-  typeof m?.content === 'string'
-    ? m.content
-    : Array.isArray(m?.content)
-      ? m.content
-          .filter((b) => b.type === 'text')
-          .map((b) => b.text)
-          .join('\n')
-      : m?.text
 function check(value, message = '参数无效') {
   if (!value) throw new Error(message)
 }
@@ -81,6 +73,7 @@ export class Board {
     this.watches = new Map()
     this.runs = new Map()
     this.steered = new Map()
+    this.streams = new ChatStreams()
     this.version = ''
     this.online = false
     this.error = '正在连接本机网关'
@@ -95,6 +88,7 @@ export class Board {
   }
   handlers = {
     onHelloOk: (h) => {
+      this.streams.clear()
       this.mediaPages.clear()
       this.messageSources.clear()
       this.watches.clear()
@@ -122,6 +116,8 @@ export class Board {
         this.skillCache.clear()
         this.emit('change', { skills: true })
       }
+      // Steering aliases runs for display, but each wire stream has its own cursor.
+      const wireRun = p?.runId
       if ((event === 'agent' || event === 'chat') && p?.runId && this.steered.size) {
         const id = p.sessionKey ? idOf(p.sessionKey) : this.runs.get(p.runId)
         const chain = this.turn(id, p.runId)
@@ -150,14 +146,15 @@ export class Board {
       }
       if (event === 'chat' && p?.sessionKey) {
         if (!['delta', 'error', 'final', 'aborted'].includes(p.state)) return
-        const update = clean(msgText(p.message), 65000)
-        if (p.state === 'delta' && !update) return
         const id = idOf(p.sessionKey)
+        const session = this.sessions.get(id)
+        if (!session && p.state === 'delta') return
+        const update = this.streams.read(id, session?.sid, wireRun, p)
+        if (update === undefined) return
         this.orders.event(id, p.runId, p.state, update, clean(p.errorMessage))
-        if (this.sessions.has(id)) {
+        if (session) {
           if (['final', 'error', 'aborted'].includes(p.state)) {
             this.runs.delete(p.runId)
-            const session = this.sessions.get(id)
             if (p.runId && session.run === p.runId) {
               session.run = undefined
               session.finished = p.state === 'final'
@@ -177,12 +174,16 @@ export class Board {
       if (event === 'sessions.changed') {
         const key = p?.sessionKey || p?.key
         const id = typeof key === 'string' ? idOf(key) : undefined
-        if (id && ['rewind', 'branch-switch'].includes(p.reason))
+        if (id && ['rewind', 'branch-switch'].includes(p.reason)) {
+          this.streams.clear(id)
           this.emit('change', { id, pathChanged: true, agent: this.sessions.get(id)?.row.agent })
-        else this.sessionChange(id)
+        } else this.sessionChange(id)
       }
     },
-    onGap: () => this.emit('change', {}),
+    onGap: () => {
+      this.streams.clear()
+      this.emit('change', {})
+    },
   }
   sessionChange(id, agent) {
     // Don't expose raw gateway keys. Unknown changes still invalidate all session lists.

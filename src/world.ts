@@ -3,6 +3,7 @@ import { realms, gateZ, nearGate, type Realm } from './realms'
 import { campus } from './campus'
 import { berthZ, dockAt, type Dock, hubs, type WorkSite } from './atlas'
 import { frames as sceneStats } from './renderStats'
+import { paintingText } from './streamPace'
 import { batchLights } from './sceneLights'
 import { optics } from './optics'
 import * as T from 'three'
@@ -352,6 +353,9 @@ export function world(
     turn = 3,
     id = 0,
     lastPaint = 0,
+    lastFrame = 0,
+    lastSlowFrame = 0,
+    slowUntil = 0,
     lastQ = 0,
     ratio = 1
   const anchors = [...document.querySelectorAll<HTMLElement>('[data-station]')]
@@ -596,9 +600,25 @@ export function world(
   const down = (key: string) => Number(keys.has(key))
   function frame(now: number) {
     id = requestAnimationFrame(frame)
+    if (lastFrame && now - lastFrame > 50) {
+      if (lastSlowFrame && now - lastSlowFrame < 1200) slowUntil = now + 1200
+      lastSlowFrame = now
+    }
+    lastFrame = now
     if (lastQ !== opts.quality) resize()
     if (opts.panel) keys.clear()
     if (!opts.dialogue && cached) invalidate()
+    // On slow renderers a single city draw can swallow an entire text burst.
+    // Reuse the last portrait during output, then resume on the first pause.
+    if (opts.dialogue && portraitAge > 0 && now < slowUntil) {
+      if (paintingText(now)) {
+        slowUntil = Math.max(slowUntil, now + 500)
+        return
+      }
+      // A stalled GPU can have several draws queued even after text arrives.
+      // Let the compositor drain before submitting another portrait.
+      if (opts.voice && now - lastSlowFrame < 140 && now - lastPaint < 1500) return
+    }
     if (opts.panel && document.querySelector('dialog.preview[open],dialog.archery[open]')) return
     if (
       document.hidden ||

@@ -302,7 +302,8 @@ try {
     lastChat?.error || '',
     messages.map((m) => [m.role, m.tool?.name || m.text.slice(0, 100)]),
   )
-  assert.ok(events.some((e) => e.state === 'delta' && e.text))
+  const chunks = events.filter((e) => e.state === 'delta').map((e) => e.text)
+  assert.ok(chunks.includes('DECK_') && chunks.includes('DECK_OK'), 'show the second packet before final')
   assert.ok(events.some((e) => e.tool?.phase === 'running'))
   assert.ok(events.some((e) => e.tool?.phase === 'done'))
   assert.equal(lastChat.state, 'final')
