@@ -11,7 +11,7 @@ import {
   type ReactNode,
 } from 'react'
 import Markdown from 'react-markdown'
-import { fileLinks, inlineFile, parseRef, outputPaths } from './links'
+import { attachments, fileHints, fileLinks, inlineFile, parseRef, outputPaths } from './links'
 import gfm from 'remark-gfm'
 import {
   Check,
@@ -117,6 +117,7 @@ function PDF({ content }: { content: string }) {
   )
 }
 type ViewFile = Preview & {
+  attachment?: boolean
   bundle?: boolean
   choices?: string[]
   resolved?: string
@@ -247,7 +248,7 @@ export function FilePreview({
             base,
             agent: guide,
             name,
-            hints,
+            hints: stack.length === 1 ? hints : undefined,
           },
     )
       .then((f) => {
@@ -418,7 +419,11 @@ export function FilePreview({
           ? '本机文件'
           : picked || note?.startsWith('手动')
             ? '本页文件'
-            : '会话文件'
+            : managed || file?.attachment
+              ? '消息附件'
+              : file?.resolved
+                ? '工作区文件'
+                : '会话文件'
   return (
     <Modal
       title={
@@ -712,13 +717,7 @@ export const Rich = memo(function Rich({
         title={'预览 ' + href}
         onClick={(e) => {
           e.stopPropagation()
-          preview(
-            href,
-            outputPaths(text.replaceAll('`', ' '))
-              .filter((p) => p.includes('/'))
-              .map((p) => parseRef(p).path),
-            source,
-          )
+          preview(href, fileHints(attachments(text)), source)
         }}
       >
         <FileSearch size={14} />

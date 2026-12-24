@@ -44,8 +44,8 @@ export function messagesOf(messages, brief, showNotes = true, link, locate) {
   for (const m of messages) {
     if (!m) continue
     const parts = Array.isArray(m.content) ? m.content.filter(Boolean) : []
-    const source = locate?.(m)
     const files = brief ? [] : messageFiles(m)
+    const source = locate?.(m, files)
     if (source) for (const f of files) f.source = source
     const time = m.timestamp
     const seq = m.__openclaw?.seq ? { seq: m.__openclaw.seq } : {}

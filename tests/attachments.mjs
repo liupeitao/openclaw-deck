@@ -29,7 +29,10 @@ b.client.request = async (method, p) => {
   if (method === 'chat.history') return { sessionId: sessions[0].sessionId, messages }
   if (method === 'artifacts.list')
     return {
-      artifacts: [{ id: 'map', fileName: '回传.png', mimeType: 'image/png' }],
+      artifacts: [
+        { id: 'map', fileName: '回传.png', mimeType: 'image/png' },
+        { id: 'old-index', title: 'FILES-INDEX.md', messageSeq: 3, download: { mode: 'url' } },
+      ],
       attachments: {
         sessionId: sessions[0].sessionId,
         messages: [
@@ -38,13 +41,26 @@ b.client.request = async (method, p) => {
       },
     }
   if (method === 'artifacts.download') {
+    if (p.artifactId === 'old-index')
+      return { encoding: 'base64', data: Buffer.from('# 随消息保存的原件').toString('base64') }
     downloads.push(p)
     assert.equal(p.artifactId, 'map')
     return { encoding: 'base64', data: image.toString('base64') }
   }
-  if (method === 'sessions.files.list') return { root: '/workspace', browser: { entries: [] } }
+  if (method === 'sessions.files.list')
+    return {
+      root: '/workspace',
+      browser: {
+        entries: p.search
+          ? ['lab', 'other', 'archive'].map((dir) => ({ path: dir + '/FILES-INDEX.md' }))
+          : [],
+        hasMore: !!p.search,
+      },
+    }
   if (method === 'sessions.files.get') {
     reads.push(p)
+    if (p.messageEntryId === 'new-index' && p.path === 'lab/FILES-INDEX.md')
+      return { file: { name: 'FILES-INDEX.md', content: '# 当前项目的索引' } }
     if (p.messageEntryId === 'history-report' && ['reports/海图.md', '/tmp/星港 记录.md'].includes(p.path))
       return { file: { name: '核对.md', content: '# 来自对应工作区' } }
     throw Error('session file not found')
@@ -149,6 +165,52 @@ try {
   }
   assert.equal(reads.length, 2)
   assert.ok(reads.every((r) => r.messageEntryId === 'history-report'))
+  messages.push(
+    {
+      role: 'assistant',
+      timestamp: Date.now() + 2,
+      __openclaw: { seq: 3, id: 'old' },
+      content: [
+        {
+          type: 'attachment',
+          attachment: { artifactId: 'old-index', label: 'FILES-INDEX.md', mimeType: 'text/markdown' },
+        },
+      ],
+    },
+    {
+      role: 'assistant',
+      timestamp: Date.now() + 3,
+      __openclaw: { seq: 4, id: 'new-index' },
+      content: '[图谱](file:///workspace/lab/星图.md)\n\n请看 `FILES-INDEX.md`',
+    },
+    {
+      role: 'assistant',
+      timestamp: Date.now() + 4,
+      __openclaw: { seq: 5, id: 'unrelated' },
+      content: '[另一份](file:///workspace/other/笔记.md)',
+    },
+  )
+  await key('Alt+r')
+  const indexLink = page.locator('.log .fileLink').filter({ hasText: 'FILES-INDEX.md' })
+  await indexLink.click()
+  await preview.getByText('当前项目的索引').first().waitFor()
+  await preview.getByText('lab/FILES-INDEX.md', { exact: true }).waitFor()
+  await shot('attachments-workspace')
+  await close()
+  await page.locator('.log .assetCard').filter({ hasText: 'FILES-INDEX.md' }).click()
+  await preview.getByText('随消息保存的原件').first().waitFor()
+  await preview.getByText('消息附件', { exact: true }).waitFor()
+  await close()
+  await key('Alt+b')
+  await page.locator('.assetShelf input').fill('FILES-INDEX')
+  await key('Enter')
+  await preview.getByText('当前项目的索引').first().waitFor()
+  await close()
+  await key('Escape')
+  assert.deepEqual(
+    reads.slice(2).map((p) => p.path),
+    ['lab/FILES-INDEX.md', 'lab/FILES-INDEX.md'],
+  )
   await page.setViewportSize({ width: 390, height: 795 })
   await page.locator('.log .user .assetCard').click()
   await photo('.fileview img')

@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { fixture, testPdf } from './fixture.mjs'
+import { isArtifactGrant } from '../server/gateway.mjs'
 import { prepareUploads, messageFiles, asFile } from '../server/media.mjs'
 import { checkFiles, maxBytes, maxCount } from '../server/formats.mjs'
 
@@ -224,4 +225,152 @@ test('generated image grants respect identity, thumbnail compatibility and autho
   mode = 'stale'
   await assert.rejects(read(), /版本已变化/)
   assert.equal(calls.length, count + 2)
+})
+
+// A reply may cite another file by basename, while the actual path appears
+// only on a neighbouring Markdown link in the same message.
+test('same-reply workspace files take precedence over a prior artifact and unrelated partial results', async () => {
+  const { b, sessions } = fixture()
+  const [s] = (await b.overview()).sessions
+  const rpc = b.client.request
+  const name = 'FILES-INDEX.md'
+  const root = '/srv/fixture/.openclaw/isolated'
+  const dir = 'projects/orion'
+  const sibling = root + '/' + dir + '/brief.md'
+  const old = {
+    role: 'assistant',
+    content: [
+      { type: 'attachment', attachment: { label: name, artifactId: 'older', mimeType: 'text/markdown' } },
+    ],
+    __openclaw: { id: 'earlier', seq: 7 },
+  }
+  const reply = {
+    role: 'assistant',
+    content: '[报告](file://' + sibling + ') 和 `' + name + '`',
+    __openclaw: { id: 'answer', seq: 9 },
+  }
+  const reads = []
+  let listed = 0,
+    mode = 'ok'
+  b.profiles.set(s.agent, { workspace: root })
+  b.client.request = async (method, p) => {
+    if (method === 'chat.history') return { sessionId: sessions[0].sessionId, messages: [old, reply] }
+    if (method === 'artifacts.list')
+      return { artifacts: [{ id: 'older', title: name, messageSeq: 7, download: { mode: 'url' } }] }
+    if (method === 'artifacts.download') {
+      assert.equal(p.artifactId, 'older')
+      return { data: Buffer.from('older').toString('base64'), encoding: 'base64' }
+    }
+    if (method === 'sessions.files.list') {
+      if (p.search) listed++
+      return {
+        root,
+        browser: {
+          hasMore: true,
+          entries: [dir, 'projects/elsewhere'].map((d) => ({ kind: 'file', path: d + '/' + name })),
+        },
+      }
+    }
+    if (method === 'sessions.files.get') {
+      reads.push(p)
+      if (p.path === dir + '/' + name) {
+        if (mode === 'denied') throw Error('permission denied')
+        return { file: { name, content: 'orion index' } }
+      }
+      throw Error('session file not found')
+    }
+    return rpc(method, p)
+  }
+  const opts = { id: s.id, generation: s.generation }
+  const { messages } = await b.handle('history', opts)
+  const source = messages.find((m) => m.text.includes('报告')).source
+  const open = (hints) => b.handle('preview', { ...opts, path: name, source, hints })
+  const result = await open(['file://' + sibling, sibling])
+  assert.equal(result.content, 'orion index')
+  assert.equal(result.resolved, dir + '/' + name)
+  assert.deepEqual(
+    reads.map((p) => [p.path, p.messageEntryId]),
+    [[dir + '/' + name, 'answer']],
+  )
+  assert.equal(listed, 0)
+  b.profiles.delete(s.agent)
+  assert.equal((await open([sibling])).content, 'orion index')
+  assert.equal(listed, 0)
+  mode = 'denied'
+  await assert.rejects(open([sibling]), /denied/)
+  assert.equal(listed, 0)
+  for (const hints of [
+    [],
+    [sibling, root + '/projects/elsewhere/brief.md'],
+    ['/private/doc.md', '../doc.md', 'https://example.test/a.md'],
+  ]) {
+    const choice = await open(hints)
+    assert.equal(choice.choices.length, 3)
+    assert.equal(choice.partial, true)
+  }
+  const attached = messages.find((m) => m.seq === 7)
+  assert.equal(attached.files[0].name, name)
+  assert.match(attached.files[0].path, /^deck-artifact:/)
+  assert.equal((await b.handle('preview', { ...opts, path: name, source: attached.source })).content, 'older')
+  assert.equal(listed, 3)
+})
+
+test('outgoing media grants require the exact session, recognized route and a single ticket', () => {
+  const key = 'agent:nova:deck:sample'
+  const path = '/api/chat/media/outgoing/' + encodeURIComponent(key) + '/' + randomUUID() + '/full'
+  const ticket = '?mediaTicket=' + randomUUID() + '%2Ftest_value'
+  assert.equal(isArtifactGrant(path + ticket, key), true)
+  assert.equal(isArtifactGrant(path.replace('/full', '/thumbnail') + ticket, key), true)
+  assert.equal(isArtifactGrant('/api/artifacts/download/client/sample'), true)
+  assert.equal(isArtifactGrant(path + ticket, key + '-other'), false)
+  assert.equal(isArtifactGrant(path + ticket), false)
+  for (const url of [
+    path,
+    'https://example.test' + path + ticket,
+    path + ticket + '&other=1',
+    path + ticket + '#bad',
+    path + '?mediaTicket=x',
+    path + '/../full' + ticket,
+    path.replace('/full', '/raw') + ticket,
+  ])
+    assert.equal(isArtifactGrant(url, key), false)
+})
+
+test('indexed versions are bound to a verified entry, not a recycled sequence after rewind', async () => {
+  const { b, sessions } = fixture()
+  const [s] = (await b.overview()).sessions
+  let entry = 'original',
+    downloads = 0
+  b.client.request = async (method, p) => {
+    if (method === 'chat.history')
+      return {
+        sessionId: sessions[0].sessionId,
+        messages: [{ role: 'assistant', content: 'note.md', __openclaw: { id: entry, seq: 6 } }],
+      }
+    if (method === 'sessions.files.get') throw Error('session file not found')
+    if (method === 'sessions.files.list')
+      return { root: '/workspace', browser: { entries: [{ path: 'other/note.md' }], hasMore: true } }
+    if (method === 'artifacts.list')
+      return {
+        artifacts: [
+          { id: 'current', title: 'note.md', messageSeq: 6 },
+          { id: 'other', title: 'note.md', messageSeq: 5 },
+        ],
+      }
+    if (method === 'artifacts.download') {
+      downloads++
+      assert.equal(p.artifactId, 'current')
+      return { encoding: 'base64', data: content }
+    }
+    throw Error('unexpected request')
+  }
+  const opts = { id: s.id, generation: s.generation }
+  const { messages } = await b.handle('history', opts)
+  const open = () => b.handle('preview', { ...opts, path: 'note.md', source: messages[0].source })
+  const match = await open()
+  assert.equal(match.content, 'mock private attachment data')
+  assert.equal(match.attachment, true)
+  entry = 'different'
+  assert.equal((await open()).choices.length, 3)
+  assert.equal(downloads, 1)
 })

@@ -4,6 +4,21 @@ import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 
+// Accept only gateway-issued loopback paths. Outgoing media tickets are
+// scoped to a session and must never be taken from chat text or a click URL.
+export function isArtifactGrant(path, sessionKey) {
+  if (typeof path !== 'string' || path.length > 4096 || /[\x00-\x20\\]/.test(path)) return false
+  if (/^\/api\/artifacts\/download\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(path)) return true
+  if (!sessionKey || sessionKey === '.' || sessionKey === '..') return false
+  const prefix = '/api/chat/media/outgoing/' + encodeURIComponent(sessionKey) + '/'
+  return (
+    path.startsWith(prefix) &&
+    /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\/(?:full|thumbnail)\?mediaTicket=[A-Za-z0-9_-]+%2F[A-Za-z0-9_-]+$/i.test(
+      path.slice(prefix.length),
+    )
+  )
+}
+
 export async function connect(handlers, readonly = false) {
   const bin = process.env.PATH.split(':')
     .map((dir) => join(dir, 'openclaw'))
@@ -29,7 +44,7 @@ export async function connect(handlers, readonly = false) {
     clientName: 'cli',
     mode: 'cli',
     clientDisplayName: 'OpenClaw Deck',
-    clientVersion: '6.1.1',
+    clientVersion: '6.1.2',
     caps: ['tool-events'],
     role: 'operator',
     scopes: readonly ? ['operator.read'] : ['operator.read', 'operator.write', 'operator.cron'],
@@ -39,9 +54,8 @@ export async function connect(handlers, readonly = false) {
   })
   client.codexBlocked = blockedPlugins(plugins)
   // Resolve only the short-lived artifact grant bound to this loopback connection.
-  client.readArtifact = async (path, max) => {
-    if (!/^\/api\/artifacts\/download\/[a-zA-Z0-9_-]+\/[a-zA-Z0-9_-]+$/.test(path))
-      throw Error('网关返回的文件地址无效')
+  client.readArtifact = async (path, max, sessionKey) => {
+    if (!isArtifactGrant(path, sessionKey)) throw Error('网关返回的文件地址无效')
     const response = await fetch('http://127.0.0.1:' + port + path, {
       redirect: 'error',
       signal: AbortSignal.timeout(12000),

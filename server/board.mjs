@@ -480,7 +480,10 @@ export class Board {
       // The client can select a displayed message, never supply a gateway entry id.
       const source = b.source && this.messageSources.get(JSON.stringify([b.id, s.sid, b.source]))
       if (b.source) check(source, '这条消息的位置已过期，请刷新会话后再打开')
-      const link = mediaLink(b.path) || b.path
+      // A native attachment on this exact message identifies a specific version.
+      // readMedia still verifies the selected opaque handle against the live session.
+      const attached = source?.media?.filter((file) => file.name === b.path)
+      const link = attached?.length === 1 ? attached[0].path : mediaLink(b.path) || b.path
       const edge = this.mediaPages.get(JSON.stringify([b.id, s.sid, link]))
       const result =
         action === 'artifacts'
@@ -515,7 +518,7 @@ export class Board {
                 source,
               )
       check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
-      return result
+      return attached?.length === 1 ? { ...result, attachment: true } : result
     }
     if (action === 'versions') {
       check(s?.sid && b.generation === idOf(s.sid) && b.agent === s.row.agent, '会话已切换，请重新打开')
@@ -562,13 +565,21 @@ export class Board {
         this.changePath && s.sid && !b.brief && !this.readonly && !s.row.readOnly && !s.background
           ? this.paths.link(s, h, edge)
           : undefined
-      const locate = (message) => {
+      const locate = (message, files) => {
         const entryId = message.__openclaw?.id
         if (!s.sid || b.brief || typeof entryId !== 'string' || !entryId || entryId.length > 512) return
         const ref = idOf(JSON.stringify([s.key, s.sid, entryId]))
         const key = JSON.stringify([b.id, s.sid, ref])
         this.messageSources.delete(key)
-        this.messageSources.set(key, { entryId, edge })
+        const media = files
+          .filter((f) => /^deck-(media|artifact):/.test(f.path))
+          .map(({ name, path }) => ({ name, path }))
+        this.messageSources.set(key, {
+          entryId,
+          edge,
+          seq: message.__openclaw.seq,
+          ...(media.length ? { media } : {}),
+        })
         if (this.messageSources.size > 8192)
           this.messageSources.delete(this.messageSources.keys().next().value)
         return ref

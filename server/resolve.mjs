@@ -33,6 +33,36 @@ async function resolveName(lib, path, hints) {
   }
   return [...found]
 }
+// A basename in a reply often refers to a peer of the linked report. Never
+// scan a workspace for it when the message identifies a single directory.
+async function workspacePeer(lib, client, params, workspace, name, hints) {
+  const paths = new Set()
+  let sessionRoot
+  for (const hint of (Array.isArray(hints) ? hints : []).slice(0, 12)) {
+    let path
+    try {
+      path = expand(hint, lib.home)
+      if (!path.includes('/') || /^[a-z][a-z\d+.-]*:/i.test(path)) continue
+      if (isAbsolute(path) && !(workspace && path.startsWith(workspace + '/'))) {
+        // The session may be mounted somewhere other than the agent default.
+        sessionRoot ??= client
+          .request('sessions.files.list', params)
+          .then((r) => r.root)
+          .catch(() => null)
+        const root = await sessionRoot
+        if (!root || root === '/') continue
+        path = previewPath(path, root)
+      } else path = previewPath(path, workspace)
+      if (dirname(path) !== '.') paths.add(path)
+    } catch {
+      /* An unsafe hint cannot grant access. */
+    }
+  }
+  const exact = [...paths].filter((path) => basename(path) === name)
+  if (exact.length === 1) return exact[0]
+  const dirs = new Set([...paths].map((path) => dirname(path)))
+  if (dirs.size === 1) return join([...dirs][0], name)
+}
 // For an explicit absolute link outside the indexed roots, require a current,
 // exact transcript reference. Only the gateway can authorize and read it.
 async function mentionedFile(lib, client, s, source, path) {
@@ -134,11 +164,17 @@ export async function resolvePreview(lib, client, s, workspace, b, source) {
   if (!Array.isArray(siblings)) return siblings
   if (siblings.length > 1) return { choices: siblings }
   if (siblings.length === 1) return lib.read(siblings[0])
-  const attempts = new Set([safe])
+  const attempts = new Set()
+  if (source && !safe.includes('/')) {
+    const peer = await workspacePeer(lib, client, params, workspace, safe, b.hints)
+    if (peer) attempts.add(peer)
+  }
+  attempts.add(safe)
   if (safe.startsWith('workspace/')) attempts.add(safe.slice(10))
   for (const candidate of attempts) {
     try {
-      return await preview(client, s, candidate, workspace, source)
+      const result = await preview(client, s, candidate, workspace, source)
+      return candidate === safe ? result : { ...result, resolved: candidate }
     } catch (e) {
       if (!missing.test(e.message)) throw e
     }
@@ -158,6 +194,21 @@ export async function resolvePreview(lib, client, s, workspace, b, source) {
       })
       .catch(() => null),
   ])
+  const sid = hist?.sessionInfo?.sessionId || hist?.sessionId
+  if (hist?.kind === 'reset' || hist?.windowReset || (sid && s.sid && sid !== s.sid))
+    throw Error('会话历史已变化，请重新打开')
+  // A rewind may reuse the same sequence number on a different branch.
+  if (
+    safe === name &&
+    Number.isSafeInteger(source?.seq) &&
+    hist?.messages?.some((m) => m.__openclaw?.id === source.entryId && m.__openclaw.seq === source.seq)
+  ) {
+    const bound = inventory.filter((file) => file.name === name && file.seq === source.seq)
+    if (bound.length === 1) {
+      const file = await readMedia(client, s, bound[0].path, async () => hist)
+      return { ...file, attachment: true }
+    }
+  }
   const options = new Map()
   for (const file of [...inventory, ...(hist?.messages || []).flatMap(messageFiles)]) {
     if (file.name === name && file.path.startsWith('deck-'))
@@ -187,7 +238,10 @@ export async function resolvePreview(lib, client, s, workspace, b, source) {
   const partial = !!(listed?.browser?.truncated || listed?.browser?.hasMore)
   if (choices.length === 1 && !partial) {
     const target = choices[0]
-    if (/^deck-(media|artifact):/.test(target)) return readMedia(client, s, target, async () => hist)
+    if (/^deck-(media|artifact):/.test(target)) {
+      const file = await readMedia(client, s, target, async () => hist)
+      return { ...file, attachment: true }
+    }
     const result = await preview(client, s, target, workspace, source)
     return { ...result, resolved: target }
   }

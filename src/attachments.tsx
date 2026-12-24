@@ -14,7 +14,7 @@ import {
 import { api, type Asset, type Session, type Msg } from './api'
 import { mimeFor } from '../server/formats.mjs'
 import { Modal, Empty } from './ui'
-import { attachments, parseRef } from './links'
+import { attachments, fileHints, parseRef } from './links'
 
 export function byteLabel(n?: number) {
   return n === undefined
@@ -177,6 +177,7 @@ export function FileStrip({
     </div>
   )
 }
+type ShelfItem = Asset & { hints?: string[] }
 export function AttachmentShelf({
   session,
   rows,
@@ -210,16 +211,20 @@ export function AttachmentShelf({
     }
   }, [session.id, session.generation])
   const files = useMemo(() => {
-    const files = new Map<string, Asset>()
+    const files = new Map<string, ShelfItem>()
     for (const m of [...rows].reverse()) {
-      for (const f of m.files || m.tool?.files || []) files.set(f.path, f)
-      for (const path of attachments(m.text + '\n' + (m.tool?.output || ''))) {
-        if (!files.has(path))
-          files.set(path, {
-            name: parseRef(path).path.split('/').pop() || path,
-            path,
-            source: m.tool?.source || m.source,
-          })
+      const shown = m.files || m.tool?.files || []
+      const source = m.tool?.source || m.source
+      const paths = attachments(m.text + '\n' + (m.tool?.output || ''))
+      const hints = fileHints(paths)
+      for (const f of shown) if (!files.has(f.path)) files.set(f.path, { ...f, hints })
+      for (const path of paths) {
+        const value = parseRef(path).path
+        if (shown.some((f) => f.name === value && f.path.startsWith('deck-'))) continue
+        // Bare names from different replies can identify unrelated projects.
+        const key = source && !value.includes('/') ? JSON.stringify([source, path]) : path
+        if (!files.has(key))
+          files.set(key, { name: value.split('/').pop() || path, path, source, hints, seq: m.seq })
       }
     }
     for (const f of remote || []) files.set(f.path, f)
@@ -232,8 +237,8 @@ export function AttachmentShelf({
   useEffect(() => {
     body.current?.querySelector('.picked')?.scrollIntoView({ block: 'nearest' })
   }, [index, query])
-  function open(f: Asset) {
-    preview(f.path, [...files.keys()].filter((k) => k.includes('/')).slice(0, 12), f.source, f.picked)
+  function open(f: ShelfItem) {
+    preview(f.path, f.hints, f.source, f.picked)
   }
   return (
     <Modal title={'会话附件  /  ' + entries.length} onClose={close} variant="assetShelf narrow">
@@ -270,7 +275,7 @@ export function AttachmentShelf({
         )}
         {entries.map((item, i) => (
           <button
-            key={item.path}
+            key={JSON.stringify([item.source, item.path])}
             onClick={() => open(item)}
             className={'assetCard ' + (i === index ? 'picked' : '')}
             title={item.path.startsWith('deck-') ? item.name : item.path}
@@ -284,7 +289,7 @@ export function AttachmentShelf({
                     '　' +
                     byteLabel(item.size) +
                     (item.seq ? '　#' + item.seq : '')
-                  : item.path}
+                  : item.path + (!item.path.includes('/') && item.seq ? '　·　消息 #' + item.seq : '')}
               </small>
             </span>
             <Download size={15} />

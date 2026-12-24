@@ -132,6 +132,7 @@ function mediaEntries(m) {
         item.fileName ||
           item.filename ||
           item.name ||
+          item.label ||
           managed?.name ||
           item.path ||
           (!inline && typeof url === 'string' && url.length <= 2048 ? url : ''),
@@ -166,7 +167,8 @@ function mediaEntries(m) {
   }
   for (const item of projected.slice(0, 24)) add(item, true)
   for (const part of parts)
-    if (['image', 'image_url', 'input_image', 'file', 'document', 'video', 'audio'].includes(part?.type))
+    if (part?.type === 'attachment') add(part.attachment || part, false)
+    else if (['image', 'image_url', 'input_image', 'file', 'document', 'video', 'audio'].includes(part?.type))
       add(part, false)
   return [...entries.values()]
 }
@@ -269,7 +271,7 @@ export async function readMedia(
     const read = async (r) => {
       if (r.artifact?.id && r.artifact.id !== id) throw Error('附件版本已变化')
       if (r.encoding === 'base64' && r.data) return Buffer.from(r.data, 'base64')
-      return client.readArtifact(r.url, cap)
+      return client.readArtifact(r.url, cap, s.key)
     }
     let bytes
     try {

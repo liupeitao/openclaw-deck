@@ -78,6 +78,11 @@ export function parseRef(raw: string) {
   return { path, line: Number(loc?.[1] || loc?.[2]) || 0 }
 }
 
+// Keep path context local to the reply that supplied the clicked name.
+export function fileHints(paths: string[]) {
+  return [...new Set(paths.filter((p) => p.includes('/')).map((p) => parseRef(p).path))].slice(0, 12)
+}
+
 export function attachments(text: string) {
   const files = new Set<string>()
   // Parse explicit link targets first so their visible labels don't become phantom attachments.
