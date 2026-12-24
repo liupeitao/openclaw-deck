@@ -1,4 +1,4 @@
-import { useEffect, useState, useRef, useCallback, type RefObject } from 'react'
+import { useEffect, useState, useRef, useCallback, useMemo, type RefObject } from 'react'
 import {
   ArrowUpRight,
   Check,
@@ -16,6 +16,7 @@ import { parseRef, attachments } from './links'
 import { Avatar, Modal, Empty, SearchBox } from './ui'
 import { FilePreview } from './content'
 import { bases } from './chat'
+import { missionTurns, sessionStatus } from './progress'
 
 const storage = 'oc.deck:acknowledged'
 function readAcknowledged() {
@@ -25,8 +26,7 @@ function readAcknowledged() {
   } catch {}
   return [] as string[]
 }
-const isRunning = (o: Order, live?: Live) =>
-  !o.endedAt && !!o.run && (['accepted', 'active', 'sending'].includes(o.state) || underway(stateOf(o, live)))
+const isRunning = (o: Order, live?: Live) => !o.endedAt && !!o.run && underway(stateOf(o, live))
 const seconds = (ms: number) => {
   const n = Math.max(0, Math.floor(ms / 1000))
   return (
@@ -59,18 +59,19 @@ export function useMissions(
       sessionStorage.setItem(storage, JSON.stringify(acks))
     } catch {}
   }, [acks])
-  const running = orders.filter((o) => isRunning(o, live[o.id]))
-  const pending = orders
-    .filter((o) => o.endedAt && o.run && o.state !== 'aborted' && !acks.includes(o.ref))
+  const turns = useMemo(() => missionTurns(orders), [orders])
+  const running = turns.filter((o) => isRunning(o, live[o.id]))
+  const pending = turns
+    .filter((o) => o.endedAt && o.state !== 'aborted' && !o.refs.some((ref) => acks.includes(ref)))
     .sort((a, b) => a.endedAt! - b.endedAt!)
   const external = sessions.filter(
     (s) =>
-      s.status === 'running' &&
+      sessionStatus(s, live[s.id]) === 'running' &&
       !running.some((o) => o.id === s.id) &&
       !orders.some((o) => o.id === s.id && o.endedAt && o.endedAt >= s.updated),
   )
   // Reconcile missing completion events only for runs already tracked here.
-  const reconcile = orders
+  const reconcile = turns
     .filter(
       (o) =>
         o.run &&
@@ -137,7 +138,7 @@ function MissionRows({
       name,
       r.id.slice(0, 6),
       order?.endedAt ? (order.state === 'error' ? '需关注 异常' : '汇报 待查看') : '执行中',
-      ...(privateMode ? [] : [order?.text, r.title, order?.currentTool]),
+      ...(privateMode ? [] : [...(order?.prompts || []), r.title, order?.currentTool]),
     )
   })
   if (query && !entries.length) return <Empty>没有匹配的任务</Empty>
@@ -174,7 +175,7 @@ function MissionRows({
                 : '执行中'
         const actor = agents.find((a) => a.id === r.agent)
         const name = order ? who(order, agents) : actor?.name || r.agent
-        const title = order?.text || r.title || '会话任务'
+        const title = order?.prompts.at(-1) || r.title || '会话任务'
         const since = order?.at || ('started' in r ? r.started : undefined)
         return (
           <button
@@ -198,6 +199,7 @@ function MissionRows({
               <span className="crop missionTitle">{privateMode ? '会话 ' + r.id.slice(0, 6) : title}</span>
               <span className="missionPhase">
                 <span className="crop">{privateMode && activeTool && !end ? '使用工具' : detail}</span>
+                {order && order.refs.length > 1 && <em>补充 {order.refs.length - 1}</em>}
                 {count > 0 && <em>工具 {count}</em>}
               </span>
               <span className="milestones" aria-hidden="true">

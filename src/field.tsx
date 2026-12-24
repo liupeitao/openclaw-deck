@@ -2,6 +2,7 @@ import { useStreamText } from './streamText'
 import { useEffect, useRef, useState } from 'react'
 import { ArrowUpRight, MessageCircle, Radio, X, History } from 'lucide-react'
 import { api, requestId, type Agent, type Session, type Live } from './api'
+import { primeHistory } from './history'
 import { attachments } from './links'
 import { labels, stateOf, underway, type Detail, type Order } from './orders'
 
@@ -50,7 +51,7 @@ export function useField(
   const state = currentState === 'final' && (info?.answer || evt?.text) ? 'replied' : currentState
   const streamed = useStreamText(evt)
   const answer = route?.error || info?.error || evt?.error || info?.answer || streamed
-  const busy = posting || underway(state) || state === 'accepted'
+  const busy = posting || underway(state)
   useEffect(() => {
     const ref = route?.ref
     if (!ref || posting || route.error || info?.answer || info?.error) return
@@ -116,7 +117,14 @@ export function useField(
           status: '',
         }
       }
-      const result = await api('send', { id: s.id, text, kind: 'field', requestId: ref })
+      const result = await api('send', {
+        id: s.id,
+        generation: s.generation,
+        text,
+        kind: 'field',
+        requestId: ref,
+      })
+      if (!session) primeHistory(s, text)
       const next = { ...pending, session: s, run: result.run }
       memory.current.set(agent.id, next)
       aim((old) => (old?.ref === ref ? next : old))

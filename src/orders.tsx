@@ -23,6 +23,7 @@ import { FilePreview, Rich } from './content'
 import { bases } from './chat'
 
 export type Order = {
+  generation?: string
   id: string
   ref: string
   at: number
@@ -66,7 +67,7 @@ export const labels: Record<string, string> = {
   aborted: '已中止',
   unknown: '待核对',
 }
-export const underway = (state: string) => ['active', 'sending', 'delta'].includes(state)
+export const underway = (state: string) => ['accepted', 'active', 'sending', 'delta'].includes(state)
 export function stateOf(r: Order, live?: Live) {
   if (live && live.run === r.run && !['error', 'aborted', 'final', 'replied', 'unknown'].includes(r.state)) {
     if (live.state === 'sending' && r.state !== 'sending') return r.state

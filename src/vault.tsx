@@ -82,6 +82,7 @@ import {
   type Live,
 } from './api'
 import { suit } from './atlas'
+import { sessionStatus } from './progress'
 import { FilePreview } from './content'
 import { depth } from './chooser'
 import { Modal, Empty, Avatar } from './ui'
@@ -135,8 +136,7 @@ type Props = {
   sent: (s: Session, run: string) => void
 }
 const label = (s: Session, privateMode: boolean) => (privateMode ? '会话 ' + s.id.slice(0, 6) : s.title)
-const running = (s: Session, live: Record<string, Live>) =>
-  live[s.id] ? ['sending', 'delta'].includes(live[s.id].state) : s.status === 'running'
+const running = (s: Session, live: Record<string, Live>) => sessionStatus(s, live[s.id]) === 'running'
 const symbols: [RegExp, typeof Dna, string][] = [
   [/search|discover|lookup|查找|搜索|核对/i, Search, '#6be8ff'],
   [/data|sql|table|数据|建模|库/i, Database, '#69ecd1'],
@@ -968,10 +968,11 @@ export function Vault(p: Props) {
     return sessionRow(s, 0)
   }
   function sessionRow(s: Session, depth: number) {
-    const work = running(s, live),
-      err = failed(s.status),
+    const state = sessionStatus(s, live[s.id])
+    const work = state === 'running',
+      err = failed(state),
       pinned = p.pins.some((v) => v.id === s.id)
-    const task = live[s.id]?.tools?.filter((v) => v.phase === 'running').at(-1)
+    const task = work && live[s.id]?.tools?.filter((v) => v.phase === 'running').at(-1)
     const title = label(s, privateMode)
     const index = term && !privateMode ? title.toLowerCase().indexOf(term.toLowerCase()) : -1
     return (
@@ -1017,7 +1018,7 @@ export function Vault(p: Props) {
             </small>
           </span>
           <span className="recordTime">
-            <span className={work ? 'mint' : err ? 'coral' : ''}>{work ? '执行中' : status(s.status)}</span>
+            <span className={work ? 'mint' : err ? 'coral' : ''}>{work ? '执行中' : status(state)}</span>
             <small>{time(s.updated, true)}</small>
           </span>
         </button>
@@ -1055,8 +1056,8 @@ export function Vault(p: Props) {
     const groups = [
       ['标题匹配', titleHits],
       ['运行中', active.filter((s) => !hits.has(s.id))],
-      ['异常', others.filter((s) => !liveIds.has(s.id) && failed(s.status))],
-      ['会话记录', others.filter((s) => !liveIds.has(s.id) && !failed(s.status))],
+      ['异常', others.filter((s) => !liveIds.has(s.id) && failed(sessionStatus(s, live[s.id])))],
+      ['会话记录', others.filter((s) => !liveIds.has(s.id) && !failed(sessionStatus(s, live[s.id])))],
     ] as const
     return groups.map(([title, items]) =>
       items.length ? (

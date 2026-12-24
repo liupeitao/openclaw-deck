@@ -78,6 +78,18 @@ export class ReadCache {
     }
     return value
   }
+  put<T>(key: string, value: T, stamp = '') {
+    if (!this.enabled) return
+    this.pending.delete(key)
+    this.remove(key)
+    const size = (key.length + stamp.length + JSON.stringify(value).length) * 2
+    if (size > this.budget) return
+    this.sweep()
+    this.entries.set(key, { value, stamp, time: Date.now(), size })
+    this.size += size
+    while (this.entries.size > this.max || this.size > this.budget)
+      this.remove(this.entries.keys().next().value!)
+  }
   read<T>(
     key: string,
     load: () => Promise<T>,
@@ -93,17 +105,8 @@ export class ReadCache {
     const promise = load()
       .then((value) => {
         if (this.pending.get(key)?.promise === promise) {
-          this.remove(key)
-          if (value !== undefined && (!keep || keep(value))) {
-            const size = (key.length + stamp.length + JSON.stringify(value).length) * 2
-            if (size <= this.budget) {
-              this.sweep()
-              this.entries.set(key, { value, stamp, time: Date.now(), size })
-              this.size += size
-              while (this.entries.size > this.max || this.size > this.budget)
-                this.remove(this.entries.keys().next().value!)
-            }
-          }
+          if (value !== undefined && (!keep || keep(value))) this.put(key, value, stamp)
+          else this.remove(key)
         }
         return value
       })

@@ -1,7 +1,8 @@
 import { lastUpdate, sweepDrafts, updateDraft, useStreamText } from './streamText'
+import { sessionStatus } from './progress'
 import { PerformanceBar } from './performance'
 import { Help } from './help'
-import { cacheEnabled, clearReads, lists, historyReads } from './cache'
+import { agentPrefix, cacheEnabled, clearReads, lists, historyReads } from './cache'
 import { Vault, warmAgent, type Page } from './vault'
 import { Facility, StreetNav } from './facility'
 import { findEngineer, isEngineer as standby } from '../server/codex.mjs'
@@ -243,15 +244,17 @@ function App() {
   const subject = agents.find((a) => a.id === book?.id) || selected
   const orders = data.orders || []
   const sessions = useMemo(() => {
-    const ids = new Set(data.sessions.map((s) => s.id))
-    return [...data.sessions, ...more.filter((s) => !ids.has(s.id))].map((s) => {
-      if (s.title && s.title !== '新建会话' && !s.title.startsWith('对话 · ')) return s
-      const order = orders.find((o) => o.id === s.id && o.text)
-      return order?.text ? { ...s, title: order.text.slice(0, 100) } : s
-    })
-  }, [data.sessions, more, data.orders])
+    // A session may move across a page boundary between two requests.
+    const all = new Map(data.sessions.map((s) => [s.id, s]))
+    for (const s of more) if (!all.has(s.id)) all.set(s.id, s)
+    return Array.from(all.values())
+  }, [data.sessions, more])
   const ordered = selected ? [selected, ...agents.filter((a) => a !== selected)] : []
-  const busy = new Set(sessions.filter((s) => s.status === 'running').map((s) => s.agent))
+  const busy = new Set(
+    sessions
+      .filter((s) => s.status === 'running' && sessionStatus(s, live[s.id]) === 'running')
+      .map((s) => s.agent),
+  )
   for (const s of sessions) {
     const run = live[s.id]
     if (run && (run.state === 'sending' || run.state === 'delta') && Date.now() - lastUpdate(run) < 120000)
@@ -274,8 +277,14 @@ function App() {
     ? pins.map((p) => sessions.find((s) => s.id === p.id) || p)
     : sessions.slice(0, 5)
   const currentJob = jobs.find((j) => j.id === job?.id) || job
-  const selectedSession =
-    thread?.session && (sessions.find((s) => s.id === thread.session?.id) || thread.session)
+  const opened = thread?.session
+  const listing = opened && sessions.find((s) => s.id === opened.id)
+  const replaced = !!(
+    opened &&
+    listing &&
+    (listing.agent !== opened.agent || (opened.generation && opened.generation !== listing.generation))
+  )
+  const selectedSession = replaced ? opened : listing || opened
   const followed = companion && selected?.id === companion.session.agent ? companion : undefined
   const trail = followed && live[followed.session.id]
   const floating = !!(followed && flight && !flight.trial && !panel && !hidden && !flat)
@@ -368,6 +377,7 @@ function App() {
   useEffect(() => sweepDrafts(live), [live])
   const [loadingJobs, setLoadingJobs] = useState(true)
   const booted = useRef(false)
+  const lastPage = useRef(new Map<string, Session>())
   const refresh = useCallback(async function refreshNow() {
     if (reloading.current) {
       again.current = true
@@ -386,10 +396,23 @@ function App() {
       if (!snap.online) clearReads()
       setData((old) => ({ ...old, ...snap }))
       if (snap.online && snap.sessions) {
+        const page = new Map(snap.sessions.map((s) => [s.id, s]))
+        const resetIds = new Set<string>()
+        for (const s of snap.sessions) {
+          const prior = lastPage.current.get(s.id)
+          if (prior?.generation && prior.generation !== s.generation) {
+            resetIds.add(s.id)
+            historyReads.drop(s.id + ':')
+            lists.drop(agentPrefix(prior.agent))
+            bases.delete(s.id)
+          }
+        }
+        lastPage.current = page
         setLive((old) =>
           Object.fromEntries(
             Object.entries(old).filter(([id, event]) => {
-              const s = snap.sessions.find((s) => s.id === id)
+              if (resetIds.has(id)) return false
+              const s = page.get(id)
               const age = Date.now() - lastUpdate(event)
               if (!s) return age < 60000
               if (s.status === 'running') return ['sending', 'delta'].includes(event.state) || age < 4000
@@ -438,8 +461,8 @@ function App() {
     // Mutations and scoped gateway changes invalidate affected lists, not all agents.
     setLive((old) => {
       const last = old[evt.id]
-      if (evt.state === 'sending' && evt.run === last?.run) return old
       const same = !!last && last.run === evt.run
+      if (same && (evt.state === 'sending' || ['final', 'error', 'aborted'].includes(last.state))) return old
       const tools = same ? (evt.tool ? [...(last.tools || [])] : last.tools || []) : []
       if (evt.state === 'note') {
         if (same && !['sending', 'delta'].includes(last.state)) return old
@@ -1114,7 +1137,9 @@ function App() {
     pageBusy(true)
     try {
       const r = await api('page', { offset: next ?? data.next })
-      setMore((prev) => [...prev, ...r.sessions])
+      setMore((prev) =>
+        Array.from(new Map<string, Session>([...prev, ...r.sessions].map((s) => [s.id, s])).values()),
+      )
       setNext(r.next)
     } catch (e) {
       notify((e as Error).message)
@@ -1282,8 +1307,15 @@ function App() {
       s.main ? '主会话 main' : '',
       s.id.slice(0, 6),
     ) ||
-      (!prefs.privateMode && orders.some((r) => r.id === s.id && matches(query, r.text, r.to)))) &&
-    [true, s.status === 'running', failed(s.status), s.unread][filter]
+      (!prefs.privateMode &&
+        orders.some(
+          (r) =>
+            r.id === s.id &&
+            r.agent === s.agent &&
+            r.generation === s.generation &&
+            matches(query, r.text, r.to),
+        ))) &&
+    [true, sessionStatus(s, live[s.id]) === 'running', failed(sessionStatus(s, live[s.id])), s.unread][filter]
   const info = online
     ? data.errors?.length
       ? '部分数据不可用'
@@ -1326,8 +1358,17 @@ function App() {
             {s.agent} · {s.model || '默认模型'}
           </small>
         </span>
-        <span className={'state ' + (s.status === 'running' ? 'mint' : failed(s.status) ? 'coral' : '')}>
-          {status(s.status)}
+        <span
+          className={
+            'state ' +
+            (sessionStatus(s, live[s.id]) === 'running'
+              ? 'mint'
+              : failed(sessionStatus(s, live[s.id]))
+                ? 'coral'
+                : '')
+          }
+        >
+          {status(sessionStatus(s, live[s.id]))}
         </span>
         <time>{time(s.updated, true)}</time>
       </button>
@@ -1572,7 +1613,7 @@ function App() {
               <span className="crop fill">
                 <strong>{prefs.privateMode ? s.agent : s.title}</strong>
                 <small>
-                  {s.agent} · {status(s.status)} · {time(s.updated, true)}
+                  {s.agent} · {status(sessionStatus(s, live[s.id]))} · {time(s.updated, true)}
                 </small>
               </span>
               <ChevronRight size={14} />
@@ -2230,7 +2271,7 @@ function App() {
           }
           sender={selected?.name}
           greet={() => world.current?.jump()}
-          travel={flat || !agents.some((a) => a.id === thread.agent.id) ? undefined : travel}
+          travel={flat || replaced || !agents.some((a) => a.id === thread.agent.id) ? undefined : travel}
           key={chatKey}
           agents={agents}
           switchAgent={(a) => {
@@ -2238,17 +2279,17 @@ function App() {
             world.current?.jump()
             start(a)
           }}
-          thread={{ ...thread, session: selectedSession }}
+          thread={{ ...thread, session: selectedSession, replaced }}
           close={leaveChat}
           refresh={refresh}
           confirmAction={confirmAction}
           newSession={(session) => setThread({ ...thread, session, submit: false })}
           watch={watch}
-          live={selectedSession && live[selectedSession.id]}
+          live={!replaced && selectedSession ? live[selectedSession.id] : undefined}
           notify={notify}
           pin={pin}
           pinned={pins.some((p) => p.id === selectedSession?.id)}
-          write={online && data.write}
+          write={online && data.write && !replaced}
         />
       )}
       {panel === 'multi' && (
@@ -2292,7 +2333,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.0.1 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.0.2 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

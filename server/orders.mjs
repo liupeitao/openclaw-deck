@@ -53,7 +53,25 @@ export class Orders {
   }
   accepted(row, run, message) {
     row.run = run
-    if (row.state === 'sending') row.state = 'accepted'
+    if (row.state === 'sending') {
+      // The final event can precede chat.send's response. Until now this
+      // receipt was indexed by request id, not the shared run id.
+      const prior = Array.from(this.rows.values()).find(
+        (r) =>
+          r !== row &&
+          r.endedAt &&
+          r.run === run &&
+          r.id === row.id &&
+          r.agent === row.agent &&
+          r.sessionMark === row.sessionMark,
+      )
+      if (prior) {
+        row.state = prior.state
+        row.endedAt = prior.endedAt
+        row.answer = prior.answer
+        row.error = prior.error
+      } else row.state = 'accepted'
+    }
     row.signature = stamp(row.ref + '\n' + message.trim())
     return {
       session: row.id,
@@ -101,6 +119,18 @@ export class Orders {
       .filter((r) => r.text?.length > 360 && r.text.toLowerCase().includes(needle))
       .map((r) => r.ref)
   }
+  // Use the original prompt of the newest run, not a short steering note.
+  // Never reuse a receipt for a different incarnation of a session key.
+  titles() {
+    const titles = new Map()
+    for (const row of this.rows.values()) {
+      if (!row.signature || !row.sessionMark || !row.text || !row.agent || !row.run) continue
+      const key = row.id + ':' + row.sessionMark + ':' + row.agent
+      const latest = titles.get(key)
+      if (!latest || latest.run === row.run) titles.set(key, { run: row.run, text: row.text.slice(0, 100) })
+    }
+    return titles
+  }
   list(board) {
     return Array.from(this.rows.values(), (row) => {
       const { id, ref, at, to, kind, run, state, text } = row
@@ -119,6 +149,7 @@ export class Orders {
         to,
         run,
         agent: row.agent || s?.row.agent || '',
+        generation: row.sessionMark,
         state: label,
         endedAt: row.endedAt,
         toolCount: row.tools?.size,

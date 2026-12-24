@@ -31,6 +31,7 @@ CHROME=/opt/google/chrome/chrome npm run bench:render
 CHROME=/opt/google/chrome/chrome FFMPEG=/usr/bin/ffmpeg npm run reading
 CHROME=/opt/google/chrome/chrome npm run keyboard
 CHROME=/opt/google/chrome/chrome npm run conversation
+CHROME=/opt/google/chrome/chrome npm run first-turn
 CHROME=/opt/google/chrome/chrome npm run smoke
 CHROME=/opt/google/chrome/chrome npm run orders
 CHROME=/opt/google/chrome/chrome npm run return

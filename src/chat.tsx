@@ -10,7 +10,7 @@ import { TicketActions } from './station'
 import type { TurnQueue } from './turnQueue'
 import { Paperclip, FolderOpen, Shield, GitBranch, ListOrdered, CornerDownLeft } from 'lucide-react'
 import { lists } from './cache'
-import { useHistory } from './history'
+import { primeHistory, useHistory } from './history'
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Rich, ToolGroup, FilePreview } from './content'
 import { Chooser, depth, type Pick, type Choice } from './chooser'
@@ -63,9 +63,12 @@ export type Thread = {
   session?: Session
   submit?: boolean
   draft?: string
+  replaced?: boolean
   turn?: import('./orders').Turn
 }
 export const drafts = new Map<string, string>()
+const sessionDraft = (session: { id: string; generation?: string }) =>
+  'session:' + session.id + ':' + (session.generation || '')
 const permissions: Choice[] = [
   { id: '', label: '角色默认', detail: '沿用当前智能体的权限设置' },
   { id: 'read-only', label: '只读', detail: '仅查看工作区文件，不可编辑或执行命令' },
@@ -143,8 +146,9 @@ export function Chat({
   const { agent, session: s } = thread
   const lecturer = agent.id === 'yanzhou'
   const engineer = agent.id === 'ken'
-  const draftKey = s?.id || thread.draft || agent.id
+  const draftKey = s ? sessionDraft(s) : thread.draft || agent.id
   const [text, setText] = useState(drafts.get(draftKey) || '')
+  const [posting, setPosting] = useState(false)
   const {
     messages,
     older,
@@ -158,12 +162,11 @@ export function Chat({
     append: addMessage,
     warn: setError,
     busy,
-  } = useHistory(s, live, false, thread.turn)
+  } = useHistory(s, live, false, thread.turn, posting)
   const [mode, setMode] = useState<'steer' | 'queue'>('steer')
   const [permission, setPermission] = useState(s?.permission || '')
   useEffect(() => setPermission(s?.permission || ''), [s?.id, s?.generation, s?.permission])
   const waiting = queue.tickets.filter((t) => t.payload.id === s?.id)
-  const [posting, setPosting] = useState(false)
   const [size, zoom] = useState(() => {
     try {
       return Math.max(15, Math.min(23, Number(localStorage.getItem('deck.font')) || 17))
@@ -344,12 +347,12 @@ export function Chat({
         })
         if (quote)
           drafts.set(
-            res.id,
+            sessionDraft(res),
             '引用父会话中的消息（仅供参考）\n> ' +
               quote.text.slice(0, 6000).replaceAll('\n', '\n> ') +
               '\n\n',
           )
-        child({
+        const branchSession = {
           id: res.id,
           generation: res.generation,
           parent: s.id,
@@ -362,7 +365,9 @@ export function Chat({
           levels: agent.levels,
           status: '',
           updated: Date.now(),
-        })
+        }
+        primeHistory(branchSession)
+        child(branchSession)
         refresh()
       },
     )
@@ -590,7 +595,8 @@ export function Chat({
           status: '',
           updated: Date.now(),
         }
-        drafts.set(session.id, message)
+        primeHistory(session)
+        drafts.set(sessionDraft(session), message)
         if (bases.has(draftKey)) bases.set(session.id, bases.get(draftKey)!)
         bases.delete(draftKey)
         drafts.delete(draftKey)
@@ -628,15 +634,14 @@ export function Chat({
       focusTurn(null)
       sticky.current = true
       setFollow(true)
-      drafts.delete(id)
+      drafts.delete(sessionDraft(session))
       attach([])
       setText('')
-      addMessage({ text: message, role: 'user', time: Date.now() })
+      addMessage(session, { text: message, role: 'user', time: Date.now() })
       if (!result.followUp) watch({ id, state: 'sending', run: result.run, text: '' })
       else notify(result.queued ? '网关已排队' : '已补充到当前任务')
       sent(session, message, result.run, result.ref)
       refresh()
-      refreshHistory()
     } catch (e) {
       setError((e as Error).message)
       notify((e as Error).message.includes('队列') ? (e as Error).message : '发送未确认，请核对历史后重试')
@@ -815,7 +820,7 @@ export function Chat({
     setFollow(sticky.current)
   }
   const isEnd = turn === null || current >= offsets.length - 1
-  const baseDir = bases.get(draftKey)
+  const baseDir = bases.get(s?.id || draftKey)
   const speaking = busy
     ? live?.tools?.some((t) => t.phase === 'running')
       ? '正在使用工具'
@@ -966,8 +971,10 @@ export function Chat({
             ref={scroller}
             onScroll={(e) => updateFollow(e.currentTarget)}
           >
-            {loading ? (
-              <Empty loading>读取最近 100 条记录</Empty>
+            {posting && !messages.length && !busy ? (
+              <Empty loading>正在发送…</Empty>
+            ) : loading ? (
+              <Empty loading>读取会话记录…</Empty>
             ) : (
               !messages.length &&
               !older &&
@@ -1137,7 +1144,13 @@ export function Chat({
             </div>
           )}
         </div>
-        {(error || live?.error) && <p className="warn">{error || live?.error}</p>}
+        {thread.replaced ? (
+          <p role="alert" className="warn">
+            会话已重置，请复制需要保留的草稿，再从会话列表重新打开。
+          </p>
+        ) : (
+          (error || live?.error) && <p className="warn">{error || live?.error}</p>
+        )}
         <div className="writeBox">
           {baseDir && (
             <span className="basePath crop" title={baseDir}>
@@ -1281,7 +1294,8 @@ export function Chat({
               ref={input}
               aria-keyshortcuts="Alt+I"
               autoFocus
-              disabled={restricted || posting}
+              disabled={(restricted && !thread.replaced) || posting}
+              readOnly={thread.replaced}
               placeholder={
                 restricted
                   ? '会话只读或网关离线'

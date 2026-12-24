@@ -1,9 +1,38 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api, type Live, type Session, type Msg } from './api'
 import { historyReads } from './cache'
 
 type Edge = { cursor: string } | { offset: number }
-type History = { messages: Msg[]; older?: Edge }
+type History = { messages: Msg[]; older?: Edge; sent?: Msg[] }
+const historyKey = (s: Session | undefined, brief: boolean) =>
+  s?.id + ':' + JSON.stringify([s?.agent, s?.generation, !!s?.readOnly, brief])
+
+// Brand-new child and field conversations have no earlier history to read.
+export function primeHistory(s: Session, text?: string) {
+  const sent = text ? [{ role: 'user', text, time: Date.now() }] : undefined
+  historyReads.put<History>(historyKey(s, false), { messages: [], sent }, text ? 'accepted' : 'created')
+}
+
+// Accepted turns can precede chat.history. Consume only new user echoes, in order.
+// Comparing to the prior tail keeps repeated identical prompts distinct.
+function reconcile(previous: History | undefined, next: History): History {
+  if (!previous?.sent?.length) return next
+  const known = new Set(previous.messages.filter((m) => m.role === 'user').map(rowId))
+  const pending = previous.sent.slice()
+  for (const row of next.messages) {
+    if (row.role !== 'user' || known.has(rowId(row))) continue
+    const index = pending.findIndex((m) => m.text === row.text.trim())
+    if (index >= 0) pending.splice(0, index + 1)
+    if (!pending.length) break
+  }
+  // An unrecognized/rewritten message must not linger indefinitely.
+  const sent = pending.filter((m) => Date.now() - m.time < 120000)
+  if (sent.length && !next.messages.length) return { ...previous, sent }
+  return sent.length ? { ...next, sent } : next
+}
+function rowId(m: Msg) {
+  return m.seq != null ? 's' + m.seq : m.time + ':' + m.text
+}
 // The tail can slide while reading older pages. Match a common boundary, never global text.
 function joinPages(left: Msg[], right: Msg[], fallback = left.length) {
   const first = right[0]
@@ -31,6 +60,7 @@ function joinPages(left: Msg[], right: Msg[], fallback = left.length) {
 type View = {
   key: string
   older?: Edge
+  sent?: Msg[]
   tailSize?: number
   messages?: Msg[]
   error?: string
@@ -39,10 +69,16 @@ type View = {
 }
 const empty: Msg[] = []
 const hot = 5000
-export function useHistory(s?: Session, live?: Live, brief = false, locate?: { time: number; text: string }) {
+export function useHistory(
+  s?: Session,
+  live?: Live,
+  brief = false,
+  locate?: { time: number; text: string },
+  submitting = false,
+) {
   const busy = live ? live.state === 'sending' || live.state === 'delta' : s?.status === 'running'
   const id = s?.id
-  const key = id + ':' + JSON.stringify([s?.agent, s?.generation, !!s?.readOnly, brief])
+  const key = historyKey(s, brief)
   const terminal = live?.state === 'final' ? live.run : undefined
   const finalText = terminal ? live?.text?.trim().slice(0, 60000) : undefined
   // A final event can arrive before the gateway has committed its message.
@@ -51,12 +87,16 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
     return last?.role === 'assistant' && (!finalText || last.text.trim() === finalText) ? terminal : undefined
   }
   // Changes to the session or run always take precedence over the hot interval.
-  const stamp = JSON.stringify([s?.updated, s?.status, live?.run, live?.state])
+  const stamp = live?.run
+    ? JSON.stringify([live.run, busy ? 'running' : live.state])
+    : JSON.stringify([s?.updated, s?.status])
   const [view, set] = useState<View>({ key: '' })
   const [revision, reload] = useState(0)
   const cached = id ? historyReads.peek<History>(key) : undefined
   const current = view.key === key ? view : undefined
-  const messages = current?.messages || cached?.value.messages
+  const recorded = current?.messages || cached?.value.messages
+  const sent = current?.messages ? current.sent : cached?.value.sent
+  const messages = useMemo(() => (sent?.length ? [...(recorded || []), ...sent] : recorded), [recorded, sent])
   const older = current?.messages ? current.older : cached?.value.older
   const [paging, page] = useState(false)
   const pending = useRef(false)
@@ -94,22 +134,25 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
   const [error, warn] = useState('')
   const fresh = !!cached && cached.stamp === stamp && Date.now() - cached.time < hot
   const generation = useRef(0)
+  const forced = useRef(false)
   function refresh() {
     warn('')
     generation.current++
+    forced.current = true
     historyReads.stale(key)
     reload((n) => n + 1)
   }
-  function append(message: Msg) {
-    set((prev) => ({
-      ...(prev.key === key ? prev : {}),
-      key,
-      older,
-      messages: [...(messages || []), message],
-    }))
+  function append(target: Session, message: Msg) {
+    // The first send started before React knew the new session's id.
+    const dest = historyKey(target, brief)
+    const base = dest === key ? recorded || [] : []
+    const pending = [...(dest === key ? sent || [] : []), message]
+    const tail = current?.tailSize == null ? base : base.slice(-current.tailSize)
+    historyReads.put<History>(dest, { messages: tail, older, sent: pending }, 'accepted')
+    set({ ...current, key: dest, messages: base, older, sent: pending, syncing: false, error: undefined })
   }
   useEffect(() => {
-    if (!id) return
+    if (!id || submitting) return
     const update = (r: History, completed?: string) =>
       set((prev) =>
         prev.key === key && prev.tailSize != null
@@ -118,6 +161,7 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
               error: undefined,
               syncing: false,
               settled: completed,
+              sent: r.sent,
               messages: joinPages(
                 prev.messages || [],
                 r.messages,
@@ -128,6 +172,7 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
           : { key, ...r, settled: completed },
       )
     const gen = ++generation.current
+    let previous: History | undefined = recorded && { messages: recorded, sent, older }
     let timer = 0,
       active = false,
       retried = false
@@ -146,10 +191,17 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
         syncing: true,
       }))
       historyReads
-        .read(key, () => api<History>('history', { id, brief, generation: s?.generation }), 0, stamp)
+        .read(
+          key,
+          async () =>
+            reconcile(previous, await api<History>('history', { id, brief, generation: s?.generation })),
+          0,
+          stamp,
+        )
         .then((r) => {
           if (!valid()) return
-          const completed = settled(r.messages)
+          previous = r
+          const completed = r.sent?.length ? undefined : settled(r.messages)
           if (terminal && !completed && !retried) {
             retried = true
             next = 900
@@ -174,7 +226,22 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
     }
     const missingTurn =
       locate && !messages?.some((m) => m.role === 'user' && m.time === locate.time && m.text === locate.text)
-    if (fresh && !busy && !missingTurn) {
+    const manual = forced.current
+    forced.current = false
+    if (!manual && !missingTurn && busy && sent?.length && (!cached || cached.stamp === 'accepted')) {
+      // Live events already provide the reply. Keep the normal watchdog for a lost stream.
+      schedule(Math.max(0, 4500 - Math.max(0, Date.now() - sent[sent.length - 1].time)))
+    } else if (
+      !manual &&
+      !live &&
+      !busy &&
+      !missingTurn &&
+      cached?.stamp === 'created' &&
+      Date.now() - cached.time < hot
+    ) {
+      update(cached.value)
+      schedule(hot - (Date.now() - cached.time))
+    } else if (fresh && !busy && !missingTurn && !cached.value.sent?.length) {
       historyReads.reuse<History>(key, hot, stamp)
       update(cached.value, settled(cached.value.messages))
       schedule(hot - (Date.now() - cached.time))
@@ -189,14 +256,14 @@ export function useHistory(s?: Session, live?: Live, brief = false, locate?: { t
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', visibility)
     }
-  }, [key, stamp, revision, locate?.time, locate?.text, finalText])
+  }, [key, stamp, revision, locate?.time, locate?.text, finalText, submitting])
   const historyError = current?.error
   return {
     older,
     paging,
     loadOlder,
     messages: messages || empty,
-    loading: !!id && !messages && !historyError,
+    loading: !!id && !submitting && !messages && !historyError,
     syncing: !!messages && (!current || !!current.syncing),
     error:
       error || (historyError && messages ? '更新失败，显示上次记录 · ' + historyError : historyError) || '',

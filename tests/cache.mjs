@@ -66,7 +66,17 @@ try {
   await press('j')
   await open()
   await visible('首次回复')
+  // Offscreen rows use content-visibility:auto. Check the initial scroll first,
+  // then actually navigate to the oldest rendered row to verify it is readable.
+  await log.getByText('记录 0', { exact: true }).waitFor({ state: 'attached' })
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.chat .log')
+    return el.scrollHeight - el.scrollTop - el.clientHeight < 5
+  })
+  await press('Alt+l')
+  await press('Home')
   await visible('记录 0')
+  await press('End')
   await page.waitForFunction(() => {
     const el = document.querySelector('.chat .log')
     return el.scrollHeight - el.scrollTop - el.clientHeight < 5

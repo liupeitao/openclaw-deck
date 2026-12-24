@@ -243,6 +243,7 @@ export class Board {
       includeDerivedTitles: true,
       ...filters,
     })
+    const titles = this.orders.titles()
     const sessions = data.sessions
       .filter((s) => !filters.agentId || (s.agentId || s.key.split(':')[1]) === filters.agentId)
       .map((s) => {
@@ -311,6 +312,16 @@ export class Board {
           comm: s.effectiveCommunication?.send,
           run: s.activeRunIds?.[0],
         })
+        // Display aliases belong only in the session list. A first prompt should
+        // not match every other receipt in a search of the order log.
+        if (
+          row.generation &&
+          !main &&
+          (!row.title || row.title === '新建会话' || row.title === '对话 · ' + id.slice(0, 6))
+        ) {
+          const title = titles.get(id + ':' + row.generation + ':' + row.agent)?.text
+          if (title) return { ...row, title: clean(title.replace(/\s+/g, ' '), 100) }
+        }
         return row
       })
     return {
