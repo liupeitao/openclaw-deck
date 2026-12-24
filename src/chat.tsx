@@ -4,7 +4,8 @@ import { readChat } from './readKeys'
 import { accept, checkFiles } from '../server/formats.mjs'
 import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachments'
 import './conversation.css'
-import { Bookmark, Search } from 'lucide-react'
+import { HistoryDialog, type PathTarget } from './rewind'
+import { Bookmark, Search, Rewind } from 'lucide-react'
 import { MessageIndex, markOf, useReading } from './readerIndex'
 import { TicketActions } from './station'
 import type { TurnQueue } from './turnQueue'
@@ -148,6 +149,7 @@ export function Chat({
   const engineer = agent.id === 'ken'
   const draftKey = s ? sessionDraft(s) : thread.draft || agent.id
   const [text, setText] = useState(drafts.get(draftKey) || '')
+  const [pathTarget, showPath] = useState<PathTarget>()
   const [posting, setPosting] = useState(false)
   const {
     messages,
@@ -382,6 +384,22 @@ export function Chat({
     )
   }
   const restricted = isEngineer(agent.id) || !write || !!s?.readOnly
+  const pathBlock =
+    restricted || !s?.generation || s.background
+      ? '此会话不可修改'
+      : busy
+        ? '请等待当前任务结束'
+        : waiting.length
+          ? '请先处理排队消息'
+          : paging
+            ? '请等待历史读取完成'
+            : ''
+  function rewind(message?: Msg) {
+    if (pathBlock) return notify(pathBlock)
+    if (!message?.rewind) return notify('这条消息还没有可用的回退位置，请刷新历史后重试')
+    const count = messages.slice(messages.indexOf(message)).filter((m) => m.role === 'user').length
+    showPath({ message, count })
+  }
   const pickerFile = useRef<HTMLInputElement>(null)
   const [uploads, attach] = useState<File[]>([])
   const [shelf, listFiles] = useState(false)
@@ -412,6 +430,7 @@ export function Chat({
   useEffect(() => {
     function key(e: KeyboardEvent) {
       if (
+        pathTarget ||
         indexOpen ||
         document.querySelector('dialog.stationEdit[open]') ||
         picker ||
@@ -471,6 +490,14 @@ export function Chat({
           )
             showPicker(kind)
         }
+        if (s && !e.shiftKey && (e.code === 'KeyZ' || e.code === 'KeyV')) {
+          e.preventDefault()
+          if (!e.repeat) {
+            if (e.code === 'KeyV') showPath('versions')
+            else rewind(stages[offsets[current]]?.msg)
+          }
+          return
+        }
         if (e.code === 'KeyW' && travel && s) {
           e.preventDefault()
           accompany()
@@ -495,6 +522,8 @@ export function Chat({
     return () => window.removeEventListener('keydown', key)
   }, [
     indexOpen,
+    pathTarget,
+    pathBlock,
     s?.id,
     picker,
     file,
@@ -549,7 +578,9 @@ export function Chat({
         return notify('请等待队列结束或刷新会话')
       if (id === 'model' && s?.locked) return notify('网关已锁定模型')
       showPicker(id === 'permissions' ? 'permission' : id === 'model' ? 'model' : 'thinking')
-    } else if (id === 'branch') branch()
+    } else if (id === 'rewind') rewind(stages[offsets[current]]?.msg)
+    else if (id === 'versions') s?.generation ? showPath('versions') : notify('请先打开已有会话')
+    else if (id === 'branch') branch()
     else if (id === 'sessions') dossier('sessions')
     else if (id === 'files') s ? listFiles(true) : notify('请先打开已有会话')
     else if (id === 'stop') busy ? stop() : notify('没有正在进行的任务')
@@ -743,10 +774,41 @@ export function Chat({
         <Note key={rowKey(m)} text={m.text} />
       ) : (
         m && (
-          <div data-index={i} data-mark={markOf(m)} className={'msg ' + m.role} key={rowKey(m)}>
+          <div
+            data-index={i}
+            data-mark={markOf(m)}
+            className={'msg ' + m.role}
+            key={rowKey(m)}
+            onContextMenu={
+              m.rewind && !pathBlock && !posting
+                ? (e) => {
+                    if (
+                      e.shiftKey ||
+                      window.getSelection()?.toString() ||
+                      (e.target as HTMLElement).closest('button,a,pre')
+                    )
+                      return
+                    e.preventDefault()
+                    rewind(m)
+                  }
+                : undefined
+            }
+          >
             <div className="who">
               <b>{m.role === 'user' ? '你' : agent.name}</b>
               <time>{time(m.time, true)}</time>
+              {m.rewind && s?.generation && (
+                <button
+                  className="rewindKey"
+                  disabled={posting || !!pathBlock}
+                  aria-label="回退到此处"
+                  title={pathBlock || '回退到此消息之前，重新编辑 · 当前轮 Alt Z'}
+                  onClick={() => rewind(m)}
+                >
+                  <Rewind size={14} />
+                  <span>回退</span>
+                </button>
+              )}
               {s && (
                 <button
                   title={reading.marks.includes(markOf(m)) ? '移除书签' : '添加书签'}
@@ -785,6 +847,8 @@ export function Chat({
     lecturer,
     toMap,
     reading.marks,
+    pathBlock,
+    messages,
     restricted,
     posting,
     permission,
@@ -940,6 +1004,18 @@ export function Chat({
                 >
                   {pinned ? <PinOff size={16} /> : <Pin size={16} />}
                 </button>
+                {s.generation && (
+                  <button
+                    className="ico versionKey"
+                    title="会话版本 · Alt V"
+                    aria-keyshortcuts="Alt+V"
+                    aria-label="会话版本"
+                    onClick={() => showPath('versions')}
+                    disabled={posting}
+                  >
+                    <History size={16} />
+                  </button>
+                )}
                 <button className="ico" title="导出最近消息" disabled={!messages.length} onClick={exportLog}>
                   <Download size={16} />
                 </button>
@@ -1396,6 +1472,42 @@ export function Chat({
           id={s.id}
           generation={s.generation}
           close={() => preview('')}
+        />
+      )}
+      {pathTarget && s && (
+        <HistoryDialog
+          target={pathTarget}
+          session={s}
+          blocked={pathBlock}
+          dirty={!!text || !!uploads.length}
+          privateMode={queue.privateMode}
+          pending={setPosting}
+          close={() => showPath(undefined)}
+          done={(draft) => {
+            showPath(undefined)
+            lastReq.current.key = ''
+            if (draft) {
+              edit(draft.text)
+              attach(draft.files)
+              if (draft.missing) setError('部分附件无法恢复，请重新添加后发送。')
+            }
+            located.current = true
+            anchor.current = undefined
+            focusTurn(null)
+            sticky.current = true
+            setFollow(true)
+            setFile('')
+            listFiles(false)
+            refresh()
+            notify(
+              pathTarget === 'versions'
+                ? '已切换会话版本'
+                : draft
+                  ? '已回退，编辑后再发送'
+                  : '已回退，保留了原草稿',
+            )
+            requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
+          }}
         />
       )}
     </Modal>

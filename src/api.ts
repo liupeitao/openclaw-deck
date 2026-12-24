@@ -81,7 +81,15 @@ export type Summary = {
 }
 export type Run = { time: number; duration: number; text: string; status: string }
 export type Entry = { time: number; action: string; result: string; target: string; requestId: string }
-export type Msg = { files?: Asset[]; seq?: number; tool?: ToolCall; time: number; role: string; text: string }
+export type Msg = {
+  rewind?: string
+  files?: Asset[]
+  seq?: number
+  tool?: ToolCall
+  time: number
+  role: string
+  text: string
+}
 export type Live = {
   note?: string
   tool?: ToolCall
@@ -149,8 +157,14 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     typeof params.id === 'string'
   )
     invalidateSession(params.id, result?.agent)
+  if ((action === 'rewind' || action === 'restore') && 'id' in params && typeof params.id === 'string')
+    pathChanged(params.id, result.agent)
   if (action === 'create') expireLists(result?.agent, result?.id)
   return result
+}
+function pathChanged(id: string, agent?: string) {
+  invalidateSession(id, agent)
+  window.dispatchEvent(new CustomEvent('deck-transcript', { detail: id }))
 }
 const code = location.hash.slice(1)
 if (code) history.replaceState(null, '', '/')
@@ -199,6 +213,7 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
               continue
             }
             if (change.reconnected) clearReads()
+            else if (change.pathChanged && change.id) pathChanged(change.id, change.agent)
             else if (!change.jobs && !change.skills) expireLists(change.agent, change.id)
             if (change.skills) {
               lists.drop('skills:')

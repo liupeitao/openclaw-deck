@@ -1,5 +1,5 @@
 const office = 'application/vnd.openxmlformats-officedocument.'
-const formats = {
+export const formats = {
   png: 'image/png',
   jpg: 'image/jpeg',
   jpeg: 'image/jpeg',

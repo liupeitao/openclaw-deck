@@ -29,7 +29,7 @@ export async function connect(handlers, readonly = false) {
     clientName: 'cli',
     mode: 'cli',
     clientDisplayName: 'OpenClaw Deck',
-    clientVersion: '6.0.2',
+    clientVersion: '6.1.0',
     caps: ['tool-events'],
     role: 'operator',
     scopes: readonly ? ['operator.read'] : ['operator.read', 'operator.write', 'operator.cron'],
@@ -92,6 +92,13 @@ export function fullAccess(method, params) {
     throw Error('不支持的管理操作')
   return adminCall(method, params)
 }
+export function changePath(action, sessionKey, agentId, entry) {
+  if (!sessionKey || !agentId || !entry) throw Error('需要指定会话和目标消息')
+  if (action === 'rewind') return adminCall('sessions.rewind', { sessionKey, agentId, entryId: entry })
+  if (action === 'restore')
+    return adminCall('sessions.branches.switch', { sessionKey, agentId, leafEntryId: entry })
+  throw Error('不支持的会话操作')
+}
 export function compactSession(key) {
   return adminCall('sessions.compact', { key }, 120000)
 }
@@ -106,11 +113,13 @@ async function adminCall(method, params, timeout = 20000) {
         () =>
           reject(
             new Error(
-              method === 'sessions.compact'
-                ? '压缩未确认，请核对会话后再操作'
-                : method.startsWith('sessions.')
-                  ? '权限变更未确认，请核对会话设置'
-                  : '定时任务授权超时，请核对任务状态',
+              method === 'sessions.rewind' || method === 'sessions.branches.switch'
+                ? '操作未确认，请核对会话版本'
+                : method === 'sessions.compact'
+                  ? '压缩未确认，请核对会话后再操作'
+                  : method.startsWith('sessions.')
+                    ? '权限变更未确认，请核对会话设置'
+                    : '定时任务授权超时，请核对任务状态',
             ),
           ),
         timeout,

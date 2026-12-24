@@ -1,5 +1,5 @@
 import { approvalChannel } from './approvals.mjs'
-import { connect, cronWrite, compactSession, fullAccess } from './gateway.mjs'
+import { connect, cronWrite, compactSession, changePath, fullAccess } from './gateway.mjs'
 import { Board, safeError } from './board.mjs'
 import { serve } from './http.mjs'
 import { spawn } from 'node:child_process'
@@ -31,7 +31,15 @@ function logReader() {
       }
     })
 }
-const board = new Board({ cronWrite, compactSession, fullAccess, audit, readonly, receipts: logReader() })
+const board = new Board({
+  cronWrite,
+  compactSession,
+  changePath,
+  fullAccess,
+  audit,
+  readonly,
+  receipts: logReader(),
+})
 if (!readonly) board.approval = approvalChannel(connect, () => board.emit('change', { approvals: true }))
 const options = {
   board,

@@ -142,6 +142,17 @@ export function useHistory(
     historyReads.stale(key)
     reload((n) => n + 1)
   }
+  useEffect(() => {
+    // A branch change keeps the same session id. Discard older pages too:
+    // joining a new tail onto the old timeline can resurrect removed turns.
+    const reset = (e: Event) => {
+      if ((e as CustomEvent<string>).detail !== id) return
+      set({ key })
+      refresh()
+    }
+    window.addEventListener('deck-transcript', reset)
+    return () => window.removeEventListener('deck-transcript', reset)
+  }, [key])
   function append(target: Session, message: Msg) {
     // The first send started before React knew the new session's id.
     const dest = historyKey(target, brief)

@@ -38,7 +38,7 @@ export function displayNote(block) {
   return visible(text).trim()
 }
 
-export function messagesOf(messages, brief, showNotes = true) {
+export function messagesOf(messages, brief, showNotes = true, link) {
   const rows = [],
     tools = new Map()
   for (const m of messages) {
@@ -54,7 +54,15 @@ export function messagesOf(messages, brief, showNotes = true) {
         const text = clip(buffer.join('\n'), 60000)
         buffer = []
         if (!text.trim() && !(end && files.length && !attached)) return
-        rows.push({ role: m.role, time, text, ...seq, ...(!attached && files.length ? { files } : {}) })
+        const rewind = !attached && m.role === 'user' && link?.(m)
+        rows.push({
+          role: m.role,
+          time,
+          text,
+          ...seq,
+          ...(rewind ? { rewind } : {}),
+          ...(!attached && files.length ? { files } : {}),
+        })
         attached = true
       }
       if (typeof m.content === 'string') buffer.push(m.content)

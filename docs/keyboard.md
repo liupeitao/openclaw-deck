@@ -68,6 +68,8 @@
 | --- | --- |
 | Alt+P | 选择会话权限，确认后生效 |
 | Alt+PageUp | 加载更早的会话记录 |
+| Alt+Z、/rewind | 回退到当前轮发送前。完整记录中默认最后一轮，确认后再手动发送 |
+| Alt+V、/versions | 查看会话版本，↑ / ↓ 选择，Enter 核对，Esc 返回 |
 | Enter / Ctrl+Enter 或 ⌘+Enter | 运行中按当前方式或另一种方式发送，默认分别是补充与排队 |
 | /steer、/queue、/branch | 切换补充与排队，或创建子会话 |
 | Alt+A / M / T | 对话框中选择智能体、模型、思考等级 |

@@ -40,7 +40,7 @@ test('compaction requires confirmation, write scope and a current idle session o
     for (const k of Object.keys(props)) session[k] = old[k]
   }
   assert.deepEqual(invoked, [])
-  assert.equal(b.compacting.has(id), false)
+  assert.equal(b.editingHistory.has(id), false)
   const ro = await context({ readonly: true })
   await assert.rejects(ro.compact(), /只读/)
   assert.deepEqual(ro.invoked, [])
@@ -61,10 +61,10 @@ test('overlapping compaction and messages are blocked and a failed request relea
   const first = compact()
   await ready.promise
   await assert.rejects(compact(), /忙碌/)
-  await assert.rejects(b.handle('send', { id, text: 'later', requestId: randomUUID() }), /压缩/)
+  await assert.rejects(b.handle('send', { id, text: 'later', requestId: randomUUID() }), /调整会话记录/)
   barrier.reject(Error('not available'))
   await assert.rejects(first, /not available/)
-  assert.equal(b.compacting.size, 0)
+  assert.equal(b.editingHistory.size, 0)
   b.compactSession = async () => ({ ok: true, compacted: false, reason: 'empty' })
   assert.equal((await compact()).reason, 'empty')
 })

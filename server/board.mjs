@@ -7,6 +7,7 @@ import { inspectRepo } from './academy.mjs'
 import { isEngineer } from './codex.mjs'
 import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
 import { profile, prepareRelay } from './profile.mjs'
+import { TranscriptPaths } from './rewind.mjs'
 import { Orders } from './orders.mjs'
 import { Library } from './library.mjs'
 import { messagesOf, eventTool, displayNote, levelInfo, modelList } from './conversation.mjs'
@@ -49,6 +50,7 @@ export class Board {
     audit = () => {},
     receipts = [],
     compactSession,
+    changePath,
     fullAccess,
     readonly = false,
   } = {}) {
@@ -56,7 +58,9 @@ export class Board {
     this.cronWrite = cronWrite
     this.compactSession = compactSession
     this.fullAccess = fullAccess
-    this.compacting = new Set()
+    this.changePath = changePath
+    this.paths = new TranscriptPaths()
+    this.editingHistory = new Set()
     this.sending = new Map()
     this.bounties = bounties
     this.library = library
@@ -170,7 +174,10 @@ export class Board {
       if (event === 'cron') this.emit('change', { jobs: true })
       if (event === 'sessions.changed') {
         const key = p?.sessionKey || p?.key
-        this.sessionChange(typeof key === 'string' ? idOf(key) : undefined)
+        const id = typeof key === 'string' ? idOf(key) : undefined
+        if (id && ['rewind', 'branch-switch'].includes(p.reason))
+          this.emit('change', { id, pathChanged: true, agent: this.sessions.get(id)?.row.agent })
+        else this.sessionChange(id)
       }
     },
     onGap: () => this.emit('change', {}),
@@ -493,6 +500,12 @@ export class Board {
       check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
       return result
     }
+    if (action === 'versions') {
+      check(s?.sid && b.generation === idOf(s.sid) && b.agent === s.row.agent, '会话已切换，请重新打开')
+      const versions = await this.paths.versions(s, rpc)
+      check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
+      return { versions: versions.map(({ leaf, ...v }) => v) }
+    }
     if (action === 'history') {
       check(s, '找不到会话，请刷新列表')
       if (b.generation) check(s.sid && b.generation === idOf(s.sid), '会话已切换，请重新打开')
@@ -528,7 +541,11 @@ export class Board {
       check(h.kind !== 'reset' && !(edge && h.windowReset), '会话历史已变化，请重新打开')
       const level =
         h.sessionInfo?.reasoningLevel ?? h.reasoningLevel ?? s.reasoning ?? h.sessionInfo?.reasoningDefault
-      const messages = messagesOf(h.messages || [], b.brief, level !== 'off')
+      const link =
+        this.changePath && s.sid && !b.brief && !this.readonly && !s.row.readOnly && !s.background
+          ? this.paths.link(s, h, edge)
+          : undefined
+      const messages = messagesOf(h.messages || [], b.brief, level !== 'off', link)
       if (s.sid && !b.brief)
         for (const m of messages) {
           for (const f of m.files || m.tool?.files || []) {
@@ -556,9 +573,19 @@ export class Board {
     check(!this.readonly && this.scopes?.includes('operator.write'), '当前为只读模式')
     if (action === 'approvals') return this.approvals.handle(this, b)
     check(
-      ['create', 'send', 'relay', 'abort', 'toggle', 'run', 'compact', 'permission', 'group'].includes(
-        action,
-      ),
+      [
+        'create',
+        'send',
+        'relay',
+        'abort',
+        'toggle',
+        'run',
+        'compact',
+        'permission',
+        'group',
+        'rewind',
+        'restore',
+      ].includes(action),
       '不支持的操作',
     )
     check(typeof b.requestId === 'string' && /^[a-f0-9-]{36}$/.test(b.requestId))
@@ -573,12 +600,24 @@ export class Board {
     check(!resting, 'Clawdex 待机中，请选择 Ken 执行开发任务')
     const k = action + b.requestId
     for (const [id, v] of this.recent) if (Date.now() - v.time > 300000) this.recent.delete(id)
-    if (this.recent.has(k)) return this.recent.get(k).result
+    const previous = this.recent.get(k)
+    if (previous?.replayed) throw Error('回退已执行，请核对会话版本')
+    if (previous) return previous.result
     const result = this.mutate(action, b, s, job, rpc).catch((error) => {
       if (action === 'send' || action === 'create') this.recent.delete(k)
       throw error
     })
     this.recent.set(k, { result, time: Date.now() })
+    if (action === 'rewind') {
+      // A rewind response may contain the whole editor and base64 files.
+      // Keep concurrent request deduplication without retaining those bytes.
+      result.then(
+        () => {
+          if (this.recent.get(k)?.result === result) this.recent.set(k, { time: Date.now(), replayed: true })
+        },
+        () => {},
+      )
+    }
     return result
   }
   async mutate(action, b, s, job, rpc) {
@@ -591,7 +630,10 @@ export class Board {
     this.audit({ ...meta, result: 'requested' })
     try {
       let result = { ok: true }
-      if (action === 'group') {
+      if (action === 'rewind' || action === 'restore') {
+        check(s?.sid && idOf(s.sid) === b.generation, '会话已切换，请重新打开')
+        result = { ...result, ...(await this.paths.apply(this, action, s, b, rpc)) }
+      } else if (action === 'group') {
         check(
           s?.sid && idOf(s.sid) === b.generation && !s.row.readOnly && b.confirm === true,
           '请确认当前可写会话',
@@ -622,7 +664,7 @@ export class Board {
           !s.run &&
             s.row.status !== 'running' &&
             !s.row.permissionPending &&
-            !this.compacting.has(b.id) &&
+            !this.editingHistory.has(b.id) &&
             !Array.from(this.sending.values()).includes(b.id),
           '请等当前操作结束',
         )
@@ -687,7 +729,7 @@ export class Board {
         result.id = id
         if (r.sessionId) result.generation = idOf(r.sessionId)
       } else if (action === 'send' || action === 'relay') {
-        check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
+        check(!this.editingHistory.has(b.id), '正在调整会话记录，请稍后再发送')
         this.sending.set(b.requestId, b.id)
         if (b.queueMode !== undefined) check(action === 'send' && b.queueMode === 'steer', '不支持的发送方式')
         const uploads = action === 'send' ? prepareUploads(b.attachments) : undefined
@@ -712,7 +754,7 @@ export class Board {
           this.sessionChange(b.id)
         }
         await this.watch(s)
-        check(!this.compacting.has(b.id), '正在压缩上下文，请稍后再发送')
+        check(!this.editingHistory.has(b.id), '正在调整会话记录，请稍后再发送')
         if (b.generation) check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
         const previous = s.run || (this.runs.get(b.activeRun) === b.id ? b.activeRun : undefined)
         const steering = !!b.queueMode && !!(previous || s.row.status === 'running' || b.busy)
@@ -781,10 +823,10 @@ export class Board {
             !s.run &&
             // The matching final can arrive before the list refresh. Still verify idle below.
             (s.row.status !== 'running' || s.finished) &&
-            !this.compacting.has(b.id),
+            !this.editingHistory.has(b.id),
           '会话忙碌，请等待当前任务结束',
         )
-        this.compacting.add(b.id)
+        this.editingHistory.add(b.id)
         try {
           // Check a fresh gateway entry before calling the management method.
           const page = await rpc('sessions.list', {
@@ -816,7 +858,7 @@ export class Board {
             result.reason = clean(r.reason, 160) || '当前上下文无需压缩'
           if (r.ok === false && !result.pending) throw Error(result.reason || '网关未完成压缩')
         } finally {
-          this.compacting.delete(b.id)
+          this.editingHistory.delete(b.id)
         }
       } else if (action === 'abort') {
         check(s && b.confirm === true, '需要确认停止')

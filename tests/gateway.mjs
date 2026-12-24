@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 import assert from 'node:assert/strict'
-import { connect, cronWrite, compactSession, fullAccess } from '../server/gateway.mjs'
+import { connect, cronWrite, compactSession, changePath, fullAccess } from '../server/gateway.mjs'
 import { Board } from '../server/board.mjs'
 import { approvalChannel } from '../server/approvals.mjs'
 import { testPdf } from './fixture.mjs'
@@ -159,6 +159,7 @@ let proposer
 const b = new Board({
   cronWrite,
   compactSession,
+  changePath,
   fullAccess,
   emit: (name, event) => {
     if (name === 'chat') {
@@ -333,6 +334,43 @@ try {
   })
   assert.ok(older.messages.length)
   console.log('Older gateway history page passed')
+  const original = (await b.overview()).sessions.find((r) => r.id === id)
+  const target = { id, generation: original.generation, agent: original.agent }
+  const user = messages.find((m) => m.role === 'user')
+  assert.ok(user.rewind)
+  const back = await b.handle('rewind', {
+    ...target,
+    ref: user.rewind,
+    confirm: true,
+    requestId: randomUUID(),
+  })
+  assert.equal(back.text, 'Reply DECK_OK')
+  assert.equal(back.files.length, attachments.length)
+  for (const file of back.files) assert.ok(Buffer.from(file.data, 'base64').equals(filesToSend[file.name]))
+  assert.equal((await b.handle('history', target)).messages.length, 0)
+  const { versions } = await b.handle('versions', target)
+  assert.ok(versions.length && !versions[0].active)
+  const edited = await b.handle('send', {
+    ...target,
+    text: 'Reply DECK_OK to the edited note',
+    requestId: randomUUID(),
+  })
+  const finished = () => events.some((e) => e.run === edited.run && e.state === 'final')
+  for (let i = 0; i < 80 && !finished(); i++) await delay(250)
+  assert.ok(finished())
+  const editedPage = await b.handle('history', target)
+  assert.ok(editedPage.messages.some((m) => m.role === 'user' && m.text.includes('edited note')))
+  const next = await b.handle('versions', target)
+  assert.ok(next.versions.some((v) => v.active))
+  const prior = next.versions.find((v) => !v.active && v.count === versions[0].count)
+  assert.ok(prior)
+  await b.handle('restore', { ...target, ref: prior.ref, confirm: true, requestId: randomUUID() })
+  assert.ok((await b.handle('versions', target)).versions.some((v) => v.active))
+  const restored = await b.handle('history', target)
+  assert.ok(!restored.messages.some((m) => m.text.includes('edited note')))
+  assert.equal(restored.messages.find((m) => m.role === 'user').files.length, attachments.length)
+  assert.ok(restored.messages.some((m) => m.role === 'assistant' && m.text.includes('DECK_OK')))
+  console.log('Rewind, original editor text and attachments, and version switch passed')
   const patchMode = async (row, permission) => {
     await b.handle('permission', {
       id: row.id,

@@ -663,6 +663,16 @@ function App() {
           if (!document.hidden) refresh()
         }, 1300)
     }
+    const pathChanged = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      setLive((old) => {
+        if (!old[id]) return old
+        const next = { ...old }
+        delete next[id]
+        return next
+      })
+    }
+    window.addEventListener('deck-transcript', pathChanged)
     subscribe(stream.signal, queue, watch).catch(() => {})
     const poll = setInterval(() => {
       if (!document.hidden) refresh()
@@ -673,6 +683,7 @@ function App() {
     document.addEventListener('visibilitychange', queue)
     return () => {
       clearInterval(poll)
+      window.removeEventListener('deck-transcript', pathChanged)
       stream.abort()
       document.removeEventListener('fullscreenchange', changed)
       document.removeEventListener('visibilitychange', queue)
@@ -2333,7 +2344,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.0.2 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.1.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

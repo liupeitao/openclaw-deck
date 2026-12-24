@@ -8,6 +8,8 @@ const actions = [
   { id: 'tasks', text: '任务追踪', note: '查看正在执行的任务与待收汇报', icon: ScanLine },
 ]
 const composerActions = [
+  { id: 'rewind', text: '回退到本轮之前', note: 'Alt Z · 确认后回填原消息', icon: History },
+  { id: 'versions', text: '会话版本', note: 'Alt V · 查看和恢复原对话', icon: History },
   { id: 'steer', text: '补充当前任务', note: '可在命令后加空格和消息', icon: CornerDownLeft },
   { id: 'queue', text: '下一轮发送', note: '可在命令后加空格和消息', icon: History },
   { id: 'permissions', text: '会话权限', note: 'Alt P · 仅作用于此会话', icon: ScanLine },
