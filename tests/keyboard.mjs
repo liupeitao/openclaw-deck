@@ -5,8 +5,8 @@ import assert from 'node:assert/strict'
 
 const { b, calls, sessions } = fixture()
 const first = sessions[0]
-first.status = 'done'
-first.activeRunIds = []
+// Keep this turn active while exercising the two individual tool groups.
+first.status = 'running'
 const prose = Array.from(
   { length: 28 },
   (_, i) => '第 ' + (i + 1) + ' 条观测记录。海上风力平稳，本站水温变化正常。',

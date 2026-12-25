@@ -1,6 +1,6 @@
 import { lastUpdate, sweepDrafts, updateDraft, useStreamText } from './streamText'
 import { sessionStatus } from './progress'
-import { Visor, isScope, type Scope } from './visor'
+import { Visor, isScope, modes, scopes, type Scope } from './visor'
 import { PerformanceBar } from './performance'
 import { Help } from './help'
 import { agentPrefix, cacheEnabled, clearReads, lists, historyReads } from './cache'
@@ -28,7 +28,6 @@ import {
   Box,
   CalendarClock,
   ChevronRight,
-  Compass,
   Crosshair,
   CodeXml,
   Fullscreen,
@@ -78,7 +77,7 @@ import { FlatCity, SkyClock, SkyControls } from './skyUi'
 import { AgentLine, CheckBox, Empty, EventLine, feed, Modal, SearchBox, type EventItem } from './ui'
 import { Multi } from './multi'
 import { Chat, bases, drafts, type Thread, type ChatPlace } from './chat'
-import { JobPanel, Schedules } from './jobs'
+import { JobPanel } from './jobs'
 import type { WorldControls, Options } from './world'
 import '@fontsource/space-grotesk/latin-500.css'
 import '@fontsource/space-grotesk/latin-700.css'
@@ -138,15 +137,16 @@ const commands = [
   { id: 'orders', name: '已发指令 · 查看原文和回复', icon: SendHorizontal, key: 'l' },
   { id: 'atlas', name: '星港地图 · 全舆图与自动导航', icon: MapIcon, key: 'm' },
   { id: 'crew', name: '协作小队 · 编队跟随', icon: Waypoints, key: 'g' },
-  { id: 'agents', name: '切换智能体', icon: Users, key: '2' },
-  { id: 'sessions', name: '打开会话', icon: MessageSquare, key: '3' },
-  { id: 'jobs', name: '定时任务', icon: CalendarClock, key: '4' },
-  { id: 'feed', name: '实时动态', icon: Activity, key: '5' },
+  ...modes.map((id) => ({
+    id,
+    name: scopes[id].command,
+    icon: scopes[id].icon,
+    key: String(scopes[id].key),
+  })),
   { id: 'audit', name: '操作记录', icon: Layers, key: '' },
   { id: 'settings', name: '系统设置', icon: Settings2, key: '' },
   { id: 'help', name: '操作指南', icon: Keyboard, key: '?' },
 ] as const
-const titles = { sessions: '会话中心', agents: '智能体矩阵', feed: '实时动态', quick: '快速查找' }
 const settingsKey = 'oc.deck:preferences'
 type Prefs = {
   monitor: boolean
@@ -186,7 +186,6 @@ function App() {
   const [chatKey, setChatKey] = useState(0)
   const snapshot = useRef<() => ChatPlace>(null)
   const [chatPlace, restoreChat] = useState<ChatPlace>()
-  const [spot, setSpot] = useState(-1)
   const [data, setData] = useState<Summary>(initial),
     [more, setMore] = useState<Session[]>([]),
     [next, setNext] = useState<number | null>()
@@ -198,15 +197,14 @@ function App() {
   const readLesson = useRef<import('./courseGraph').Reader | undefined>(undefined)
   const trailStack = useRef<ReturnPoint[]>([])
   const previous = trailStack.current.at(-1)?.panel
-  const [cursor, setCursor] = useState('')
+  const position = useRef({ cursor: '', query: '', filter: 0 })
   const chatBehind =
     panel !== 'chat' &&
     trailStack.current.some((entry) => entry.panel === 'chat' && entry.chatKey === chatKey)
   const [picked, setPicked] = useState(''),
     [prefs, setPrefs] = useState(preferences)
   const [live, setLive] = useState<Record<string, Live>>({}),
-    [query, search] = useState(''),
-    [filter, setFilter] = useState(0)
+    [query, search] = useState('')
   const [toast, tell] = useState(''),
     [free, setFree] = useState(false),
     [hidden, hide] = useState(false),
@@ -363,7 +361,7 @@ function App() {
     light: prefs.light,
     reduced: prefs.reduced,
     panel: !!panel || !!readingReport || !!confirm,
-    visor: !!flight && isScope(panel),
+    visor: isScope(panel),
   })
   useEffect(() => {
     cacheEnabled(!prefs.privateMode)
@@ -742,15 +740,15 @@ function App() {
     bookAt({ id: agent.id, page, target })
     open('vault')
   }
-  function open(p: Panel, row = cursor) {
+  function open(p: Panel, row = position.current.cursor) {
     restoreChat(undefined)
     if (!p) trailStack.current = []
-    else if (panel && p !== panel && !(flight && isScope(panel) && isScope(p))) {
+    else if (panel && p !== panel && !(isScope(panel) && isScope(p))) {
       // Only remember navigation, never an action or an automatic send.
       trailStack.current.push({
         panel,
-        query,
-        filter,
+        query: isScope(panel) ? position.current.query : query,
+        filter: position.current.filter,
         cursor: row,
         // A deeper visit to the same agent can have its own search.
         book:
@@ -765,14 +763,13 @@ function App() {
             : undefined,
       })
     }
-    setCursor('')
+    position.current = { query: '', filter: 0, cursor: '' }
     if (p !== 'chat' && p !== 'facility') restore(false)
     if (p === 'feed') freeze(undefined)
     if (prefs.audio) sound(p ? 460 : 260)
     if (p === 'chat' && (panel === 'chat' || chatBehind)) setChatKey((n) => n + 1)
     setPanel(p)
     search('')
-    setFilter(0)
     hide(false)
     if (p === 'audit') {
       setEntries(undefined)
@@ -789,8 +786,7 @@ function App() {
     if (!dest) return open(null)
     setPanel(dest.panel)
     search(dest.query)
-    setFilter(dest.filter)
-    setCursor(dest.cursor)
+    position.current = { query: dest.query, filter: dest.filter, cursor: dest.cursor }
     restore(dest.fromSite || dest.panel === 'facility')
     if (dest.book) bookAt(dest.book)
     restoreChat(dest.place)
@@ -809,23 +805,17 @@ function App() {
     if (panel !== scope) open(scope)
   }
   function fly(i: number) {
-    if (flight) {
-      switchScope((['agents', 'feed', 'jobs', 'sessions'] as const)[i])
-      return
-    }
     tell('')
     if (prefs.audio) sound(305 + i * 65)
     if (flat || !world.current) {
       open('help')
       return
     }
-    setSpot(i)
     world.current.station(i)
   }
   function home() {
     field.clear()
     tell('')
-    setSpot(-1)
     world.current?.home()
     hide(false)
     open(null)
@@ -1260,6 +1250,7 @@ function App() {
       if (e.key === '/' || e.key === '?') {
         e.preventDefault()
         open(e.key === '/' ? 'quick' : 'help')
+        return
       }
       if (e.key === 'Enter' && !(e.target as HTMLElement)?.closest('button')) {
         e.preventDefault()
@@ -1339,8 +1330,8 @@ function App() {
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   })
-  const visor = flight && isScope(panel) ? panel : undefined
-  const fits = (s: Session) =>
+  const visor = isScope(panel) ? panel : undefined
+  const fits = (s: Session, query: string, filter: number) =>
     (matches(
       query,
       prefs.privateMode ? '' : s.title,
@@ -1475,26 +1466,31 @@ function App() {
           <img src="/claw.svg" />
           OpenClaw
         </button>
-        <nav>
-          <button className="current" onClick={home}>
+        <nav aria-label="甲板导航">
+          <button className="current" onClick={home} title="指挥甲板 · 1" aria-keyshortcuts="1">
             <Box />
-            指挥甲板
+            <span>指挥甲板</span>
+            <kbd>1</kbd>
           </button>
-          <button onClick={() => open('agents')}>
-            <Users />
-            智能体
-          </button>
-          <button onClick={() => open('sessions')}>
-            <MessageSquare />
-            会话
-          </button>
-          <button onClick={() => open('jobs')}>
-            <CalendarClock />
-            定时任务
-          </button>
-          <button className="outNav" title="已发指令 · L" onClick={() => showOrders()}>
+          {modes.map((id) => {
+            const { key, title, icon: Icon } = scopes[id]
+            return (
+              <button
+                key={id}
+                onClick={() => open(id)}
+                title={title + ' · ' + key}
+                aria-keyshortcuts={String(key)}
+              >
+                <Icon />
+                <span>{title}</span>
+                <kbd>{key}</kbd>
+              </button>
+            )
+          })}
+          <button className="outNav" title="已发指令 · L" aria-keyshortcuts="L" onClick={() => showOrders()}>
             <SendHorizontal />
-            已发指令<kbd>L</kbd>
+            <span>已发指令</span>
+            <kbd>L</kbd>
           </button>
         </nav>
         <div className="utilities">
@@ -1677,14 +1673,9 @@ function App() {
       </section>
       {free && (
         <div className="stations">
-          {['智能体', '实时动态', '调度台', '会话台'].map((name, i) => (
-            <button key={i} className={spot === i ? 'cyan' : ''} onClick={() => fly(i)}>
-              {name}
-            </button>
-          ))}
-          <button onClick={home}>
+          <button onClick={home} title="复位 · R" aria-keyshortcuts="R">
             <Crosshair size={15} />
-            复位
+            复位<kbd>R</kbd>
           </button>
         </div>
       )}
@@ -2127,11 +2118,11 @@ function App() {
         </div>
       </div>
       <div className="controls left">
-        {!flat && (
-          <button onClick={() => (free ? home() : launch())}>
-            {free ? <Compass size={18} /> : <PlaneTakeoff size={18} />}
-            {free ? '返回甲板' : '起飞探索'}
-            <kbd>{free ? 'R' : 'WASD'}</kbd>
+        {!flat && !free && (
+          <button onClick={() => launch()}>
+            <PlaneTakeoff size={18} />
+            起飞探索
+            <kbd>WASD</kbd>
           </button>
         )}
         {!flat && (
@@ -2147,12 +2138,13 @@ function App() {
         )}
       </div>
       <div className="controls right">
-        <button onClick={() => hide(true)}>
+        <button onClick={() => hide(true)} title="沉浸模式 · H" aria-keyshortcuts="H">
           <Fullscreen size={17} />
           沉浸模式<kbd>H</kbd>
         </button>
-        <button onClick={() => open('help')} title="控制说明">
+        <button onClick={() => open('help')} title="系统快捷键 · ?" aria-keyshortcuts="?">
           <HelpCircle size={18} />
+          系统快捷键<kbd>?</kbd>
         </button>
       </div>
       {hidden && (
@@ -2160,7 +2152,7 @@ function App() {
           <Shrink size={18} />
         </button>
       )}
-      {visor && flight && (
+      {visor && (
         <Visor
           key={visor}
           mode={visor}
@@ -2177,12 +2169,10 @@ function App() {
           accept={fits}
           online={online}
           write={online && data.write}
-          query={query}
-          search={search}
-          cursor={cursor}
-          move={setCursor}
-          filter={filter}
-          narrow={setFilter}
+          initial={position.current}
+          remember={(place) => {
+            position.current = place
+          }}
           loading={loadingJobs && (visor === 'jobs' || visor === 'feed')}
           more={(next === undefined ? data.next : next) != null}
           pending={paging}
@@ -2198,117 +2188,68 @@ function App() {
           start={start}
         />
       )}
-      {!visor && panel && ['agents', 'sessions', 'feed', 'quick'].includes(panel) && (
+      {panel === 'quick' && (
         <Modal
-          key={panel}
-          initialRow={cursor}
-          onHighlight={setCursor}
-          title={
-            titles[panel as keyof typeof titles] +
-            (panel === 'sessions' ? '  /  ' + data.total : panel === 'agents' ? '  /  ' + agents.length : '')
-          }
+          initialRow={position.current.cursor}
+          onHighlight={(id) => {
+            position.current.cursor = id
+          }}
+          title="快速查找"
           onClose={close}
         >
           <div className="tools">
-            <SearchBox
-              value={query}
-              change={search}
-              hint={panel === 'quick' ? '搜索命令、智能体、已加载会话和任务…' : '输入关键词搜索…'}
-            />
-            {panel === 'sessions' && (
-              <button
-                className="btn primary"
-                title="新建会话 · Alt+N"
-                aria-keyshortcuts="Alt+N"
-                onClick={() => start()}
-                disabled={!selected || !data.write || !online || standby(selected.id)}
-              >
-                <Plus size={17} />
-                新建会话 <kbd>Alt N</kbd>
-              </button>
-            )}
+            <SearchBox value={query} change={search} hint="搜索命令、智能体、已加载会话和任务…" />
           </div>
-          {panel === 'sessions' && selected && (
-            <button className="scoped" onClick={() => dossier(selected, 'sessions')}>
-              <MessageSquare size={16} />
-              只看 {selected.name} 的会话 <kbd>J</kbd>
-              <ChevronRight size={15} />
-            </button>
-          )}
-          {(panel === 'sessions' || panel === 'feed') && (
-            <div className="tabs">
-              {(panel === 'sessions'
-                ? ['全部', '运行中', '异常', '未读']
-                : ['全部', '会话', '定时任务', '异常']
-              ).map((t, i) => (
-                <button className={i === filter ? 'on' : ''} key={t} onClick={() => setFilter(i)}>
-                  {t}
+          <div className="scroll list">
+            {commands
+              .filter((c) => matches(query, c.name, c.id === 'atlas' ? 'map' : c.id))
+              .map((c) => (
+                <button
+                  key={c.id}
+                  data-path={'action:' + c.id}
+                  className="row"
+                  onClick={() => (c.id === 'orders' ? showOrders() : open(c.id))}
+                >
+                  <c.icon size={17} className="cyan" />
+                  <span className="fill">{c.name}</span>
+                  {c.key && <kbd>{c.key}</kbd>}
                 </button>
               ))}
-            </div>
-          )}
-          <div className="scroll list">
-            {panel === 'quick' &&
-              commands
-                .filter((c) => matches(query, c.name, c.id === 'atlas' ? 'map' : c.id))
-                .map((c) => (
-                  <button
-                    key={c.id}
-                    data-path={'action:' + c.id}
-                    className="row"
-                    onClick={() => (c.id === 'orders' ? showOrders() : open(c.id))}
-                  >
-                    <c.icon size={17} className="cyan" />
-                    <span className="fill">{c.name}</span>
-                    {c.key && <kbd>{c.key}</kbd>}
+            {realms
+              .filter((d) => matches(query, d.name, d.code, d.info))
+              .map((d) => (
+                <button
+                  key={d.id}
+                  data-path={'realm:' + d.id}
+                  className="row"
+                  onClick={() => enterRealm(d.id)}
+                >
+                  <MapIcon size={18} color={d.color} />
+                  {d.name} · {d.info}
+                </button>
+              ))}
+            {hubs.map(
+              (h, i) =>
+                matches(query, h.name, h.desc, h.en) && (
+                  <button key={h.key} className="row" onClick={() => visit(i)}>
+                    <MapIcon size={17} color={h.color} />
+                    <span className="fill">
+                      {h.name} · {h.desc}
+                    </span>
+                    <kbd>{h.key}</kbd>
                   </button>
-                ))}
-            {panel === 'quick' &&
-              realms
-                .filter((d) => matches(query, d.name, d.code, d.info))
-                .map((d) => (
-                  <button
-                    key={d.id}
-                    data-path={'realm:' + d.id}
-                    className="row"
-                    onClick={() => enterRealm(d.id)}
-                  >
-                    <MapIcon size={18} color={d.color} />
-                    {d.name} · {d.info}
-                  </button>
-                ))}
-            {panel === 'quick' &&
-              hubs.map(
-                (h, i) =>
-                  matches(query, h.name, h.desc, h.en) && (
-                    <button key={h.key} className="row" onClick={() => visit(i)}>
-                      <MapIcon size={17} color={h.color} />
-                      <span className="fill">
-                        {h.name} · {h.desc}
-                      </span>
-                      <kbd>{h.key}</kbd>
-                    </button>
-                  ),
-              )}
-            {(panel === 'agents' || panel === 'quick') &&
-              ordered
-                .filter((a) => matches(query, a.id, a.name, a.model))
-                .map((a) => (
-                  <div key={a.id} className="agentOption">
-                    {viewAgent(a)}
-                    <button onClick={() => dossier(a)}>档案</button>
-                    <button onClick={() => dossier(a, 'sessions')}>会话</button>
-                  </div>
-                ))}
-            {panel === 'feed' &&
-              events
-                .filter(
-                  (e) =>
-                    matches(query, e.agent, e.title) && [true, e.session, e.job, failed(e.state)][filter],
-                )
-                .map((e) => viewEvent(e))}
-            {panel === 'quick' &&
-              !!query &&
+                ),
+            )}
+            {ordered
+              .filter((a) => matches(query, a.id, a.name, a.model))
+              .map((a) => (
+                <div key={a.id} className="agentOption">
+                  {viewAgent(a)}
+                  <button onClick={() => dossier(a)}>档案</button>
+                  <button onClick={() => dossier(a, 'sessions')}>会话</button>
+                </div>
+              ))}
+            {!!query &&
               !prefs.privateMode &&
               orders
                 .filter((r) => matches(query, r.text, r.to, who(r, agents)))
@@ -2325,11 +2266,11 @@ function App() {
                     <small>{who(r, agents)}</small>
                   </button>
                 ))}
-            {panel === 'quick' && jobs.filter((j) => matches(query, j.name, j.agent)).map(viewJob)}
-            {(panel === 'sessions' || panel === 'quick') && sessions.filter(fits).map(viewSession)}
+            {jobs.filter((j) => matches(query, j.name, j.agent)).map(viewJob)}
+            {sessions.filter((s) => fits(s, query, 0)).map(viewSession)}
             <div className="noresult">没有匹配的记录</div>
           </div>
-          {(panel === 'sessions' || panel === 'quick') && (next === undefined ? data.next : next) != null && (
+          {(next === undefined ? data.next : next) != null && (
             <button className="foot" disabled={paging} onClick={loadMore}>
               {paging ? '加载中…' : '加载更多会话 · ' + sessions.length + ' / ' + data.total}
             </button>
@@ -2433,21 +2374,6 @@ function App() {
           conceal={prefs.privateMode}
         />
       )}
-      {!visor && panel === 'jobs' && (
-        <Schedules
-          cursor={cursor}
-          move={setCursor}
-          query={query}
-          search={search}
-          filter={filter}
-          setFilter={setFilter}
-          loading={loadingJobs}
-          jobs={jobs}
-          choose={inspect}
-          close={close}
-          refresh={refresh}
-        />
-      )}
       {panel === 'job' && currentJob && (
         <JobPanel
           job={currentJob}
@@ -2465,7 +2391,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.3.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.4.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

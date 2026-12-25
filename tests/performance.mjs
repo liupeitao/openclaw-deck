@@ -97,11 +97,25 @@ try {
   list.resolve()
   await page.waitForSelector('.skillCell.mcp')
   await key('Escape')
+  await key('3')
+  await page.waitForSelector('.optic.sessions input:focus')
+  await page.waitForFunction(() => document.querySelectorAll('.optic.sessions .timeRow').length >= 50)
+  await page.evaluate(() => (window.formats = 0))
+  for (let i = 0; i < 10; i++) await key('ArrowDown')
+  const navigationFormats = await page.evaluate(() => window.formats)
+  assert.ok(navigationFormats < 100, 'cursor movement redrew all timestamps ' + navigationFormats)
+  const last = page.locator('.optic.sessions .timeRow').last()
+  await last.scrollIntoViewIfNeeded()
+  await last.locator('strong').waitFor()
+  await page.locator('.optic.sessions input').focus()
+  await key('ArrowUp')
+  await page.locator('.timeRow[aria-selected=true] strong').waitFor()
+  await key('Escape')
   await key('4')
-  await page.waitForSelector('dialog .empty')
-  assert.match(await page.locator('dialog .empty').innerText(), /同步/)
+  await page.waitForSelector('.optic.jobs .timeEmpty')
+  assert.match(await page.locator('.optic.jobs .timeEmpty').first().innerText(), /读取任务/)
   cron.resolve()
-  await page.waitForSelector('dialog .job')
+  await page.waitForSelector('.optic.jobs .timeRow')
   await key('Escape')
   await page.waitForTimeout(1400)
   assert.equal(counters.cron, 1)
@@ -147,7 +161,7 @@ try {
   assert.deepEqual(errors, [])
   console.log(
     'Progressive startup, concurrent MCP, scoped refresh, typing, live Markdown, final events and F8 passed',
-    { formats },
+    { formats, navigationFormats },
   )
 } finally {
   list.resolve()

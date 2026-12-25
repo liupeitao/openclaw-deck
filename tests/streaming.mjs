@@ -54,7 +54,7 @@ try {
     await page.waitForFunction(() => window.glDraws > 0)
   }
   await page.keyboard.press('3')
-  await page.locator('dialog .session').first().click()
+  await page.locator('.optic.sessions .timeRow').first().click()
   await box.waitFor()
   await page.locator('.log .user').first().waitFor()
   await box.fill('保留输入焦点')

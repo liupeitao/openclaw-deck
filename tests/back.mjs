@@ -30,7 +30,7 @@ const esc = async (selector) => {
 const chat = 'dialog.chat[open]'
 const input = chat + ' textarea'
 const search = '.vault [data-search]'
-const list = 'dialog[open] .search input:focus'
+const list = 'dialog[open] input[data-search]:focus'
 const station = '.port .agent'
 const none = () => page.waitForFunction(() => !document.querySelector('dialog[open]'))
 const text = '保留这段草稿'
@@ -98,13 +98,13 @@ try {
   await wait(list)
   await page.fill(list, '清单')
   await key('ArrowDown')
-  const original = await page.locator('.session.keyActive').getAttribute('data-path')
+  const original = await page.locator('.timeRow[aria-selected=true]').getAttribute('title')
   assert.ok(original)
   await key('Enter')
   await wait(input)
   await esc(list)
   assert.equal(await page.inputValue(list), '清单')
-  assert.equal(await page.locator('.session.keyActive').getAttribute('data-path'), original)
+  assert.equal(await page.locator('.timeRow[aria-selected=true]').getAttribute('title'), original)
   await key('Alt+n')
   await wait(input)
   await esc(list)

@@ -50,12 +50,15 @@ export function readChat(event: KeyboardEvent, log: HTMLElement) {
   if (!['t', '[', ']'].includes(key)) return
   const target = readingTarget(event)
   if (!target) return
-  const groups = [...log.querySelectorAll<HTMLDetailsElement>('details.trace')]
+  const selector = 'details.trace,details.workGroup'
+  const groups = [...log.querySelectorAll<HTMLDetailsElement>(selector)].filter(
+    (g) => !g.closest('.workGroup:not([open]) .trace'),
+  )
   if (!groups.length) return
   event.preventDefault()
   if (event.repeat) return
   if (key === 't' && event.shiftKey) {
-    if (target.closest('details.trace')) log.focus({ preventScroll: true })
+    if (target.closest(selector)) log.focus({ preventScroll: true })
     for (const group of groups) group.open = false
     return
   }
@@ -63,7 +66,7 @@ export function readChat(event: KeyboardEvent, log: HTMLElement) {
   const middle = (frame.top + frame.bottom) / 2
   // Prefer the focused tool while it is still visible. After a scroll, use the
   // closest group to the reading position, not a stale focus far off screen.
-  const focused = target.closest<HTMLDetailsElement>('details.trace')
+  const focused = target.closest<HTMLDetailsElement>(selector)
   const box = focused?.getBoundingClientRect()
   const active = focused && box && box.bottom > frame.top && box.top < frame.bottom ? focused : null
   let group: HTMLDetailsElement | undefined
@@ -77,7 +80,7 @@ export function readChat(event: KeyboardEvent, log: HTMLElement) {
   } else {
     let best = Infinity
     for (const g of groups) {
-      const rect = g.getBoundingClientRect()
+      const rect = (g.querySelector('summary') || g).getBoundingClientRect()
       const distance = Math.max(0, rect.top - middle, middle - rect.bottom)
       if (distance < best) {
         best = distance

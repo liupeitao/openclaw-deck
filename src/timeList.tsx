@@ -1,4 +1,4 @@
-import { Fragment, memo, useLayoutEffect, useRef } from 'react'
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useEffect, useState } from 'react'
 import {
   Activity,
   CalendarClock,
@@ -99,7 +99,7 @@ const TimeRow = memo(function TimeRow({
   const group = privateMode ? '' : session?.group
   const paused = job && !job.enabled && state !== 'paused'
   const KindIcon = job ? CalendarClock : MessageSquare
-  const longTime = at ? time(at, true) : '时间未提供'
+  const longTime = useMemo(() => (at ? time(at, true) : '时间未提供'), [at])
   const tooltip = [longTime, owner, name, group, detail, paused ? '已暂停' : '', label]
     .filter(Boolean)
     .join(' · ')
@@ -117,9 +117,9 @@ const TimeRow = memo(function TimeRow({
       className={'opticEntry timeRow' + (paired ? ' paired' : '')}
     >
       <time title={longTime}>
-        {time(at).slice(0, 5)}
+        {at ? longTime.slice(-5) : '—'}
         {jobs && (
-          <small>{state === 'stale' ? time(at, true).slice(0, 5) : plan ? '计划' : relative(at, now)}</small>
+          <small>{state === 'stale' ? longTime.slice(0, 5) : plan ? '计划' : relative(at, now)}</small>
         )}
       </time>
       <span className="timeSubject">
@@ -175,8 +175,36 @@ export function TimeList({
   const divider = split < 0 ? rows.length : split
   const staleCount = jobs ? rows.filter((r) => r.state === 'stale').length : 0
   const upcoming = rows.length - divider - staleCount
+  const dates = useMemo(
+    () => rows.map((item) => (item.state === 'stale' ? '已过计划时间' : dayLabel(item.at, now))),
+    [rows, now],
+  )
   const list = useRef<HTMLDivElement>(null)
   const pinned = new Set(pins.map((p) => p.id))
+  // Keep the full scroll range and keyboard indexes from the first paint.
+  // Mount the heavier cells in blocks as the viewport approaches them.
+  const [loaded, setLoaded] = useState(() => new Set([0]))
+  const blockSize = 24
+  const selectedBlock = Math.floor(index / blockSize)
+  useEffect(() => {
+    if (!jobs && !loaded.has(selectedBlock)) setLoaded((prev) => new Set(prev).add(selectedBlock))
+  }, [jobs, selectedBlock, loaded])
+  useEffect(() => {
+    const root = list.current?.querySelector('.timeScroll')
+    if (!root || jobs || rows.length <= blockSize || !window.IntersectionObserver) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const blocks = new Set<number>()
+        for (const entry of entries) {
+          if (entry.isIntersecting) blocks.add(Number(entry.target.getAttribute('data-block')))
+        }
+        if (blocks.size) setLoaded((prev) => new Set([...prev, ...blocks]))
+      },
+      { root, rootMargin: '480px 0px' },
+    )
+    for (const node of root.querySelectorAll('[data-block]')) observer.observe(node)
+    return () => observer.disconnect()
+  }, [jobs, rows, loaded])
   const onOpen = useRef(activate)
   useLayoutEffect(() => {
     onOpen.current = activate
@@ -233,7 +261,7 @@ export function TimeList({
           )}
           {entries.map((item, k) => {
             const pos = k + base
-            const date = item.state === 'stale' ? '已过计划时间' : dayLabel(item.at, now)
+            const date = dates[pos]
             const newDay = date !== lastDate
             lastDate = date
             return (
@@ -244,18 +272,36 @@ export function TimeList({
                     {date}
                   </div>
                 )}
-                <TimeRow
-                  {...item}
-                  jobs={jobs}
-                  pos={pos}
-                  total={rows.length}
-                  active={pos === index}
-                  paired={jobs && selected?.job?.id === item.job?.id && pos !== index}
-                  privateMode={privateMode}
-                  pinned={!!item.session && pinned.has(item.session.id)}
-                  now={now}
-                  onOpen={onOpen}
-                />
+                {jobs ||
+                !window.IntersectionObserver ||
+                loaded.has(Math.floor(pos / blockSize)) ||
+                Math.floor(pos / blockSize) === selectedBlock ? (
+                  <TimeRow
+                    {...item}
+                    jobs={jobs}
+                    pos={pos}
+                    total={rows.length}
+                    active={pos === index}
+                    paired={jobs && selected?.job?.id === item.job?.id && pos !== index}
+                    privateMode={privateMode}
+                    pinned={!!item.session && pinned.has(item.session.id)}
+                    now={jobs ? now : 0}
+                    onOpen={onOpen}
+                  />
+                ) : (
+                  <button
+                    id={'optic-' + pos}
+                    className="opticEntry timeRow"
+                    role="option"
+                    tabIndex={-1}
+                    aria-selected={false}
+                    aria-setsize={rows.length}
+                    aria-posinset={pos + 1}
+                    aria-label={[item.name, item.owner, caption(item, now)].join(' · ')}
+                    onClick={() => activate(item)}
+                    data-block={Math.floor(pos / blockSize)}
+                  />
+                )}
               </Fragment>
             )
           })}

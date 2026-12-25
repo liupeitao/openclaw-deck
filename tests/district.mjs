@@ -230,6 +230,8 @@ try {
   await page.getByText('本周潮位观测').waitFor()
   await wait(1500)
   await shot('dialogue')
+  await page.locator('.workGroup > summary').click()
+  await page.waitForSelector('.workGroup .trace')
   assert.equal(await page.locator('.trace').count(), 1)
   assert.equal(await page.locator('.trace option').count(), 17)
   await page.locator('.trace>summary').click()

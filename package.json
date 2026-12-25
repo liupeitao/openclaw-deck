@@ -1,7 +1,7 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "6.3.0",
+  "version": "6.4.0",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
@@ -13,6 +13,7 @@
     "streaming": "node tests/streaming.mjs",
     "visor": "node tests/visor.mjs",
     "back": "node tests/back.mjs",
+    "work": "node tests/work.mjs",
     "conversation": "node tests/conversation.mjs",
     "chain": "node tests/chain.mjs",
     "smoke": "node tests/browser.mjs",
@@ -35,6 +36,7 @@
     "keyboard": "node tests/keyboard.mjs",
     "bench:profile": "node tests/profile-speed.mjs",
     "bench:render": "node tests/render-speed.mjs",
+    "bench:navigation": "node tests/navigation-speed.mjs",
     "bench:performance": "node tests/performance.mjs",
     "bench:search": "node tests/instant-search.mjs",
     "bench:reopen": "node tests/reopen.mjs",

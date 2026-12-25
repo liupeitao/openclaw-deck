@@ -206,7 +206,12 @@
   box-shadow: inset 0 -1px 0 #83b3dd22;
   transition: none;
 }
+.timeScroll .timeRow {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 2.3em;
+}
 .jobs .timeRow {
+  contain-intrinsic-block-size: auto 3.25em;
   min-height: 4.15em;
 }
 .timeRow[data-tone='good'] {
@@ -500,6 +505,10 @@
   .optic.timeline {
     font-size: 14px;
     padding: 1.5dvh 2vw;
+  }
+  .timeline:not(.jobs) .timeRow {
+    min-height: 3.6em;
+    contain-intrinsic-block-size: auto 2.7em;
   }
   .timeRow .timeOwner,
   .timeKind,

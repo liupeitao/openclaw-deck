@@ -129,7 +129,6 @@ export type Flight = {
   speed: number
   heading: number
   near: string
-  range: number
   district: string
   target: string
   distance: number

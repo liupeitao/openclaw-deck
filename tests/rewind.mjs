@@ -75,7 +75,7 @@ try {
   await page.goto(app.url)
   await page.waitForSelector('.port .agent')
   await key('3')
-  await page.locator('dialog .session').first().click()
+  await page.locator('.optic.sessions .timeRow').first().click()
   await log.getByText(messages[3].content).waitFor()
   assert.equal(await log.locator('.rewindKey').count(), 2)
   await log.locator('.rewindKey').first().click()

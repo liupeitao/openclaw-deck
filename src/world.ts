@@ -135,6 +135,7 @@ export function world(
     velocity = new T.Vector3(),
     up = new T.Vector3(0, 1, 0),
     heading = new T.Vector3()
+  let reported: Flight | undefined
   let flight = false,
     lookYaw = 0,
     holdLook = 0,
@@ -261,6 +262,7 @@ export function world(
     waypoint = undefined
     roll = 0
     lastHud = 0
+    reported = undefined
     opts.onFlight?.(null)
   }
   function launch(target?: number, agent?: number) {
@@ -977,7 +979,7 @@ export function world(
           realms.find((d) => Math.hypot(d.x - pilot.x, d.z - pilot.z) < d.radius + 10) ||
           districts.find((d) => Math.hypot(d.x - pilot.x, d.z - pilot.z) < 85)
         const district = d?.name || (Math.hypot(pilot.x, pilot.z) < 28 ? '指挥甲板' : '星港城区')
-        opts.onFlight?.({
+        const next: Flight = {
           trial: trial ? { ...trial } : undefined,
           x: pilot.x,
           y: pilot.y,
@@ -990,7 +992,6 @@ export function world(
           dock: currentDock(),
           hub: nearHub,
           near: nearest,
-          range: seen.range,
           target: walkTo >= 0 ? hubs[walkTo].name : waypoint?.name || '',
           distance:
             walkTo >= 0
@@ -998,7 +999,14 @@ export function world(
               : waypoint
                 ? Math.round(pilot.distanceTo(waypoint.point))
                 : 0,
-        })
+        }
+        // Nearby ships keep drifting while the pilot hovers. Only publish
+        // changes visible on the instruments, including proximity transitions.
+        const previous = reported
+        if (!previous || (Object.keys(next) as (keyof Flight)[]).some((k) => previous[k] !== next[k])) {
+          reported = next
+          opts.onFlight?.(next)
+        }
         lastHud = now
       }
     }

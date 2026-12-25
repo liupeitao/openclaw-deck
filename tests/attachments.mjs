@@ -145,7 +145,7 @@ try {
   await shot('attachments')
   await key('Escape')
   await key('3')
-  await page.locator('dialog .session').first().click()
+  await page.locator('.optic.sessions .timeRow').first().click()
   await photo('.log .user .assetCard img')
   await page.locator('.log .user .assetCard').click()
   await photo('.fileview img')

@@ -153,7 +153,7 @@ try {
   await key('Escape')
   if (await page.locator('dialog.orders').count()) await key('Escape')
   await key('3')
-  await page.locator('dialog .session').first().click()
+  await page.locator('.optic.sessions .timeRow').first().click()
   await box.fill('重置前的草稿')
   // Reuse the same opaque key with a different session identity.
   sessions[0].sessionId = 'new-test-generation'
@@ -167,8 +167,8 @@ try {
   assert.equal(sent.length, 3)
   await key('Escape')
   await box.waitFor({ state: 'detached' })
-  if (!(await page.locator('dialog .session').count())) await key('3')
-  const replaced = page.locator('dialog .session').first()
+  if (!(await page.locator('.optic.sessions .timeRow').count())) await key('3')
+  const replaced = page.locator('.optic.sessions .timeRow').first()
   await replaced.waitFor()
   assert.doesNotMatch(await replaced.innerText(), /首句星标/)
   await replaced.click()
@@ -177,7 +177,7 @@ try {
   assert.doesNotMatch(await log.innerText(), /首句星标|完成星标|重置前的草稿/)
   await key('Escape')
   await box.waitFor({ state: 'detached' })
-  if (await page.locator('dialog .session').count()) await key('Escape')
+  if (await page.locator('.optic.sessions .timeRow').count()) await key('Escape')
   await key('f')
   messages.length = 0
   rejectNext = true

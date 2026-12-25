@@ -86,8 +86,9 @@ try {
   await key('Escape')
   await key('Shift+z')
   await check('local', 'day')
-  for (const width of [1440, 1366, 1280, 1152, 1024, 900, 720, 390]) {
+  for (const width of [1440, 1366, 1280, 1201, 1152, 1024, 1001, 900, 820, 761, 720, 360, 390]) {
     await page.setViewportSize({ width, height: 760 })
+    if (width > 760) assert.equal(await page.locator('header nav kbd:visible').count(), 6)
     const covered = await page.evaluate(() =>
       [...document.querySelectorAll('header button')]
         .filter((el) => {

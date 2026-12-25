@@ -92,6 +92,9 @@ export type Summary = {
 export type Run = { time: number; duration: number; text: string; status: string }
 export type Entry = { time: number; action: string; result: string; target: string; requestId: string }
 export type Msg = {
+  run?: string
+  recorded?: number
+  interrupted?: boolean
   pickedUntil?: number
   source?: string
   rewind?: string

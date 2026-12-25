@@ -157,6 +157,7 @@ try {
   assert.equal(root.category, '航线')
   await search.fill('')
   await row.first().click()
+  await page.locator('.workGroup > summary').click()
   await page.waitForSelector('.mindNote')
   assert.equal(await page.locator('.mindNote').count(), 2)
   await page.locator('.mindNote summary').first().click()

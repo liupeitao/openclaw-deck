@@ -1,84 +1,8 @@
 import { lists } from './cache'
 import { useEffect, useState } from 'react'
-import { CalendarClock, Pause, Play, Power, RefreshCw } from 'lucide-react'
-import { api, failed, matches, requestId, status, time, type Job, type Run } from './api'
-import { Duration, Empty, Modal, SearchBox } from './ui'
-export function Schedules({
-  cursor,
-  move,
-  query,
-  search,
-  filter,
-  setFilter,
-  jobs,
-  loading,
-  close,
-  choose,
-  refresh,
-}: {
-  cursor: string
-  move: (id: string) => void
-  query: string
-  search: (value: string) => void
-  filter: number
-  setFilter: (i: number) => void
-  jobs: Job[]
-  loading: boolean
-  close: () => void
-  choose: (j: Job) => void
-  refresh: () => void
-}) {
-  const filtered = jobs.filter(
-    (j) =>
-      matches(query, j.name, j.agent, j.schedule) && [true, j.enabled, failed(j.status), !j.enabled][filter],
-  )
-  return (
-    <Modal
-      initialRow={cursor}
-      onHighlight={move}
-      title={'定时任务  /  ' + (loading ? '…' : jobs.length)}
-      onClose={close}
-    >
-      <div className="tools">
-        <SearchBox value={query} change={search} hint="搜索任务、智能体或执行计划" />
-        <button className="ico" title="刷新" onClick={refresh}>
-          <RefreshCw size={17} />
-        </button>
-      </div>
-      <div className="tabs">
-        {['全部', '已启用', '异常', '已暂停'].map((t, i) => (
-          <button key={i} className={filter === i ? 'on' : ''} onClick={() => setFilter(i)}>
-            {t}
-          </button>
-        ))}
-      </div>
-      <div className="scroll list">
-        {filtered.map((j) => (
-          <button key={j.id} data-path={'j:' + j.id} className="row job" onClick={() => choose(j)}>
-            <CalendarClock className={j.enabled ? 'cyan' : 'muted'} size={19} />
-            <span className="crop fill">
-              <strong>{j.name}</strong>
-              <small>
-                {j.agent} · {j.schedule}
-              </small>
-            </span>
-            <span className={'state ' + (failed(j.status) ? 'coral' : j.enabled ? 'mint' : '')}>
-              {j.enabled ? status(j.status) : '已暂停'}
-            </span>
-            <span className="next">
-              {j.enabled ? '下次运行' : '上次运行'}
-              <time>{time(j.enabled ? j.next : j.last, true)}</time>
-            </span>
-          </button>
-        ))}
-        {!filtered.length && (
-          <Empty loading={loading}>{loading ? '正在同步定时任务' : '没有匹配的任务'}</Empty>
-        )}
-      </div>
-    </Modal>
-  )
-}
-
+import { Pause, Play, Power, RefreshCw } from 'lucide-react'
+import { api, failed, requestId, status, time, type Job, type Run } from './api'
+import { Duration, Empty, Modal } from './ui'
 export function JobPanel({
   job: j,
   write,

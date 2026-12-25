@@ -31,6 +31,7 @@ try {
   await page.fill('.command input', '检查状态')
   await page.keyboard.press('Control+Enter')
   await page.getByText('收到指令').waitFor()
+  await page.locator('.workGroup > summary').click()
   await page.locator('.toolcall summary').first().click()
   await page.getByText('工具已读取文件').first().waitFor()
   await shot('chat')
@@ -64,7 +65,8 @@ try {
   await page.keyboard.press('Enter')
   await page.waitForFunction(
     () =>
-      document.querySelectorAll('.toolcall').length >= 1 && document.querySelectorAll('.typing').length === 0,
+      document.querySelectorAll('.workGroup').length >= 1 &&
+      document.querySelectorAll('.typing').length === 0,
   )
   assert.equal(calls.find(([m]) => m === 'sessions.patch')?.[1].model, 'test/Deep')
   assert.equal(calls.filter(([m]) => m === 'chat.send')[1][1].thinking, 'high')
@@ -89,9 +91,14 @@ try {
   await esc()
   console.log('agent switch / drafts ok')
   await click('nav button:nth-child(3)')
-  await click('dialog .foot')
-  await page.waitForFunction(() => document.querySelectorAll('dialog .session').length > 100)
-  await page.locator('dialog .line').nth(1).locator('button.ico').click()
+  await click('.timeActions > button')
+  await page.waitForFunction(() => document.querySelectorAll('.optic.sessions .timeRow').length > 100)
+  await page.locator('.optic.sessions input').fill('整理数据字典')
+  await page.keyboard.press('ArrowDown')
+  await page
+    .locator('.timeSelection button[title="固定到甲板"]')
+    .filter({ hasText: /^固定$/ })
+    .click()
 
   await esc()
   await click('[title="多会话看板"]')
@@ -101,7 +108,7 @@ try {
   await esc()
   console.log('multi-session board ok')
   await click('nav button:nth-child(4)')
-  await click('.job')
+  await page.locator('.optic.jobs .timeRow').first().click()
   await click('summary')
   await shot('job')
   await click('dialog .btn')
@@ -190,7 +197,7 @@ try {
   await page.waitForTimeout(900)
   await shot('mobile')
   await click('nav button:nth-child(2)')
-  await page.waitForSelector('dialog .agent')
+  await page.waitForSelector('.optic.agents .opticEntry')
   await shot('mobile-list')
   assert.deepEqual(errors, [])
   await esc()

@@ -1551,9 +1551,8 @@ details p {
 }
 .stations {
   position: absolute;
-  top: calc(clamp(64px, 8vh, 80px) + 10px);
-  left: 50%;
-  transform: translateX(-50%);
+  top: calc(clamp(64px, 8vh, 80px) + 22px);
+  right: 2.6vw;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -1587,13 +1586,10 @@ details p {
   }
 }
 @media (max-width: 860px), (max-aspect-ratio: 4/5), (max-height: 560px) {
-  .stations button:not(:last-child) {
-    display: none;
-  }
   .stations {
     top: 68px;
   }
-  .stations button:last-child {
+  .stations button {
     padding: 4px 12px;
   }
 }
@@ -2006,12 +2002,6 @@ main.hidden :is(.navdock, .near, .telemetry),
 .flying .hud,
 .flying.free .hud.orbit {
   display: none;
-}
-.flying .stations {
-  left: auto;
-  right: 2.6vw;
-  transform: none;
-  top: calc(clamp(64px, 8vh, 80px) + 22px);
 }
 .atlas {
   width: min(1040px, 94vw);

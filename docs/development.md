@@ -52,6 +52,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
+[导航与执行摘要验证](../evidence/deck-6.4.0.md)覆盖甲板、悬停和回复收尾。用 `npm run work` 检查完成、阅读保护、键盘与检索，用 `npm run bench:performance` 检查选行和输入时的时间格式化次数。用 `npm run bench:navigation` 单独测量 100 条会话的首屏和选行耗时。
+
 [目镜时间线](../evidence/timeline-6.3.0.md)验证排序、分栏切换、窄屏和背景绘制。调度台用网关摘要的 `runningAtMs`、`lastRunAtMs`、`nextRunAtMs`，浏览列表不会逐个读取任务历史。
 
 [目镜与逐层返回](../evidence/visor-6.2.0.md)覆盖巡航悬停、四个入口、触屏布局、原路返回和随行。更新角色模型时按[美术资源](../ASSETS.md)重新生成目镜图集并构建。

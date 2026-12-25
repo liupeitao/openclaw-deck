@@ -48,7 +48,14 @@ export function messagesOf(messages, brief, showNotes = true, link, locate) {
     const source = locate?.(m, files)
     if (source) for (const f of files) f.source = source
     const time = m.timestamp
-    const seq = m.__openclaw?.seq ? { seq: m.__openclaw.seq } : {}
+    const run = clip(m.__openclaw?.runId || m.runId, 256)
+    const recorded = m.__openclaw?.recordTimestampMs
+    const seq = {
+      ...(m.__openclaw?.seq ? { seq: m.__openclaw.seq } : {}),
+      ...(!brief && run ? { run } : {}),
+      ...(!brief && Number.isFinite(recorded) ? { recorded } : {}),
+      ...(!brief && ['error', 'aborted', 'cancelled'].includes(m.stopReason) ? { interrupted: true } : {}),
+    }
     if (['assistant', 'user'].includes(m.role)) {
       let buffer = [],
         attached = false

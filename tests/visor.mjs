@@ -80,7 +80,8 @@ const shot = async (n) => {
     await page.screenshot({ path: process.env.SHOTS + '/' + n + '.png', animations: 'disabled' })
 }
 const station = async (i) => {
-  await page.locator('.stations button').nth(i).click()
+  assert.equal(await page.locator('.stations button').count(), 1)
+  await page.locator('header nav button[aria-keyshortcuts="' + [2, 5, 4, 3][i] + '"]').click()
   await wait('dialog.visor[open] input:focus')
 }
 const box = page.locator('.opticSearch input')
@@ -104,9 +105,39 @@ try {
   await page.goto(app.url)
   await wait('.port .agent')
   await page.waitForTimeout(800)
+  await shot('nav-deck')
+  assert.deepEqual(await page.locator('header nav kbd').allTextContents(), ['1', '2', '3', '4', '5', 'L'])
+  assert.match(await page.locator('.controls.right').textContent(), /系统快捷键\?/)
+  await key('?')
+  await wait('.keyGuide[open]')
+  await key('Escape')
+  for (const [k, scope] of [
+    [2, 'agents'],
+    [3, 'sessions'],
+    [4, 'jobs'],
+    [5, 'feed'],
+  ]) {
+    await page.locator('header nav button[aria-keyshortcuts="' + k + '"]').click()
+    await wait('.optic.' + scope + ' input:focus')
+    assert.match(await page.locator('.opticTop').innerText(), /指挥甲板/)
+    assert.equal(await page.locator('.telemetry:visible').count(), 0)
+    if (scope === 'sessions') {
+      await page.waitForTimeout(500)
+      const held = await page.evaluate(() => window.draws)
+      assert.ok(held > 0)
+      await key('ArrowDown')
+      await page.waitForTimeout(440)
+      assert.equal(await page.evaluate(() => window.draws), held)
+    }
+    await key('Alt+2')
+    await key('Escape')
+    await page.waitForSelector('dialog.visor', { state: 'detached' })
+  }
   await key('c')
   await page.waitForFunction(() => document.querySelector('.telemetry')?.textContent.includes('巡航'))
   await page.waitForTimeout(1200)
+  await shot('nav-flight')
+  assert.equal(await page.locator('.stations kbd').innerText(), 'R')
   await station(0)
   const hold = await place()
   assert.match(await compass(), /巡航/)

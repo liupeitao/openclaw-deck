@@ -1,5 +1,6 @@
 import { isEngineer } from '../server/codex.mjs'
 import { usePacedText, useStreamText } from './streamText'
+import { groupWork, WorkSummary, type Step } from './workGroup'
 import { readChat } from './readKeys'
 import { accept, checkFiles } from '../server/formats.mjs'
 import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachments'
@@ -216,9 +217,11 @@ export function Chat({
   const [turn, focusTurn] = useState<number | null>(restore?.turn ?? null)
   const [indexOpen, find] = useState(false)
   const reading = useReading((s?.id || 'new') + '.' + s?.generation, queue.privateMode)
+  const [destination, reveal] = useState<{ index: number }>()
   function jumpTo(m: Msg) {
     find(false)
     const index = messages.indexOf(m)
+    reveal({ index })
     const n = messages.slice(0, index + 1).filter((x) => x.role === 'user').length - 1
     sticky.current = false
     setFollow(false)
@@ -228,6 +231,7 @@ export function Chat({
       const el = scroller.current
       el?.focus({ preventScroll: true })
       const target = el?.querySelector<HTMLElement>('[data-index="' + index + '"]')
+      reveal(undefined)
       target?.scrollIntoView({ block: 'center' })
       if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
         target?.animate([{ backgroundColor: '#39e4e53b' }, { backgroundColor: 'transparent' }], {
@@ -793,8 +797,16 @@ export function Chat({
   // being painted. Reveal the saved row once, with its normal actions.
   const holdLast =
     finishing && messages.at(-1)?.role === 'assistant' && messages.at(-1)?.text.trim() === live?.text.trim()
+  // A final event may be just a notification. Do not treat the last progress
+  // message as the answer before the corresponding history read settles.
+  const pendingFinal = live?.state === 'final' && !!live.run && settled !== live.run
+  const keepLast =
+    busy ||
+    finishing ||
+    pendingFinal ||
+    ['aborted', 'error', 'failed', 'timeout', 'cancelled'].includes(live?.state || s?.status || '')
   const { stages, offsets } = useMemo(() => {
-    const stages: { msg?: Msg; tools?: ToolCall[]; idx: number }[] = []
+    const stages: Step[] = []
     const offsets: number[] = []
     function append(t: ToolCall, idx: number) {
       const group = stages.at(-1)?.tools
@@ -819,8 +831,17 @@ export function Chat({
       for (const t of liveMap.values()) append(t, messages.length)
       if (reply) stages.push(reply)
     }
-    return { stages, offsets }
-  }, [messages, live?.tools, live?.state, holdLast])
+    return groupWork(stages, offsets, messages, keepLast)
+  }, [messages, live?.tools, live?.state, holdLast, keepLast])
+  // Keep the reading exception until the work summary actually appears,
+  // even when the status and the saved answer arrive on separate ticks.
+  const observed = useRef<string | undefined>(undefined)
+  useLayoutEffect(() => {
+    const start = offsets.at(-1)
+    const user = start == null ? undefined : stages[start].msg
+    if (busy || finishing) observed.current = user && markOf(user)
+    else if (start != null && stages[start + 1]?.work) observed.current = undefined
+  }, [busy, finishing, stages, offsets])
   const current = turn == null ? offsets.length - 1 : Math.min(turn, offsets.length - 1)
   function move(delta: number) {
     const n = current + delta
@@ -861,8 +882,8 @@ export function Chat({
       counts.set(base, n)
       return base + ':' + n
     }
-    return rows.map(({ msg: m, tools, idx: i }) =>
-      tools ? (
+    function renderStep({ msg: m, tools, idx: i }: Step) {
+      return tools ? (
         <ToolGroup
           key={'t' + (tools[0]?.id || i)}
           calls={tools}
@@ -935,10 +956,28 @@ export function Chat({
             <FileStrip files={m.files} session={s} preview={s ? preview : undefined} />
           </div>
         )
-      ),
-    )
+      )
+    }
+    return rows.map((row) => {
+      const work = row.work
+      if (!work) return renderStep(row)
+      const followed = observed.current === markOf(work.user) && work.user === stages[offsets.at(-1)!]?.msg
+      return (
+        <WorkSummary
+          key={'work:' + rowKey(work.user) + ':' + work.firstCall}
+          work={work}
+          reading={followed && !sticky.current}
+          reveal={
+            destination && work.steps.some((step) => step.idx === destination.index) ? destination : undefined
+          }
+        >
+          {work.steps.map(renderStep)}
+        </WorkSummary>
+      )
+    })
   }, [
     rows,
+    destination,
     s,
     agent.name,
     preview,
@@ -975,7 +1014,18 @@ export function Chat({
     if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }, [])
   // The dialog opens in a passive effect. Cached rows have no layout until showModal().
-  useEffect(followTail, [messages, live?.tools, loading, turn, hidden, followTail, waiting.length, busy])
+  useEffect(followTail, [
+    messages,
+    live?.tools,
+    loading,
+    turn,
+    hidden,
+    followTail,
+    waiting.length,
+    busy,
+    finishing,
+    keepLast,
+  ])
   function updateFollow(el: HTMLDivElement) {
     // When reading from the keyboard, even one step up should pause live following.
     const threshold = el.matches(':focus-within') ? 4 : 84
@@ -1309,7 +1359,7 @@ export function Chat({
                 className="logKeys"
                 title="J K 滚动 · D U 半屏 · [ ] 切换工具组 · T 展开或收起 · Shift T 收起全部 · Alt I 输入"
               >
-                <span>J K 滚动</span>　D U 半屏{rows.some((row) => row.tools) && '　T 工具'}
+                <span>J K 滚动</span>　D U 半屏{rows.some((row) => row.tools || row.work) && '　T 过程与工具'}
                 {!restricted && '　Alt I 输入'}
               </span>
               <span className="fill" />

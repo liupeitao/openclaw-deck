@@ -1,6 +1,7 @@
-import { useRef, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { useMemo, useRef, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import {
   Activity,
+  Box,
   CalendarClock,
   ChevronDown,
   ChevronUp,
@@ -26,9 +27,10 @@ import { TimeList } from './timeList'
 import './visor.css'
 import './timeList.css'
 
-const scopes = {
+export const scopes = {
   agents: {
     title: '智能体',
+    command: '切换智能体',
     key: 2,
     icon: Focus,
     color: '#ffce7e',
@@ -37,6 +39,7 @@ const scopes = {
   },
   feed: {
     title: '实时动态',
+    command: '实时动态',
     key: 5,
     icon: Activity,
     color: '#5ff3ce',
@@ -45,6 +48,7 @@ const scopes = {
   },
   jobs: {
     title: '调度台',
+    command: '调度台 · 定时任务',
     key: 4,
     icon: CalendarClock,
     color: '#cba6ff',
@@ -53,6 +57,7 @@ const scopes = {
   },
   sessions: {
     title: '会话台',
+    command: '会话台 · 打开会话',
     key: 3,
     icon: MessageSquare,
     color: '#6ddcff',
@@ -62,7 +67,7 @@ const scopes = {
 }
 export type Scope = keyof typeof scopes
 export const isScope = (name: string | null): name is Scope => !!name && Object.hasOwn(scopes, name)
-const modes = (Object.keys(scopes) as Scope[]).sort((a, b) => scopes[a].key - scopes[b].key)
+export const modes = (Object.keys(scopes) as Scope[]).sort((a, b) => scopes[a].key - scopes[b].key)
 const pad = (n: number) => String(n).padStart(2, '0')
 export type Item = {
   id: string
@@ -77,9 +82,10 @@ export type Item = {
   job?: Job
   actor?: Agent
 }
+type Position = { cursor: string; query: string; filter: number }
 type Props = {
   mode: Scope
-  where: Flight
+  where: Flight | null
   privateMode: boolean
   online: boolean
   write: boolean
@@ -91,13 +97,9 @@ type Props = {
   jobs: Job[]
   live: Record<string, Live>
   pins: Session[]
-  accept: (s: Session) => boolean
-  query: string
-  search: (s: string) => void
-  cursor: string
-  move: (id: string) => void
-  filter: number
-  narrow: (i: number) => void
+  accept: (s: Session, query: string, filter: number) => boolean
+  initial: Position
+  remember: (place: Position) => void
   loading: boolean
   more: boolean
   pending: boolean
@@ -113,8 +115,8 @@ type Props = {
   inspect: (j: Job, row: string) => void
 }
 
-function choices(p: Props, now: number): Item[] {
-  const { privateMode: hide, query, filter, mode } = p
+function choices(p: Props, now: number, query: string, filter: number): Item[] {
+  const { privateMode: hide, mode } = p
   const rows: Item[] = []
   const agents = new Map(p.agents.map((a) => [a.id, a.name]))
   if (mode === 'agents') {
@@ -147,7 +149,7 @@ function choices(p: Props, now: number): Item[] {
       const owner = agents.get(s.agent) || s.agent
       if (
         mode === 'sessions'
-          ? !p.accept(s)
+          ? !p.accept(s, query, filter)
           : !at ||
             (filter === 3 && !failed(state)) ||
             !matches(query, owner, s.agent, name, s.model, s.main ? '主会话 main' : '', hide ? '' : s.group)
@@ -262,7 +264,15 @@ function dial(where: Flight) {
 }
 
 export function Visor(p: Props) {
-  const { mode, where, agents, filter, query, selected } = p
+  const { mode, where, agents, selected } = p
+  // Keep navigation local. The parent only needs the position when opening a child.
+  const [place, setPlace] = useState(p.initial)
+  const { query, filter, cursor } = place
+  function navigate(change: Partial<Position>) {
+    const target = { ...place, cursor: '', ...change }
+    setPlace(target)
+    p.remember(target)
+  }
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     if (mode === 'agents') return
@@ -270,13 +280,13 @@ export function Visor(p: Props) {
     return () => window.clearInterval(handle)
   }, [mode])
   const scope = scopes[mode],
-    rows = choices(p, now),
+    rows = useMemo(() => choices(p, now, query, filter), [p, now, query, filter]),
     count = rows.length
   const input = useRef<HTMLInputElement>(null)
   const last = useRef(0)
   const index = Math.max(
     0,
-    rows.findIndex((a) => a.id === (p.cursor || (!query && mode === 'agents' ? selected?.id : undefined))),
+    rows.findIndex((a) => a.id === (cursor || (!query && mode === 'agents' ? selected?.id : undefined))),
   )
   const row = rows[index]
   const split = mode === 'jobs' ? rows.findIndex((r) => r.plan) : -1
@@ -286,7 +296,7 @@ export function Visor(p: Props) {
     if (target >= 0 && rows[target] && !!rows[target].plan === plan && plan !== !!row?.plan) {
       // Follow the same recurring job across to its other occurrence when possible.
       const related = rows.find((r) => r.job?.id === row.job?.id && !!r.plan === plan)
-      p.move((related || rows[target]).id)
+      navigate({ cursor: (related || rows[target]).id })
     }
     focus()
   }
@@ -306,7 +316,7 @@ export function Visor(p: Props) {
               row.plan ? split : 0,
               Math.min(!row.plan && split > 0 ? split - 1 : count - 1, index + delta),
             )
-      p.move(rows[next].id)
+      navigate({ cursor: rows[next].id })
     }
     focus()
   }
@@ -369,13 +379,22 @@ export function Visor(p: Props) {
       >
         <div className="opticTop">
           <span>
-            <Pause size={17} />
-            <strong>{where.walking ? '驻足' : '悬停'}</strong>
-            <small>ALT {Math.round(where.y + 36)} m</small>
-            {where.district}
+            {where ? (
+              <>
+                <Pause size={17} />
+                <strong>{where.walking ? '驻足' : '悬停'}</strong>
+                <small>ALT {Math.round(where.y + 36)} m</small>
+                {where.district}
+              </>
+            ) : (
+              <>
+                <Box size={17} />
+                <strong>指挥甲板</strong>
+              </>
+            )}
           </span>
           {mode === 'agents' ? (
-            dial(where)
+            where && dial(where)
           ) : (
             <div className="timeNow">
               {time(now, true).replace(' ', '  ·  ')} <span>本地时间</span>
@@ -416,16 +435,14 @@ export function Visor(p: Props) {
             aria-controls="visor-list"
             aria-activedescendant={row ? 'optic-' + index : undefined}
             onChange={(e) => {
-              p.search(e.target.value)
-              p.move('')
+              navigate({ query: e.target.value })
             }}
           />
           {query && (
             <button
               aria-label="清空搜索"
               onClick={() => {
-                p.search('')
-                p.move('')
+                navigate({ query: '' })
                 focus()
               }}
             >
@@ -439,8 +456,7 @@ export function Visor(p: Props) {
               key={label}
               aria-pressed={i === filter}
               onClick={() => {
-                p.narrow(i)
-                p.move('')
+                navigate({ filter: i })
                 focus()
               }}
             >
@@ -587,11 +603,13 @@ export function Visor(p: Props) {
         <div className="opticFoot">
           <span>
             <Navigation size={17} />
-            {where.target
-              ? '收起后继续' + (where.target === '巡航' ? '巡航' : '前往 ' + where.target)
-              : where.trial
-                ? '试飞暂停'
-                : '收起后返回现场'}
+            {!where
+              ? '收起后返回甲板'
+              : where.target
+                ? '收起后继续' + (where.target === '巡航' ? '巡航' : '前往 ' + where.target)
+                : where.trial
+                  ? '试飞暂停'
+                  : '收起后返回现场'}
           </span>
           <div>
             {modes.map((m) => {

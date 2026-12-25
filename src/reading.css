@@ -738,3 +738,65 @@ dialog.keyGuide {
     display: none;
   }
 }
+
+/* Completed turn, above the answer. Keep nested tool details independent. */
+.workGroup {
+  margin: 12px 0 4px;
+}
+.workGroup > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 9px;
+  width: fit-content;
+  min-height: 32px;
+  list-style: none;
+  cursor: pointer;
+  font-size: max(14px, 0.87em);
+  line-height: 1.5;
+  color: #a4c1d6;
+  border-radius: 5px;
+}
+.workGroup > summary::-webkit-details-marker {
+  display: none;
+}
+.workGroup > summary strong {
+  font-weight: 600;
+  color: #c4deee;
+}
+.workGroup > summary span::before {
+  content: '·';
+  margin-right: 9px;
+}
+.workGroup > summary b {
+  color: #ffc071;
+  font-weight: 500;
+}
+.workGroup > summary:focus-visible {
+  outline: 2px solid #5de7f3;
+  outline-offset: 3px;
+}
+.workGroup > summary:is(:hover, :focus-visible) :not(b),
+.workGroup[open] > summary strong {
+  color: #77ecf8;
+}
+.workGroup[open] > summary .workArrow {
+  transform: rotate(90deg);
+}
+.workSteps {
+  border-inline-start: 2px solid #6acde04d;
+  padding-inline-start: clamp(9px, 1.5vw, 18px);
+  margin: 8px 0 24px 6px;
+  display: flow-root;
+}
+.speech .log .workSteps .msg {
+  margin-block: 4px;
+  color: #c9dcea;
+  font-size: 0.94em;
+}
+.workSteps .msg p:last-child {
+  margin-bottom: 0;
+}
+.workSteps .trace {
+  margin-block: 5px;
+}
