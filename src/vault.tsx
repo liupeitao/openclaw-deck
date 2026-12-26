@@ -1,6 +1,8 @@
+import { AgentPicker } from './agentPicker'
+import { useAgentGroups } from './agentGroups'
 import { SessionTasks } from './sessionRail'
 import { Portrait } from './visor'
-import { Folder, Archive, Inbox } from 'lucide-react'
+import { Folder, Archive, Inbox, ChevronDown } from 'lucide-react'
 import { isEngineer as standby } from '../server/codex.mjs'
 import { MemoryMap } from './memoryMap'
 import { responseTiming } from './api'
@@ -507,6 +509,8 @@ export function Vault(p: Props) {
   const saved = tab === 'sessions' ? (p.initialList ?? recent.get(id)) : undefined
   const listPane = useRef<HTMLDivElement>(null)
   const restore = useRef(saved)
+  const [roster, showRoster] = useState(false)
+  const actorButton = useRef<HTMLButtonElement>(null)
   const [stars, showStars] = useState(false)
   const [rev, refresh] = useState(0),
     [file, read] = useState(''),
@@ -542,20 +546,6 @@ export function Vault(p: Props) {
   const lookup = tab === 'sessions'
   const term = lookup ? query.trim() : ''
   const [tree, setTree] = useState<boolean>()
-  const [catalog, setCatalog] = useState<string[]>([])
-  useEffect(() => {
-    if (!lookup || privateMode) return
-    let disposed = false
-    lists
-      .read('groups', () => api<{ groups: string[] }>('groups'), 30000)
-      .then((d) => {
-        if (!disposed) setCatalog(d.groups)
-      })
-      .catch(() => {})
-    return () => {
-      disposed = true
-    }
-  }, [lookup, privateMode, id, rev])
   const gearPage = tab === 'skills' || tab === 'mcp'
   const list = useData<Records>(
     'agentpage',
@@ -570,6 +560,7 @@ export function Vault(p: Props) {
     term ? 230 : 0,
     tab === 'relay',
   )
+  const catalog = useAgentGroups(lookup && !privateMode ? id : undefined, rev)
   const scope = pageScope({ agent: id, filter })
   const visible = useRef<{ scope: string; rows: Session[] } | null>(null)
   useLayoutEffect(() => {
@@ -874,6 +865,7 @@ export function Vault(p: Props) {
     function key(e: KeyboardEvent) {
       if (
         stars ||
+        roster ||
         file ||
         document.querySelector('dialog.sessionMenu[open],dialog.groupEditor[open]') ||
         manual ||
@@ -885,6 +877,11 @@ export function Vault(p: Props) {
       )
         return
       const target = e.target as HTMLElement
+      if (e.altKey && !e.shiftKey && e.code === 'KeyA' && !e.getModifierState('AltGraph')) {
+        e.preventDefault()
+        if (!e.repeat) showRoster(true)
+        return
+      }
       if ((lookup || tab === 'runs') && !privateMode && !lostSelection) {
         const key = target.closest<HTMLElement>('[data-record]')?.id || cursor
         const row = rows.find((s) => 'record-' + s.id === key) || (!key ? rows[0] : undefined)
@@ -1259,22 +1256,20 @@ export function Vault(p: Props) {
             <button title="上一个角色 Alt+[" onClick={() => shift(-1)}>
               <ChevronLeft />
             </button>
-            <select
-              aria-label="浏览角色"
-              value={id}
-              onChange={(e) =>
-                p.open(
-                  agents.find((a) => a.id === e.target.value)!,
-                  tab,
-                )
-              }
+            <button
+              ref={actorButton}
+              className="rosterTrigger"
+              title="切换智能体 · Alt+A"
+              aria-haspopup="dialog"
+              aria-expanded={roster}
+              aria-keyshortcuts="Alt+A"
+              onClick={() => showRoster(true)}
             >
-              {agents.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.name} / {a.id}
-                </option>
-              ))}
-            </select>
+              <Portrait item={{ agent: id }} agents={agents} />
+              <strong className="crop">{agent.name}</strong>
+              <kbd>Alt A</kbd>
+              <ChevronDown />
+            </button>
             <button title="下一个角色 Alt+]" onClick={() => shift(1)}>
               <ChevronRight />
             </button>
@@ -1306,7 +1301,6 @@ export function Vault(p: Props) {
                   )
                 })}
               </div>
-              <SessionTasks {...p.tracking} />
             </>
           )}
           <button
@@ -1351,6 +1345,11 @@ export function Vault(p: Props) {
                 {agent.name} 的{pages.find((t) => t[0] === tab)?.[1]}
               </b>
             </div>
+            {lookup && (
+              <button className="openDetails" title="任务追踪 · Alt+Q" onClick={p.tracking.track}>
+                <Activity size={17} />
+              </button>
+            )}
             <button
               className="agentOrders"
               title={'查看与 ' + agent.name + ' 相关的已发指令 · ' + 'Alt+L'}
@@ -1686,7 +1685,24 @@ export function Vault(p: Props) {
               />
             ))}
         </section>
+        {lookup && (
+          <aside className="taskDock scroll" aria-label="任务追踪">
+            <SessionTasks {...p.tracking} />
+          </aside>
+        )}
       </div>
+      {roster && (
+        <AgentPicker
+          agents={agents}
+          current={agent}
+          anchor={actorButton}
+          close={() => showRoster(false)}
+          choose={(next) => {
+            showRoster(false)
+            p.open(next, tab)
+          }}
+        />
+      )}
       {entry && peek && peek.ref === entryKey(entry) && !manual && (
         <CapabilityTip
           entry={entry}

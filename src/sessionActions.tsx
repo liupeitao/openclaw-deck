@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { api, requestId, time, type Session, type Msg } from './api'
 import { lists, agentPrefix } from './cache'
+import { useAgentGroups } from './agentGroups'
 import { primeHistory } from './history'
 import { Modal } from './ui'
 import { isEngineer } from '../server/codex.mjs'
@@ -128,7 +129,6 @@ export function SessionActions({
     [error, warn] = useState(''),
     [page, progress] = useState(0)
   const [name, set] = useState(''),
-    [groups, list] = useState<string[]>([]),
     [index, select] = useState(0)
   const menu = useRef<HTMLDivElement>(null),
     input = useRef<HTMLInputElement>(null),
@@ -151,6 +151,7 @@ export function SessionActions({
   ] as const
   const option = options.find(([id]) => id === action)
   const group = action === 'group'
+  const groups = useAgentGroups(group && option?.[4] ? s.agent : undefined)
   const value = name.trim(),
     q = value.toLowerCase()
   const matches = [...new Set([...(request.groups || []), ...groups, s.group || ''])]
@@ -163,13 +164,6 @@ export function SessionActions({
         ?.querySelector('.groupTags button[aria-pressed=true]')
         ?.scrollIntoView({ block: 'nearest' })
   }, [group, suggestion])
-  useEffect(() => {
-    if (group)
-      void lists
-        .read('groups', () => api<{ groups: string[] }>('groups'), 30000)
-        .then((d) => list(d.groups))
-        .catch(() => {})
-  }, [group])
   useEffect(() => {
     if (action === 'rename' || action === 'group') {
       set(action === 'group' ? s.group || '' : s.title)
@@ -255,7 +249,6 @@ export function SessionActions({
               : { previous: !!s.archived, archived: !s.archived }),
         })
         lists.drop(agentPrefix(s.agent))
-        if (id === 'group') lists.drop('groups')
         request.changed?.(id, value)
         update(
           {

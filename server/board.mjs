@@ -112,6 +112,11 @@ export class Board {
       this.emit('change', {})
     },
     onEvent: ({ event, payload: p }) => {
+      if (event === 'progressCard.changed' && typeof p?.sessionKey === 'string') {
+        const id = idOf(p.sessionKey)
+        if (this.sessions.has(id)) this.emit('change', { id, progress: true })
+        return
+      }
       if (event === 'skills.changed') {
         this.skillCache.clear()
         this.emit('change', { skills: true })
@@ -255,6 +260,14 @@ export class Board {
     })
     const titles = this.orders.titles()
     const sessions = data.sessions
+      .filter(
+        (r) =>
+          !filters.spawnedBy ||
+          ((r.spawnedBy || r.parentSessionKey) === filters.spawnedBy &&
+            r.key !== filters.spawnedBy &&
+            (!r.parentSessionId || r.parentSessionId === this.sessions.get(idOf(filters.spawnedBy))?.sid) &&
+            !r.archived),
+      )
       .filter((s) => !filters.agentId || (s.agentId || s.key.split(':')[1]) === filters.agentId)
       .map((s) => {
         const id = idOf(s.key)
@@ -466,7 +479,7 @@ export class Board {
     }
     if (action === 'ordermatches') return this.orders.search(b.query)
     if (action === 'order') return this.orders.detail(this, b.ref)
-    if (['agentpage', 'guide', 'dossier', 'arsenal', 'skills', 'skillfile'].includes(action))
+    if (['agentpage', 'agentgroups', 'guide', 'dossier', 'arsenal', 'skills', 'skillfile'].includes(action))
       return profile(this, action, b)
     if (action === 'page') {
       check(Number.isSafeInteger(b.offset) && b.offset >= 0 && b.offset < 100000)
@@ -474,6 +487,68 @@ export class Board {
     }
     const s = this.sessions.get(b.id),
       job = this.jobs.get(b.id)
+    if (action === 'sessioncontext') {
+      const current = () => {
+        const now = this.sessions.get(b.id)
+        check(
+          s?.sid &&
+            now?.sid === s.sid &&
+            now.row.agent === s.row.agent &&
+            b.generation === idOf(s.sid) &&
+            !now.blocked,
+          '会话已切换或不可用',
+        )
+      }
+      current()
+      return this.once('context:' + b.id + ':' + b.generation, async () => {
+        const target = { sessionKey: s.key, agentId: s.row.agent }
+        // All four capabilities are optional. Never ask the model to regenerate a plan,
+        // open files or fetch patch bodies just to display the side panel.
+        const [progress, changes, children, outputs] = await Promise.allSettled([
+          rpc('progressCard.get', target),
+          rpc('sessions.diff', { ...target, scope: 'all', summaryOnly: true }),
+          this.sessionPage(0, { spawnedBy: s.key, limit: 50 }),
+          artifacts(this.client, s, true),
+        ])
+        current()
+        const card = progress.value?.card
+        const plan =
+          card?.sessionKey === s.key
+            ? {
+                note: clean(card.markdown, 4000),
+                steps: (card.steps || [])
+                  .slice(0, 50)
+                  .map((r) => ({ step: clean(r.step, 500), status: r.status }))
+                  .filter((r) => r.step),
+              }
+            : undefined
+        const diff = changes.value
+        const count = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0)
+        const summary =
+          diff?.sessionKey === s.key && !diff.unavailableReason && !diff.computing && diff.files?.length
+            ? {
+                additions: count(diff.additions),
+                deletions: count(diff.deletions),
+                total: diff.files.length,
+                files: diff.files
+                  .slice(0, 200)
+                  .map((f) => ({
+                    path: clean(f.path, 512),
+                    additions: count(f.additions),
+                    deletions: count(f.deletions),
+                  })),
+              }
+            : undefined
+        return {
+          plan,
+          summary,
+          children: children.value?.sessions || [],
+          outputs: outputs.value || [],
+          unavailable: [progress, changes, children, outputs].every((part) => part.status === 'rejected'),
+          computing: !!diff?.computing,
+        }
+      })
+    }
     if (action === 'sessionid') {
       check(s?.sid && idOf(s.sid) === b.generation && !s.blocked, '会话已切换或不可用')
       return { sessionId: s.sid }

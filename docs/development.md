@@ -53,6 +53,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 
 ## 验证范围
 
+[会话详情与搜索验证](../evidence/deck-6.6.0.md)覆盖三栏布局、角色切换和对话内检索。[会话详情测试](../tests/session-context.test.mjs)检查分组与版本隔离。用 `npm run conversation` 验证查找历史、预览与取消，用 `npm run work` 验证折叠内容与异步代码着色，用 `npm run session-rail` 验证左右栏、表格定位、输入法和移动端。
+
 [会话侧栏验证](../evidence/deck-6.5.0.md)覆盖桌面与窄屏的树形切换、草稿、工具栏和菜单。用[浏览器用例](../tests/session-rail.mjs)检查键盘、分组和多页导出，用[管理操作测试](../tests/session-actions.test.mjs)检查只读、版本不符及中断，再运行隔离网关测试核对真实协议。
 
 [导航与执行摘要验证](../evidence/deck-6.4.0.md)覆盖甲板、悬停和回复收尾。用 `npm run work` 检查完成、阅读保护、键盘与检索，用 `npm run bench:performance` 检查选行和输入时的时间格式化次数。用 `npm run bench:navigation` 单独测量 100 条会话的首屏和选行耗时。

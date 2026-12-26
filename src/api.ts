@@ -224,6 +224,11 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         for (const piece of parts) {
           if (piece.startsWith('event: change')) {
             const change = JSON.parse(piece.split('\ndata: ')[1])
+            if (change.progress && change.id) {
+              lists.drop('sessioncontext:' + change.id + ':')
+              window.dispatchEvent(new Event('deck-progress-' + change.id))
+              continue
+            }
             if (change.approvals) {
               window.dispatchEvent(new Event('deck-approvals'))
               continue

@@ -31,7 +31,6 @@ export const SessionRail = memo(function SessionRail({
   locked,
   write,
   collapse,
-  track,
 }: {
   rail: RailProps
   agent: string
@@ -39,7 +38,6 @@ export const SessionRail = memo(function SessionRail({
   locked: boolean
   write: boolean
   collapse: () => void
-  track: () => void
 }) {
   const { live, privateMode, snapshot, resume, start, revision } = rail
   const [query, search] = useState(''),
@@ -300,7 +298,6 @@ export const SessionRail = memo(function SessionRail({
           </button>
         )}
       </div>
-      <SessionTasks rail={rail} locked={locked} track={track} />
     </div>
   )
 })

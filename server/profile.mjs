@@ -70,6 +70,32 @@ export async function arsenal(board, agent, id, live = false) {
 export async function profile(board, action, b) {
   const agent = b.agent
   requireAgent(board, agent)
+  // sessions.groups.list is global. For the tail of a long agent list, project only
+  // group names and the next offset without reading transcripts or replacing live rows.
+  if (action === 'agentgroups') {
+    const offset = b.offset ?? 0
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset >= 100000) throw Error('页码无效')
+    return board.once(JSON.stringify(['agentgroups', agent, offset]), async () => {
+      const data = await board.client.request('sessions.list', {
+        agentId: agent,
+        offset,
+        limit: 500,
+        sortBy: 'updatedAt',
+        includeDerivedTitles: false,
+      })
+      const names = new Set()
+      for (const row of data.sessions) {
+        if (row.archived || (row.agentId || row.key?.split(':')[1]) !== agent) continue
+        const name = text(row.category, 256)
+        if (name) names.add(name)
+      }
+      const next = data.hasMore ? (data.nextOffset ?? offset + data.sessions.length) : null
+      return {
+        groups: [...names],
+        next: Number.isSafeInteger(next) && next > offset && next < 100000 ? next : null,
+      }
+    })
+  }
   if (action === 'agentpage') {
     const offset = b.offset ?? 0
     if (!Number.isSafeInteger(offset) || offset < 0 || offset >= 100000) throw Error('页码无效')

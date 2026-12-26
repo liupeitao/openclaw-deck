@@ -62,7 +62,11 @@ try {
       await page.waitForFunction(() => window.framesLog.length > 1)
       await page.keyboard.press('i')
       await page.waitForSelector('.vault[open]')
-      await page.waitForTimeout(1800)
+      // The portrait freezes the city after 580 ms of animation time. On
+      // software renderers each frame advances only 31–66 ms, even if the
+      // wall-clock interval was much longer. Sample after that transition.
+      await page.evaluate(() => (window.framesLog = []))
+      await page.waitForFunction(() => window.framesLog.length >= 21)
       await page.evaluate(() => (window.framesLog = []))
     }
     await page.waitForFunction(() => window.framesLog.length >= 12)

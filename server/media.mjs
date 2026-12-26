@@ -177,13 +177,18 @@ export function messageFiles(m) {
   return mediaEntries(m).map(({ file }) => file)
 }
 
-async function inventory(client, s) {
-  const res = await client.request('artifacts.list', { sessionKey: s.key, agentId: s.row.agent })
+async function inventory(client, s, outputsOnly = false) {
+  const res = await client.request('artifacts.list', {
+    sessionKey: s.key,
+    agentId: s.row.agent,
+    ...(outputsOnly ? { messageRole: 'assistant' } : {}),
+  })
   const attachments = res.attachments
   if (attachments?.sessionId && s.sid && attachments.sessionId !== s.sid)
     throw Error('会话已切换，请重新打开')
   const rows = new Map()
   for (const a of (res.artifacts || []).slice(0, 200)) {
+    if (outputsOnly && a?.messageRole && a.messageRole !== 'assistant') continue
     if (a?.download?.mode === 'unsupported' || typeof a?.id !== 'string' || !a.id || a.id.length > 512)
       continue
     const path = 'deck-artifact:' + token(a.id)
@@ -199,7 +204,7 @@ async function inventory(client, s) {
     })
   }
   // Files on older pages may only appear in the gateway's attachment index.
-  if (Array.isArray(attachments?.messages))
+  if (!outputsOnly && Array.isArray(attachments?.messages))
     for (const msg of attachments.messages) {
       for (const entry of mediaEntries(msg)) {
         if (!entry.file.path.startsWith('deck-')) continue
@@ -209,8 +214,8 @@ async function inventory(client, s) {
     }
   return rows
 }
-export async function artifacts(client, s) {
-  return [...(await inventory(client, s)).values()].map(({ file }) => file)
+export async function artifacts(client, s, outputsOnly = false) {
+  return [...(await inventory(client, s, outputsOnly)).values()].map(({ file }) => file)
 }
 
 export async function readMedia(

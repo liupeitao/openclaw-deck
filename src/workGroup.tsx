@@ -83,8 +83,9 @@ export function WorkSummary({
   useLayoutEffect(() => {
     if (reveal) setOpen(true)
   }, [reveal])
+  const expanded = open || !!reveal
   return (
-    <details className="workGroup" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <details className="workGroup" open={expanded} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary title="T 展开或收起执行过程 · [ ] 切换" aria-keyshortcuts="t [ ]">
         <Timer size={16} />
         <strong>{work.duration ? '已用时 ' + work.duration : '执行过程'}</strong>
@@ -92,7 +93,7 @@ export function WorkSummary({
         {work.errors > 0 && <b>{work.errors} 次异常</b>}
         <ChevronRight className="workArrow" size={16} />
       </summary>
-      {open && <div className="workSteps">{children}</div>}
+      {expanded && <div className="workSteps">{children}</div>}
     </details>
   )
 }

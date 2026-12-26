@@ -101,11 +101,45 @@ try {
   await page.locator('.workGroup:not([open])').waitFor()
   await key('Control+f')
   await page.locator('.messageIndex input').fill('时间偏差')
-  await page.locator('.messageIndex .row').filter({ hasText: '时间偏差' }).click()
+  await page.locator('.messageIndex [data-result]').filter({ hasText: '时间偏差' }).click()
   await group.getByText('正在复核东港站的时间偏差。').waitFor()
+  await group.locator('[data-search-hit]').waitFor()
+  assert.equal(await page.evaluate(() => [...CSS.highlights.get('deck-hit')][0].toString()), '时间偏差')
   await group.locator('summary').first().click()
   await page.locator('.workGroup:not([open])').waitFor()
   await final.waitFor()
+  // Syntax coloring replaces the original text node. Test both initial
+  // preview and a still-collapsed process that mounts only after Enter.
+  const source = 'const port = 1;\n'.repeat(32) + 'const coastIndex = 42;'
+  messages = [
+    user('复查`脚本`'),
+    say('\x60\x60\x60js\n' + source + '\n\x60\x60\x60', 1),
+    ...call('read', 'read', 2),
+    result,
+  ]
+  await visit(false)
+  await group.waitFor()
+  await key('Control+f')
+  await page.fill('.indexBar input', '复查脚本')
+  await page.waitForSelector('.indexResults [data-search-hit]')
+  assert.equal(await page.evaluate(() => [...CSS.highlights.get('deck-hit')][0]?.toString()), '复查脚本')
+  await page.fill('.indexBar input', 'coastIndex')
+  for (const area of ['.indexResults', '.log']) {
+    await page.waitForSelector(area + ' pre code.hljs')
+    await page.waitForFunction(
+      () => [...(CSS.highlights.get('deck-hit') || [])][0]?.toString() === 'coastIndex',
+    )
+    assert.ok(
+      await page.locator(area + ' [data-search-hit] pre').evaluate((pre) => {
+        const hit = [...CSS.highlights.get('deck-hit')][0].getBoundingClientRect()
+        const box = pre.getBoundingClientRect()
+        return hit.top >= box.top && hit.bottom <= box.bottom && pre.scrollTop > 0
+      }),
+    )
+    if (area === '.indexResults') await key('Enter')
+  }
+  await key('k')
+  await page.locator('[data-search-hit]').waitFor({ state: 'detached' })
   // Do not collapse a finished turn underneath someone reading earlier lines.
   messages = [...steps, say('第一个站点的校准记录。\n\n'.repeat(30), 59), ...call('last', 'read', 60)]
   await visit(true)

@@ -21,6 +21,8 @@ for (const [i, r] of sessions.entries())
     agentId: 'nova',
     displayName: titles[i],
     key: 'agent:nova:deck:' + i,
+    runtimeMs: i === 1 ? 145000 : i === 2 ? 48000 : undefined,
+    startedAt: i === 5 ? Date.now() - 248000 : undefined,
     status: i === 5 ? 'running' : 'done',
     activeRunIds: i === 5 ? ['run-five'] : [],
     category: i < 4 ? '海岸观测' : i < 6 ? 'aigc' : '',
@@ -28,14 +30,71 @@ for (const [i, r] of sessions.entries())
       ? { parentSessionKey: sessions[0].key, parentSessionId: sessions[0].sessionId }
       : {}),
   })
+sessions.push({
+  ...sessions[7],
+  key: 'agent:orbit:deck:1',
+  sessionId: 'other-session',
+  agentId: 'orbit',
+  category: '轨道计划',
+  displayName: '检查轨道参数',
+})
 const root = sessions[0],
   target = sessions[3]
+let reads = 0
 const request = b.client.request
 b.client.request = async (method, p) => {
   const row = sessions.find((r) => r.key === p.key)
+  if (method === 'progressCard.get') {
+    reads++
+    if (p.sessionKey !== root.key) return { card: null }
+    return {
+      card: {
+        sessionKey: root.key,
+        revision: 1,
+        updatedAt: Date.now(),
+        markdown: '三站水温及潮位已完成复核，日报与港口地图已归档。',
+        steps: ['汇总三个站点的采样记录', '核对潮汐曲线与温度', '生成港口地图与观测日报'].map((step) => ({
+          step,
+          status: 'completed',
+        })),
+      },
+    }
+  }
+  if (method === 'sessions.diff') {
+    assert.equal(p.summaryOnly, true)
+    return {
+      sessionKey: p.sessionKey,
+      additions: 84,
+      deletions: 12,
+      files:
+        p.sessionKey === root.key
+          ? [
+              { path: 'reports/coast.md', additions: 56, deletions: 8 },
+              { path: 'assets/harbor.svg', additions: 28, deletions: 4 },
+            ]
+          : [],
+    }
+  }
+  if (method === 'artifacts.list') {
+    return {
+      artifacts:
+        p.sessionKey === root.key
+          ? [
+              { id: 'digest', fileName: '海岸观测日报.md', mimeType: 'text/markdown' },
+              { id: 'table', fileName: '三站潮位记录.csv', mimeType: 'text/csv' },
+            ]
+          : [],
+    }
+  }
+  if (method === 'artifacts.download') {
+    assert.equal(p.artifactId, 'digest')
+    return { encoding: 'base64', data: Buffer.from('## 模拟日报预览成功').toString('base64') }
+  }
   if (method === 'sessions.list') {
     const filtered = sessions.filter(
       (r) =>
+        (!p.agentId || r.agentId === p.agentId) &&
+        (!p.spawnedBy || p.spawnedBy === r.parentSessionKey) &&
         !!r.archived === !!p.archived &&
         (!p.search || r.displayName.includes(p.search)) &&
         (p.group == null || p.group === r.category),
@@ -132,6 +191,102 @@ try {
   )
   assert.equal(await page.locator('.railItem[aria-level="2"]').count(), 2)
   await page.waitForSelector('.railTracking .missionRow')
+  await page.waitForSelector('.contextPlan li.completed')
+  const box = (sel) => page.locator(sel).first().boundingBox()
+  const checkLayout = async () => {
+    const [left, center, chat, input, right] = await Promise.all(
+      ['.sessionStage', '.speechZone', '.speech', '.writeBox', '.taskDock'].map(box),
+    )
+    assert.ok(left.x + left.width < center.x && center.x + center.width < right.x)
+    assert.ok(Math.abs(left.y - chat.y) < 2 && Math.abs(left.y - right.y) < 2)
+    assert.ok(Math.abs(left.y + left.height - input.y - input.height) < 2)
+  }
+  await checkLayout()
+  await page.setViewportSize({ width: 1280, height: 768 })
+  await checkLayout()
+  await page.setViewportSize({ width: 1720, height: 990 })
+  await page.waitForTimeout(360)
+  await checkLayout()
+  await shot('context')
+  await key('Control+f')
+  const searchChat = page.locator('.indexBar input')
+  await searchChat.fill('潮位')
+  await page.waitForSelector('.indexResults [data-search-hit]')
+  const selectedPosition = () =>
+    page.evaluate(() => {
+      const range = [...CSS.highlights.get('deck-hit')][0]
+      return [range.toString(), range.startContainer.parentElement.closest('table') !== null]
+    })
+  assert.deepEqual(await selectedPosition(), ['潮位', true])
+  await key('ArrowDown')
+  assert.deepEqual(await selectedPosition(), ['潮位', false])
+  await shot('search')
+  await key('Enter')
+  await page.waitForSelector('.log:focus')
+  assert.deepEqual(await selectedPosition(), ['潮位', false])
+  await key('Control+f')
+  await page.waitForSelector('.indexBar input:focus')
+  assert.equal(await page.evaluate(() => CSS.highlights.has('deck-hit')), false)
+  await searchChat.fill('采样安排在 16:00')
+  await page.waitForSelector('.indexResults [data-search-hit]')
+  assert.deepEqual(await selectedPosition(), ['采样安排在 16:00', false])
+  await searchChat.fill('潮位')
+  await key('Enter')
+  await page.waitForSelector('.log:focus')
+  assert.deepEqual(await selectedPosition(), ['潮位', true])
+  await page.fill('.composer textarea', '测试')
+  await page.locator('.log [data-search-hit]').waitFor({ state: 'detached' })
+  await page.fill('.composer textarea', '')
+  await key('Control+f')
+  await page.waitForSelector('.indexBar input:focus')
+  await key('Control+f')
+  await page.waitForSelector('.composer textarea:focus')
+  assert.equal(await page.locator('.contextChild').count(), 2)
+  await page.click('.contextChanges summary')
+  await page.getByText('reports/coast.md').waitFor()
+  await page.click('.contextChanges summary')
+  await page.click('.contextOutputs summary')
+  await page.locator('.contextOutputs button').first().waitFor({ state: 'hidden' })
+  await page.click('.contextOutputs summary')
+  await page.locator('.contextOutputs button').first().click()
+  await page.getByRole('heading', { name: '模拟日报预览成功' }).waitFor()
+  await key('Escape')
+  const count = reads
+  const refreshed = page.waitForResponse((r) => r.url().endsWith('/api/sessioncontext'))
+  await page.click('.contextHeader button')
+  await refreshed
+  await page.locator('.contextHeader button:enabled').waitFor()
+  assert.ok(reads > count)
+  const updated = page.waitForResponse((r) => r.url().endsWith('/api/sessioncontext'))
+  b.handlers.onEvent({ event: 'progressCard.changed', payload: { sessionKey: root.key, revision: 2 } })
+  await updated
+  await page.locator('.contextChild').first().click()
+  await page
+    .locator('.speechTitle')
+    .getByText(/核对潮汐/)
+    .waitFor()
+  assert.equal(await page.locator('.contextPlan').count(), 0)
+  await find(titles[0]).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.click('.openDetails')
+  await page.waitForSelector('.taskSheet .contextChild')
+  await shot('details-mobile')
+  await key('Escape')
+  await page.locator('.taskSheet').waitFor({ state: 'detached' })
+  await page.click('.indexKey')
+  await searchChat.fill('潮位')
+  await page.waitForSelector('.indexResults [data-search-hit]')
+  await searchChat.dispatchEvent('keydown', { key: 'Enter', isComposing: true })
+  await searchChat.waitFor()
+  await key('ArrowDown')
+  assert.deepEqual(await selectedPosition(), ['潮位', false])
+  assert.ok(await page.locator('.indexBar').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  assert.ok(await page.locator('.speechTitle').evaluate((el) => el.scrollWidth <= el.clientWidth))
+  await shot('search-mobile')
+  await key('Escape')
+  await page.waitForSelector('.log')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.waitForSelector('.contextPlan')
   const draft = page.locator('.chat textarea')
   await draft.fill('保留输入')
   await page
@@ -167,6 +322,7 @@ try {
   await key('Escape')
   await key('Alt+i')
   await page.waitForSelector('.chat textarea:focus')
+  await page.waitForSelector('.contextPlan')
   await shot('chat')
   await find(titles[3]).click({ button: 'right' })
   await page.waitForSelector('.sessionMenu')
@@ -249,6 +405,28 @@ try {
   await page.locator('.vault .toast').waitFor({ state: 'hidden' })
   await shot('list-mobile')
   await page.setViewportSize({ width: 1440, height: 900 })
+  await page.click('.rosterTrigger')
+  await page.waitForSelector('.agentPicker input:focus')
+  assert.ok((await page.locator('.agentPicker .opticPortrait').count()) >= 5)
+  await key('ArrowDown')
+  await shot('picker')
+  await key('Escape')
+  await key('Alt+a')
+  await page.fill('.agentPicker input', 'orb')
+  await key('Enter')
+  await page
+    .locator('.vaultTitle')
+    .getByText(/Orbit 的会话/)
+    .waitFor()
+  await page.locator('.deskGroups').getByText('轨道计划').waitFor()
+  assert.doesNotMatch(await page.locator('.deskGroups').innerText(), /海岸观测|aigc/)
+  await page.locator('#vault-results [data-record]').first().click({ button: 'right' })
+  await page.click('[data-action=group]')
+  await page.fill('.groupForm input', '')
+  await page.locator('.groupTags button').filter({ hasText: '轨道计划' }).waitFor()
+  assert.doesNotMatch(await page.locator('.groupTags').innerText(), /海岸观测|aigc/)
+  await key('Escape')
+  await key('Alt+[')
   await page.locator('.deskGroups button').filter({ hasText: '海岸观测' }).click()
   await page.waitForSelector('.deskGroups [aria-pressed=true]')
   await page.waitForSelector('#vault-results [data-record]')
@@ -259,6 +437,24 @@ try {
   await key('Escape')
   await key('Alt+n')
   await page.waitForSelector('.chat textarea')
+  await key('Escape')
+  await key('Escape')
+  await page.setViewportSize({ width: 1720, height: 990 })
+  await key('f')
+  await page.waitForSelector('.launchSpeech')
+  await page.waitForTimeout(380)
+  await checkLayout()
+  await shot('fresh')
+  await page.fill('.chat textarea', '临时草稿')
+  await key('Alt+a')
+  await page.waitForSelector('.agentPicker input:focus')
+  await page.fill('.agentPicker input', 'orb')
+  await key('Enter')
+  await page.locator('.speechTitle').getByText(/Orbit/).waitFor()
+  await key('Alt+a')
+  await page.fill('.agentPicker input', 'nova')
+  await key('Enter')
+  await page.waitForFunction(() => document.querySelector('.chat textarea')?.value === '临时草稿')
   assert.ok(!calls.some(([m]) => m === 'chat.send'))
   assert.deepEqual(errors, [])
   console.log(

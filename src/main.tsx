@@ -2410,7 +2410,8 @@ function App() {
           switchAgent={(a) => {
             pick(a.id)
             world.current?.jump()
-            start(a)
+            if (online && !data.write) start(a)
+            else switchChat(a)
           }}
           thread={{ ...thread, session: selectedSession, replaced }}
           close={close}
@@ -2463,7 +2464,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.5.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.6.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

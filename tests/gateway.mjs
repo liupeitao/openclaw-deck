@@ -424,6 +424,23 @@ try {
   assert.equal(nested.parent, check.id)
   assert.equal(nested.group, 'Docs')
   {
+    const groups = await b.handle('agentgroups', { agent, offset: 0 })
+    assert.ok(groups.groups.includes('Docs'))
+    const ref = { id: check.id, generation: check.generation }
+    const sessionKey = b.sessions.get(check.id).key
+    // Seed a card only on this disposable gateway. Deck itself never writes a plan.
+    await b.client.request('progressCard.put', {
+      sessionKey,
+      agentId: agent,
+      markdown: 'Mock progress',
+      plan: [{ step: 'Verify', status: 'completed' }],
+    })
+    const details = await b.handle('sessioncontext', ref)
+    assert.equal(details.plan?.steps[0]?.step, 'Verify')
+    assert.ok(details.children.some((r) => r.id === nested.id))
+    console.log('Isolated group catalog, progress card and direct child confirmed')
+  }
+  {
     const sibling = await b.handle('create', {
       agent,
       sibling: check.id,

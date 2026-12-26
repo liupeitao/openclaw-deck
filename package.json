@@ -1,7 +1,7 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "6.5.0",
+  "version": "6.6.0",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
@@ -54,6 +54,8 @@
     "@zip.js/zip.js": "^2.28.0",
     "highlight.js": "^11.13.0",
     "lucide-react": "^0.562.0",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-to-string": "^4.0.0",
     "pdfjs-dist": "^5.7.284",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",

@@ -285,11 +285,14 @@ dialog.chat[open] > .inner {
 }
 .railTracking {
   border-top: 1px solid #8cc9ef26;
-  max-height: 28%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
 }
 .railTracking > button {
+  display: flex;
+  align-items: center;
+  width: 100%;
   padding: 12px 15px;
   font-size: 14px;
   gap: 7px;
@@ -340,32 +343,32 @@ dialog.chat[open] > .inner {
 }
 @media (max-width: 520px) {
   .chat[open] .speechTitle {
-    overflow-x: auto;
-    scrollbar-width: none;
-    gap: 2px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px 4px;
   }
   .chat[open] .speechTitle > * {
     flex-shrink: 0;
   }
   .chat[open] .speechTitle h2 {
-    flex: 1 0 64px;
-    min-width: 64px;
+    min-width: 0;
+    padding-right: 0;
+  }
+  .chat[open] .speechTitle:has(.indexKey) :is(.openRail, h2, .openDetails, .indexKey, .close) {
+    order: -1;
+  }
+  .chat[open] .speechTitle:has(.indexKey) h2 {
+    flex: 1 1 calc(100% - 124px);
   }
   .chat[open] .speechTitle .travel {
     margin-right: 0;
     white-space: nowrap;
   }
   .chat[open] .speechTitle .close {
-    position: sticky;
-    right: 0;
-    background: #0d2439;
-    margin-left: auto;
+    margin-left: 0;
   }
 }
 @media (max-height: 600px) {
-  .railTracking .missionRows {
-    display: none;
-  }
   .sessionStage .backWorld {
     display: none;
   }

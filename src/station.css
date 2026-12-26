@@ -179,38 +179,6 @@ dialog.station {
     gap: 6px;
   }
 }
-dialog.messageIndex {
-  height: min(75dvh, 670px);
-  width: min(810px, 94vw);
-}
-.messageIndex label.search {
-  flex: none;
-  margin: 14px 18px 0;
-}
-.messageIndex .stationOps {
-  margin: 8px 18px;
-}
-.messageIndex .row {
-  padding-block: 12px;
-  gap: 12px;
-  text-align: left;
-}
-.messageIndex small {
-  display: block;
-  color: #9ebbd6;
-  line-height: 1.75;
-  font-size: 13px;
-}
-.messageIndex mark {
-  color: #ffdc94;
-  background: #f4c1611f;
-}
-.messageIndex .row .fill > span {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.messageIndex button[aria-pressed='true'],
 .speech .who button[aria-pressed='true'] {
   color: #ffdc94;
 }

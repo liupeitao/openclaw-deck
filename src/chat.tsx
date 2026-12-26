@@ -1,3 +1,6 @@
+import { TaskDock } from './taskDock'
+import { PanelRightOpen } from 'lucide-react'
+import { AgentPicker } from './agentPicker'
 import { SessionRail, type RailProps } from './sessionRail'
 import { Portrait } from './visor'
 import { download } from './sessionActions'
@@ -10,6 +13,7 @@ import { AttachmentShelf, DraftFiles, FileStrip, readUpload } from './attachment
 import './conversation.css'
 import { HistoryDialog, type PathTarget } from './rewind'
 import { Bookmark, Search, Rewind } from 'lucide-react'
+import { useMessageSearch } from './findInChat'
 import { MessageIndex, markOf, useReading } from './readerIndex'
 import { TicketActions } from './station'
 import type { TurnQueue } from './turnQueue'
@@ -28,7 +32,7 @@ import {
 } from 'react'
 import { Rich, ToolGroup, FilePreview } from './content'
 import { Chooser, depth, type Pick, type Choice } from './chooser'
-import { ChevronDown, Cpu, BrainCircuit, UserRound } from 'lucide-react'
+import { ChevronDown, Cpu, BrainCircuit } from 'lucide-react'
 import {
   ChevronLeft,
   ChevronRight,
@@ -188,6 +192,7 @@ export function Chat({
   outbox: () => void
 }) {
   const { agent, session: s } = thread
+  const [details, showDetails] = useState(false)
   const [drawer, openDrawer] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
   function treeFocus() {
@@ -233,30 +238,7 @@ export function Chat({
     }
   })
   const [turn, focusTurn] = useState<number | null>(restore?.turn ?? null)
-  const [indexOpen, find] = useState(false)
   const reading = useReading((s?.id || 'new') + '.' + s?.generation, queue.privateMode)
-  const [destination, reveal] = useState<{ index: number }>()
-  function jumpTo(m: Msg) {
-    find(false)
-    const index = messages.indexOf(m)
-    reveal({ index })
-    const n = messages.slice(0, index + 1).filter((x) => x.role === 'user').length - 1
-    sticky.current = false
-    setFollow(false)
-    if (n < 0) expand(messages.length)
-    focusTurn(n < 0 ? null : n)
-    requestAnimationFrame(() => {
-      const el = scroller.current
-      el?.focus({ preventScroll: true })
-      const target = el?.querySelector<HTMLElement>('[data-index="' + index + '"]')
-      reveal(undefined)
-      target?.scrollIntoView({ block: 'center' })
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-        target?.animate([{ backgroundColor: '#39e4e53b' }, { backgroundColor: 'transparent' }], {
-          duration: 1500,
-        })
-    })
-  }
   const pages = useRef(0)
   const located = useRef(restore?.turn != null)
   useEffect(() => {
@@ -305,6 +287,7 @@ export function Chat({
   }, [suspended, loading])
   const lastReq = useRef({ key: '', text: '', id: '' }),
     creating = useRef('')
+  const actorButton = useRef<HTMLButtonElement>(null)
   const [picker, showPicker] = useState<Pick>(),
     [file, setFile] = useState('')
   const [picked, showPicked] = useState<File>()
@@ -322,6 +305,16 @@ export function Chat({
   const [catalogError, setCatalogError] = useState(''),
     [listing, setListing] = useState(false),
     [follow, setFollow] = useState(restore?.top == null)
+  const [renderCount, expand] = useState(restore?.renderCount ?? 12)
+  const { indexOpen, openIndex, cancelIndex, jumpTo, destination } = useMessageSearch({
+    log: scroller,
+    sticky,
+    messages,
+    turn,
+    focusTurn,
+    follow: setFollow,
+    expand,
+  })
   const base = s || agent
   const chosen = models.find((m) => m.id === model)
   const levels = chosen?.levels || base.levels || []
@@ -334,11 +327,8 @@ export function Chat({
       id === 'openai' ? agent.modelId?.startsWith('openai/') : agent.runtime === 'codex',
     )
   const thought = thinking || chosen?.thinking || base.thinking
-  const items: Record<Pick, Choice[]> = {
+  const items: Record<Exclude<Pick, 'agent'>, Choice[]> = {
     permission: permissions,
-    agent: agents
-      .filter((a) => !isEngineer(a.id))
-      .map((a) => ({ id: a.id, label: a.name, detail: a.id + ' · ' + (a.model || '默认模型') })),
     model: [
       { id: '', label: '保持当前模型', detail: base.modelId || base.model || '网关默认' },
       ...models.map((m) => ({
@@ -378,10 +368,7 @@ export function Chat({
   }, [picker, agent.id, s?.id, s?.generation])
   function choose(id: string) {
     showPicker(undefined)
-    if (picker === 'agent') {
-      const a = agents.find((a) => a.id === id)
-      if (a && a.id !== agent.id) switchAgent(a)
-    } else if (picker === 'model') {
+    if (picker === 'model') {
       chooseModel(id)
       think('')
     } else if (picker === 'permission') {
@@ -514,7 +501,7 @@ export function Chat({
     function key(e: KeyboardEvent) {
       if (
         pathTarget ||
-        indexOpen ||
+        details ||
         document.querySelector(
           'dialog.stationEdit[open],dialog.sessionMenu[open],dialog.groupEditor[open]',
         ) ||
@@ -539,9 +526,10 @@ export function Chat({
       }
       if (s && (e.ctrlKey || e.metaKey) && e.code === 'KeyF' && !e.altKey) {
         e.preventDefault()
-        find(true)
+        if (!e.repeat) openIndex()
         return
       }
+      if (indexOpen) return
       if (e.altKey && e.code === 'ArrowUp') {
         e.preventDefault()
         move(-1)
@@ -612,6 +600,7 @@ export function Chat({
     return () => window.removeEventListener('keydown', key)
   }, [
     suspended,
+    details,
     indexOpen,
     pathTarget,
     pathBlock,
@@ -878,7 +867,6 @@ export function Chat({
     if (scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }
   // Render the visible tail first. Prepend the rest between frames without moving the reader.
-  const [renderCount, expand] = useState(restore?.renderCount ?? 12)
   // One chat stays mounted behind a child panel. If that panel opens a
   // second chat, keep a small snapshot instead of mounting another history.
   useImperativeHandle(snapshot, () => () => ({
@@ -892,10 +880,10 @@ export function Chat({
   }))
   const hidden = turn === null ? Math.max(0, stages.length - renderCount) : 0
   useEffect(() => {
-    if (!hidden || renderCount >= 120) return
+    if (indexOpen || !hidden || renderCount >= 120) return
     const handle = window.setTimeout(() => expand((n) => n + 10), 75)
     return () => window.clearTimeout(handle)
-  }, [hidden, turn])
+  }, [hidden, turn, indexOpen])
   const rows = useMemo(
     () => (turn == null ? stages.slice(hidden) : stages.slice(offsets[current], offsets[current + 1])),
     [turn, stages, hidden, offsets, current],
@@ -1057,6 +1045,7 @@ export function Chat({
     keepLast,
   ])
   function updateFollow(el: HTMLDivElement) {
+    if (indexOpen) return
     // When reading from the keyboard, even one step up should pause live following.
     const threshold = el.matches(':focus-within') ? 4 : 84
     sticky.current = el.scrollHeight - el.scrollTop - el.clientHeight < threshold
@@ -1076,6 +1065,7 @@ export function Chat({
   const stateLabel = s?.title || '新建会话'
   function back() {
     if (drawer) return collapse()
+    if (indexOpen) return cancelIndex()
     if (!posting && s && scroller.current) reading.remember(scroller.current, turn === null && sticky.current)
     if (!posting) close()
   }
@@ -1086,19 +1076,6 @@ export function Chat({
       suspended={suspended}
       onClose={back}
     >
-      {indexOpen && (
-        <MessageIndex
-          messages={messages}
-          marks={reading.marks}
-          last={reading.last}
-          older={!!older}
-          error={error}
-          paging={paging}
-          load={loadOlder}
-          close={() => find(false)}
-          go={jumpTo}
-        />
-      )}
       {drawer && <button className="railShade" tabIndex={-1} aria-label="关闭会话树" onClick={collapse} />}
       <div ref={stage} className={'stage sessionStage' + (drawer ? ' open' : '')} data-busy={!!busy}>
         <button className="backWorld" onClick={back} disabled={posting}>
@@ -1112,7 +1089,6 @@ export function Chat({
           locked={posting || suspended}
           write={write && !isEngineer(agent.id)}
           collapse={collapse}
-          track={tasks}
         />
         <div className="signature">
           <button
@@ -1169,8 +1145,21 @@ export function Chat({
             <h2 className="crop fill" title={stateLabel}>
               {agent.name} <span> / {stateLabel}</span>
             </h2>
+            <button
+              className="ico openDetails"
+              disabled={posting}
+              title="会话详情与任务追踪"
+              onClick={() => showDetails(true)}
+            >
+              <PanelRightOpen size={17} />
+            </button>
             {s && (
-              <button className="ico indexKey" title="检索对话与书签 · Ctrl+F" onClick={() => find(true)}>
+              <button
+                className="ico indexKey"
+                title="检索对话与书签 · Ctrl+F"
+                onClick={openIndex}
+                aria-expanded={indexOpen}
+              >
                 <Search size={16} />
               </button>
             )}
@@ -1236,6 +1225,22 @@ export function Chat({
               <X size={19} />
             </button>
           </div>
+          {indexOpen && (
+            <MessageIndex
+              messages={messages}
+              suspended={suspended}
+              marks={reading.marks}
+              last={reading.last}
+              older={!!older}
+              error={error}
+              paging={paging}
+              load={loadOlder}
+              close={() => cancelIndex()}
+              go={jumpTo}
+              agent={agent.name}
+              size={size}
+            />
+          )}
           <div
             style={{ fontSize: size }}
             className="scroll log"
@@ -1500,8 +1505,16 @@ export function Chat({
             </div>
           )}
           <div className="chatControls">
-            <button onClick={() => showPicker('agent')} title="切换智能体 · Alt A" disabled={posting}>
-              <UserRound />
+            <button
+              ref={actorButton}
+              aria-haspopup="dialog"
+              aria-expanded={picker === 'agent'}
+              aria-keyshortcuts="Alt+A"
+              onClick={() => showPicker('agent')}
+              title="切换智能体 · Alt A"
+              disabled={posting}
+            >
+              <Portrait item={{ agent: agent.id }} agents={agents} />
               <span className="crop">{agent.name}</span>
               <ChevronDown />
             </button>
@@ -1582,6 +1595,9 @@ export function Chat({
           <div className="composer">
             <textarea
               ref={input}
+              onFocus={() => {
+                if (indexOpen) cancelIndex(false)
+              }}
               aria-keyshortcuts="Alt+I"
               autoFocus
               disabled={(restricted && !thread.replaced) || posting}
@@ -1653,30 +1669,49 @@ export function Chat({
           </div>
         </div>
       </section>
+      <TaskDock
+        rail={rail}
+        track={tasks}
+        locked={posting || suspended}
+        session={thread.replaced ? undefined : s}
+        busy={busy}
+        preview={preview}
+        opened={details}
+        close={() => showDetails(false)}
+      />
       {shelf && s && (
         <AttachmentShelf session={s} rows={messages} preview={preview} close={() => listFiles(false)} />
       )}
-      {picker && (
-        <Chooser
-          kind={picker}
-          items={items[picker]}
-          current={
-            picker === 'permission'
-              ? permission
-              : picker === 'agent'
-                ? agent.id
-                : picker === 'model'
-                  ? model
-                  : thinking
-          }
-          choose={choose}
+      {picker === 'agent' ? (
+        <AgentPicker
+          chat
+          anchor={actorButton}
+          agents={agents}
+          current={agent}
           close={() => {
             showPicker(undefined)
             input.current?.focus()
           }}
-          loading={picker === 'model' && listing}
-          error={picker === 'model' ? catalogError : undefined}
+          choose={(next) => {
+            showPicker(undefined)
+            switchAgent(next)
+          }}
         />
+      ) : (
+        picker && (
+          <Chooser
+            kind={picker}
+            items={items[picker]}
+            current={picker === 'permission' ? permission : picker === 'model' ? model : thinking}
+            choose={choose}
+            close={() => {
+              showPicker(undefined)
+              input.current?.focus()
+            }}
+            loading={picker === 'model' && listing}
+            error={picker === 'model' ? catalogError : undefined}
+          />
+        )
       )}
       {file && (s || picked) && (
         <FilePreview

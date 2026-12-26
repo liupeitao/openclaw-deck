@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, Cpu, Users, Shield, BrainCircuit } from 'lucide-react'
+import { Check, Cpu, Shield, BrainCircuit } from 'lucide-react'
 import { Modal, SearchBox, Empty } from './ui'
 import { matches } from './api'
 
@@ -27,7 +27,7 @@ export function Chooser({
   loading,
   error,
 }: {
-  kind: Pick
+  kind: Exclude<Pick, 'agent'>
   items: Choice[]
   current: string
   choose: (key: string) => void
@@ -37,11 +37,11 @@ export function Chooser({
 }) {
   const [q, set] = useState('')
   const rows = items.filter((i) => matches(q, i.label, i.id, i.detail))
-  const Icon = { agent: Users, model: Cpu, permission: Shield, thinking: BrainCircuit }[kind]
+  const Icon = { model: Cpu, permission: Shield, thinking: BrainCircuit }[kind]
   return (
     <Modal
       title={
-        { agent: '切换智能体 · 新会话', model: '会话模型', permission: '本会话权限', thinking: '思考等级' }[
+        { model: '会话模型', permission: '本会话权限', thinking: '思考等级' }[
           kind
         ]
       }

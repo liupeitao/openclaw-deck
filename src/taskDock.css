@@ -1,0 +1,315 @@
+.taskDock {
+  min-width: 0;
+  align-self: start;
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid #86d4ff4a;
+  border-radius: 20px;
+  box-shadow: 0 12px 40px #0003;
+  color: #d5e9fa;
+  background: linear-gradient(150deg, #112f48fa, #071a2efa);
+  scrollbar-width: thin;
+}
+@media (min-width: 1280px) {
+  dialog.chat[open] > .inner:has(> .taskDock),
+  dialog.vault[open] .vaultDeck.sessionsDesk {
+    --column-gap: clamp(14px, 1.15vw, 24px);
+    grid-template-columns: clamp(280px, 20vw, 368px) minmax(0, 1120px) clamp(260px, 19vw, 344px);
+    padding-inline: var(--column-gap);
+    gap: var(--column-gap);
+  }
+  .chat[open] .speechTitle .openDetails,
+  .vaultTitle .openDetails {
+    display: none;
+  }
+}
+@media (max-width: 1279.98px) {
+  .vaultDeck.sessionsDesk > .taskDock {
+    display: none;
+  }
+}
+dialog.taskSheet {
+  width: min(390px, 96vw);
+}
+.taskSheet .taskDock {
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  min-height: 0;
+}
+.taskDock .railTracking:first-child {
+  border-top: 0;
+}
+.taskDock .railTracking > button {
+  min-height: 52px;
+  padding-inline: 16px;
+  white-space: nowrap;
+  gap: 6px;
+}
+.taskDock .railTracking > button:hover {
+  background: #315c7b50;
+}
+.taskDock .railTracking .missionRows {
+  max-height: none;
+  overflow: visible;
+}
+.taskDock .railTracking .missionRow {
+  padding: 10px 12px;
+}
+.taskDock .railTracking .missionRow:last-child {
+  margin-bottom: 5px;
+}
+.taskDock .railTracking .missionInfo {
+  min-width: 0;
+}
+.sessionContext {
+  font-size: 14px;
+  padding: 7px 16px 3px;
+  --hairline: 1px solid #a1d5fe21;
+  --dim: #99b9d1;
+  --aqua: #78e3fa;
+}
+.sessionContext .contextHeader,
+.sessionContext h3,
+.sessionContext summary,
+.sessionContext .contextChild,
+.contextFiles button,
+.contextFiles > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sessionContext .contextHeader {
+  height: 42px;
+}
+.sessionContext .contextHeader strong {
+  font-size: 15px;
+  color: #e4f7ff;
+  letter-spacing: 0.03em;
+}
+.sessionContext .contextHeader button {
+  margin-left: auto;
+  color: var(--dim);
+  margin-right: -6px;
+}
+.sessionContext > small {
+  display: block;
+  padding: 0 0 15px;
+  color: var(--dim);
+}
+.sessionContext > section,
+.contextOutputs {
+  border-top: var(--hairline);
+  padding: 13px 0;
+}
+.sessionContext h3,
+.contextOutputs summary {
+  margin: 0 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #aac9df;
+}
+.sessionContext h3 > span,
+.contextOutputs summary > span {
+  color: #81dff8;
+  font: 12px var(--mono);
+}
+.contextPlan h3 > span {
+  margin-left: auto;
+}
+.sessionContext details {
+  border-bottom: 0;
+}
+.sessionContext summary {
+  line-height: 1.55;
+  color: #bed9ef;
+  cursor: pointer;
+  list-style: none;
+  padding-block: 2px;
+}
+.sessionContext summary::-webkit-details-marker {
+  display: none;
+}
+.sessionContext summary svg:last-child {
+  color: var(--dim);
+}
+.sessionContext details[open] summary svg:last-child {
+  transform: rotate(90deg);
+}
+.sessionContext summary:hover {
+  color: #f2fcff;
+}
+.contextChanges {
+  padding: 0 0 12px;
+}
+.contextChanges summary > svg:first-child {
+  color: var(--aqua);
+}
+.contextFiles {
+  max-height: 180px;
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.contextFiles > div {
+  font-size: 12px;
+  line-height: 1.55;
+  padding: 5px 0;
+}
+.contextFiles > div > span:first-child {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.lines {
+  display: flex;
+  gap: 6px;
+  margin-left: auto;
+  font: 12px var(--mono);
+  white-space: nowrap;
+}
+.lines span:first-child,
+.sessionContext .mint {
+  color: #74e9bc;
+}
+.lines span:last-child,
+.sessionContext .problem {
+  color: #ff979a;
+}
+.sessionContext .gold {
+  color: #ffd288;
+}
+.contextOutputs summary {
+  margin: 0;
+}
+.contextOutputs[open] summary {
+  margin-bottom: 6px;
+}
+.contextOutputs button,
+.sessionContext .contextChild {
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+  min-height: 32px;
+  border-radius: 7px;
+  justify-content: flex-start;
+  padding: 4px 0;
+  color: #cee3f6;
+}
+.contextOutputs button:hover,
+.contextChild:hover {
+  background: #2c5a7b65;
+  color: white;
+}
+.contextOutputs button svg {
+  width: 16px;
+  height: 16px;
+  color: #90c7ef;
+  flex: none;
+}
+.contextBot {
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 8px;
+  color: #94c5ff;
+  background: #4f9bd329;
+}
+.contextBot.tone1 {
+  color: #bfa5ff;
+  background: #b89aff22;
+}
+.contextBot.tone2 {
+  color: #83f0d7;
+  background: #80e6dc1c;
+}
+.contextBot.tone3 {
+  color: #ffcb90;
+  background: #ffd18e1c;
+}
+.contextBot svg + svg {
+  position: absolute;
+  right: -3px;
+  bottom: -1px;
+  color: #7affcd;
+  background: #0b2739;
+  border-radius: 50%;
+  stroke-width: 3;
+}
+.contextChild time,
+.contextChild small,
+.sessionContext .contextHeader span {
+  font: 11px var(--mono);
+  color: var(--dim);
+  white-space: nowrap;
+}
+.sessionContext .working {
+  color: var(--aqua);
+}
+.contextMore {
+  font-size: 12px;
+  color: var(--aqua);
+  padding: 4px 0;
+}
+.contextPlan p {
+  max-height: 12em;
+  overflow: auto;
+  font-size: 13px;
+  line-height: 1.65;
+  margin: 8px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.contextPlan ol {
+  padding: 0;
+  margin: 6px 0 0;
+  list-style: none;
+}
+.contextPlan li {
+  position: relative;
+  padding: 5px 0 5px 25px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+}
+.contextPlan li svg {
+  position: absolute;
+  left: 1px;
+  top: 8px;
+  width: 15px;
+  height: 15px;
+  color: var(--dim);
+}
+.contextPlan li:not(:last-child):before {
+  content: '';
+  position: absolute;
+  top: 26px;
+  bottom: -5px;
+  left: 8px;
+  border-left: 1px solid #82c5fc4f;
+}
+.contextPlan li.completed {
+  color: #9cbdd3;
+}
+.contextPlan .completed svg {
+  color: #71e5bd;
+}
+.contextPlan li.in_progress,
+.contextPlan .in_progress svg {
+  color: #7feaff;
+}
+.contextPlan .in_progress {
+  font-weight: 600;
+}
+@media (min-width: 1280px) and (max-width: 1499px) {
+  .sessionsDesk .vaultTabs button {
+    font-size: 13px;
+    gap: 4px;
+  }
+  .sessionsDesk .vaultTabs button kbd {
+    font-size: 10px;
+  }
+}

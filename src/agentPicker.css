@@ -1,0 +1,203 @@
+.rosterPick .rosterTrigger {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 6px;
+  min-width: 0;
+  flex: 1;
+  max-width: clamp(240px, 22vw, 400px);
+  border-radius: 10px;
+  color: #e2f5ff;
+}
+.rosterPick .rosterTrigger strong {
+  font-size: 14px;
+  text-align: left;
+  flex: 1;
+}
+.rosterPick .rosterTrigger kbd {
+  font-size: 10px;
+  white-space: nowrap;
+  color: #b5cfe4;
+}
+.rosterPick .rosterTrigger svg {
+  flex: none;
+  width: 15px;
+  color: #98c2de;
+}
+.rosterPick .rosterTrigger:is(:hover, [aria-expanded='true']) {
+  background: #23557a;
+}
+.rosterTrigger .opticPortrait,
+.chatControls button > .opticPortrait {
+  width: 32px;
+  flex: none;
+}
+.chatControls button > .opticPortrait {
+  width: 23px;
+}
+.sessionsDesk .rosterPick {
+  gap: 2px;
+}
+dialog.chooser.agentPicker {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  animation: none;
+  max-width: calc(100vw - 20px);
+  max-height: calc(100dvh - 20px);
+}
+dialog.chooser.agentPicker::backdrop {
+  background: #020c1f60;
+  backdrop-filter: none;
+}
+dialog.agentPicker > .inner {
+  height: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid #609fc4a3;
+  box-shadow: 0 20px 56px #0008;
+  background: linear-gradient(150deg, #14344d, #081d31 75%);
+}
+.agentPicker .bar {
+  flex: none;
+  height: 48px;
+  padding: 0 14px 0 18px;
+  border: none;
+  gap: 9px;
+}
+.agentPicker .bar .accent {
+  background: #74e7f9;
+  box-shadow: none;
+  height: 15px;
+}
+.agentPicker .bar h2 {
+  font-size: 15px;
+}
+.agentPicker .tools {
+  padding: 0 14px 10px;
+  flex: none;
+}
+.agentPicker .tools .search {
+  font-size: 14px;
+  height: 39px;
+  border-radius: 10px;
+  background: #0516298a;
+}
+.agentPicker .tools input {
+  font-size: 14px;
+}
+.agentPicker .scroll.list {
+  padding: 0 9px 5px;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.agentPicker .list button.row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 11px;
+  padding: 7px 12px;
+  min-height: 58px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+}
+.agentPicker .row[aria-current='true'] {
+  background: #18476585;
+}
+.agentPicker .list button.row:hover {
+  background: #204666;
+}
+.agentPicker .list button.row.keyActive {
+  background: linear-gradient(100deg, #20546e, #164262);
+  border-color: #6bcfe396;
+  outline: none;
+}
+.agentPicker .row .fill {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+  min-width: 0;
+}
+.agentPicker .row strong.crop,
+.agentPicker .row small.crop {
+  display: block;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agentPicker .row strong {
+  font-size: 15px;
+  color: #edfbff;
+}
+.agentPicker .row small {
+  font: 12px var(--mono);
+  color: #a0bdd3;
+}
+.rosterIcon {
+  flex: none;
+  width: 42px;
+  height: 42px;
+  border: 1px solid #8cc9ff3a;
+  border-radius: 13px;
+  background: radial-gradient(ellipse at 50% 85%, #43809e55, #0514277a);
+}
+.rosterIcon .opticPortrait {
+  width: 100%;
+  display: block;
+}
+.rosterHere {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  color: #80efda;
+  font-size: 12px;
+}
+.agentPicker .row > svg {
+  visibility: hidden;
+}
+.agentPicker .row.keyActive > svg {
+  visibility: visible;
+  color: #75ebff;
+}
+.rosterHint {
+  border-top: 1px solid #7dbfe82e;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  padding: 10px 15px;
+  color: #a3bfd5;
+}
+.rosterHint span {
+  margin-right: auto;
+}
+.rosterHint kbd {
+  font: 11px var(--mono);
+  padding: 2px 5px;
+}
+@media (max-width: 960px), (max-aspect-ratio: 81/100) {
+  .rosterPick .rosterTrigger kbd,
+  .rosterPick .rosterTrigger .opticPortrait {
+    display: none;
+  }
+  .rosterPick .rosterTrigger strong {
+    text-align: center;
+    font-size: 13px;
+  }
+}
+@media (max-height: 390px) {
+  .agentPicker .bar,
+  .rosterHint {
+    display: none;
+  }
+  .agentPicker .tools {
+    padding-top: 10px;
+  }
+}
