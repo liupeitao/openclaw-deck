@@ -114,16 +114,18 @@ export function useHistory(
   const messages = useMemo(() => (sent?.length ? [...(recorded || []), ...sent] : recorded), [recorded, sent])
   const older = current?.messages ? current.older : cached?.value.older
   const [paging, page] = useState(false)
+  const [pageError, failPage] = useState('')
   const pending = useRef(false)
-  async function loadOlder() {
+  async function loadOlder(beforePrepend?: () => void) {
     if (!older || pending.current || !id) return
     pending.current = true
     page(true)
-    warn('')
+    failPage('')
     const active = generation.current
     try {
       const data = await api<History>('history', { id, generation: s?.generation, ...older })
       if (active !== generation.current) return
+      beforePrepend?.()
       set((prev) =>
         prev.key === key
           ? {
@@ -140,7 +142,7 @@ export function useHistory(
       if (/会话已切换|无权|拒绝|forbidden|unauthorized/i.test(msg)) {
         historyReads.drop(key)
         set({ key, error: msg })
-      } else warn('无法读取更早记录 · ' + msg)
+      } else failPage('无法读取更早记录 · ' + msg)
     } finally {
       pending.current = false
       page(false)
@@ -151,6 +153,7 @@ export function useHistory(
   const generation = useRef(0)
   const forced = useRef(false)
   function refresh() {
+    failPage('')
     warn('')
     generation.current++
     forced.current = true
@@ -291,8 +294,12 @@ export function useHistory(
     messages: messages || empty,
     loading: !!id && !submitting && !messages && !historyError,
     syncing: !!messages && (!current || !!current.syncing),
+    pageError,
     error:
-      error || (historyError && messages ? '更新失败，显示上次记录 · ' + historyError : historyError) || '',
+      error ||
+      pageError ||
+      (historyError && messages ? '更新失败，显示上次记录 · ' + historyError : historyError) ||
+      '',
     settled: current?.settled,
     refresh,
     append,

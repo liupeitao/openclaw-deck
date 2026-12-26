@@ -216,6 +216,7 @@ export function Chat({
     messages,
     older,
     paging,
+    pageError,
     loadOlder,
     loading,
     syncing,
@@ -618,6 +619,7 @@ export function Chat({
     travel,
     older,
     paging,
+    renderCount,
     s?.permissionPending,
     waiting.length,
   ])
@@ -1010,24 +1012,61 @@ export function Chat({
     permission,
     queue.privateMode,
   ])
-  const anchor = useRef<number | undefined>(undefined)
-  function earlier() {
-    if (!older || paging) return
+  const lastTop = useRef(0)
+  const touchY = useRef<number | undefined>(undefined)
+  const anchor = useRef<{ row: HTMLElement | null; top: number; bottom: number } | undefined>(undefined)
+  function rememberPosition() {
     const el = scroller.current
-    if (el) anchor.current = el.scrollHeight - el.scrollTop
+    if (!el?.clientHeight || sticky.current) return
+    // Prepending can also regroup tool calls. Keep the existing message in place
+    // even if the live reply at the other end grows while the request is pending.
+    const row = el.querySelector<HTMLElement>(':scope > [data-mark]')
+    anchor.current = {
+      row,
+      top: row ? row.getBoundingClientRect().top - el.getBoundingClientRect().top : 0,
+      bottom: el.scrollHeight - el.scrollTop,
+    }
+  }
+  function earlier() {
+    if (!scroller.current || paging || (!hidden && !older)) return
     sticky.current = false
     setFollow(false)
     focusTurn(null)
+    if (hidden) {
+      rememberPosition()
+      expand(stages.length)
+      return
+    }
     expand(Number.MAX_SAFE_INTEGER)
-    void loadOlder()
+    // Measure just before the DOM changes, not on every scroll while waiting.
+    void loadOlder(rememberPosition)
+  }
+  function atStart() {
+    if (
+      turn !== null ||
+      suspended ||
+      indexOpen ||
+      destination ||
+      loading ||
+      paging ||
+      pageError ||
+      thread.replaced ||
+      (thread.turn && !located.current)
+    )
+      return
+    earlier()
   }
   useLayoutEffect(() => {
     const el = scroller.current
-    if (!paging && anchor.current != null && el) {
-      el.scrollTop = el.scrollHeight - anchor.current
-      anchor.current = undefined
-    }
-  }, [paging, messages])
+    const saved = anchor.current
+    if (paging || !saved) return
+    anchor.current = undefined
+    if (!el || sticky.current || suspended || indexOpen || destination || turn !== null) return
+    if (saved.row && el.contains(saved.row)) {
+      el.scrollTop += saved.row.getBoundingClientRect().top - el.getBoundingClientRect().top - saved.top
+    } else el.scrollTop = el.scrollHeight - saved.bottom
+    lastTop.current = el.scrollTop
+  }, [paging, messages, hidden])
   const followTail = useCallback(() => {
     if (sticky.current && scroller.current) scroller.current.scrollTop = scroller.current.scrollHeight
   }, [])
@@ -1248,14 +1287,56 @@ export function Chat({
             aria-label="对话记录"
             aria-keyshortcuts="Alt+L j k d u t Shift+t [ ]"
             onKeyDown={(e) => {
-              readChat(e.nativeEvent, e.currentTarget)
-              if (e.nativeEvent.defaultPrevented) updateFollow(e.currentTarget)
+              const el = e.currentTarget
+              const atTop = el.scrollTop <= 0
+              readChat(e.nativeEvent, el)
+              if (e.nativeEvent.defaultPrevented) updateFollow(el)
+              if (
+                atTop &&
+                !e.altKey &&
+                !e.metaKey &&
+                !e.ctrlKey &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing &&
+                ['k', 'u', 'ArrowUp', 'PageUp', 'Home'].includes(e.key) &&
+                !(e.target as HTMLElement).closest('pre')
+              )
+                atStart()
             }}
             ref={scroller}
             onLoadCapture={(e) => {
               if (e.target instanceof HTMLImageElement) followTail()
             }}
-            onScroll={(e) => updateFollow(e.currentTarget)}
+            onScroll={(e) => {
+              const el = e.currentTarget
+              const up = el.scrollTop < lastTop.current
+              lastTop.current = el.scrollTop
+              updateFollow(el)
+              if (up && el.scrollTop <= 16) atStart()
+            }}
+            onWheel={(e) => {
+              if (
+                e.deltaY < 0 &&
+                !e.ctrlKey &&
+                e.currentTarget.scrollTop <= 0 &&
+                !(e.target as HTMLElement).closest('pre')
+              )
+                atStart()
+            }}
+            onTouchStart={(e) => {
+              touchY.current = e.touches[0]?.clientY
+            }}
+            onTouchMove={(e) => {
+              if (
+                touchY.current != null &&
+                e.touches.length === 1 &&
+                e.touches[0].clientY - touchY.current > 16 &&
+                e.currentTarget.scrollTop <= 0
+              ) {
+                touchY.current = undefined
+                atStart()
+              }
+            }}
           >
             {posting && !messages.length && !busy ? (
               <Empty loading>正在发送…</Empty>
@@ -1332,15 +1413,21 @@ export function Chat({
                 </div>
               )
             )}
-            {older && !hidden && turn === null && (
-              <button className="olderMessages fetchOlder" onClick={earlier} disabled={paging}>
-                {paging ? '正在读取…' : '加载更早记录 · Alt PageUp'}
-              </button>
-            )}
-            {hidden > 0 && (
-              <button className="olderMessages" onClick={() => expand(stages.length)}>
-                显示更早的 {hidden} 条记录
-              </button>
+            {older && turn === null && !indexOpen && (paging || pageError) && (
+              <div className="readingOlder" role="status">
+                {paging ? (
+                  '正在加载更早记录…'
+                ) : (
+                  <button
+                    onClick={() => {
+                      scroller.current?.focus({ preventScroll: true })
+                      earlier()
+                    }}
+                  >
+                    加载失败，点击重试
+                  </button>
+                )}
+              </div>
             )}
             {historyRows}
             {isEnd &&

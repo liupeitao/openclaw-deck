@@ -31,6 +31,7 @@ CHROME=/opt/google/chrome/chrome npm run bench:render
 CHROME=/opt/google/chrome/chrome FFMPEG=/usr/bin/ffmpeg npm run reading
 CHROME=/opt/google/chrome/chrome npm run keyboard
 CHROME=/opt/google/chrome/chrome npm run conversation
+CHROME=/opt/google/chrome/chrome npm run history-scroll
 CHROME=/opt/google/chrome/chrome npm run session-rail
 CHROME=/opt/google/chrome/chrome npm run side-panels
 CHROME=/opt/google/chrome/chrome npm run first-turn
@@ -53,6 +54,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 ```
 
 ## 验证范围
+
+[历史翻页验证](../evidence/deck-6.6.2.md)使用[浏览器用例](../tests/history-scroll.mjs)检查顶部自动加载、等待期间继续滚动、网络中断重试、重叠消息、末页和触屏上翻。
 
 [归档与右栏验证](../evidence/deck-6.6.1.md)使用[浏览器用例](../tests/side-panels.mjs)单独延迟文件变更，检查其余内容能否先显示，更新进度是否重复读取其他数据。还覆盖切换会话、归档分组、分页失败重试和窄屏选择分类。
 

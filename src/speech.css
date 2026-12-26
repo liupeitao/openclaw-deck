@@ -784,13 +784,23 @@ main:has(.companion) .atGate {
     padding: 3px 6px;
   }
 }
-.speech .olderMessages {
-  display: flex;
-  margin: 0 auto 10px;
-  padding: 6px 12px;
+.speech .log {
+  position: relative;
+}
+.speech .readingOlder {
+  position: absolute;
+  inset: 3px 0 auto;
+  pointer-events: none;
   color: #90d9f9;
-  border-radius: 8px;
-  font-size: 13px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 18px;
+}
+.speech .readingOlder button {
+  pointer-events: auto;
+  padding: 0 12px;
+  font: inherit;
+  color: #ffd096;
 }
 .engineerTag {
   display: inline-flex;

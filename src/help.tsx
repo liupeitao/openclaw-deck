@@ -58,7 +58,7 @@ const buildGroups = (engineer: string) => [
       ['Alt A', '切换智能体'],
       ['Alt M · Alt T', '切换模型、思考等级'],
       ['Alt P', '会话权限，确认后更改'],
-      ['Alt PageUp', '载入更早的会话记录'],
+      ['Alt PageUp', '提前加载上一页，滚到顶部也会自动加载'],
       ['Ctrl / ⌘ Enter', '运行时改用另一种发送方式'],
       ['/steer · /queue', '补充当前任务、排队到下一轮'],
       ['/branch · /sessions', '创建子会话、切换会话'],
