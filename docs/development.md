@@ -32,6 +32,7 @@ CHROME=/opt/google/chrome/chrome FFMPEG=/usr/bin/ffmpeg npm run reading
 CHROME=/opt/google/chrome/chrome npm run keyboard
 CHROME=/opt/google/chrome/chrome npm run conversation
 CHROME=/opt/google/chrome/chrome npm run session-rail
+CHROME=/opt/google/chrome/chrome npm run side-panels
 CHROME=/opt/google/chrome/chrome npm run first-turn
 CHROME=/opt/google/chrome/chrome npm run rewind
 CHROME=/opt/google/chrome/chrome npm run attachments
@@ -52,6 +53,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 ```
 
 ## 验证范围
+
+[归档与右栏验证](../evidence/deck-6.6.1.md)使用[浏览器用例](../tests/side-panels.mjs)单独延迟文件变更，检查其余内容能否先显示，更新进度是否重复读取其他数据。还覆盖切换会话、归档分组、分页失败重试和窄屏选择分类。
 
 [会话详情与搜索验证](../evidence/deck-6.6.0.md)覆盖三栏布局、角色切换和对话内检索。[会话详情测试](../tests/session-context.test.mjs)检查分组与版本隔离。用 `npm run conversation` 验证查找历史、预览与取消，用 `npm run work` 验证折叠内容与异步代码着色，用 `npm run session-rail` 验证左右栏、表格定位、输入法和移动端。
 

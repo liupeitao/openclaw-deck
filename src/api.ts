@@ -139,27 +139,32 @@ try {
 } catch {}
 const headers = () => ({ 'Content-Type': 'application/json', Authorization: 'Bearer ' + ticket })
 export const responseTiming = new WeakMap<object, { total: number; server: number }>()
-export async function api<T = any>(action: string, params: object = {}): Promise<T> {
-  const start = performance.now()
+async function post(action: string, params: object, signal?: AbortSignal) {
+  const timeout = AbortSignal.timeout(
+    action === 'academy'
+      ? 55000
+      : action === 'compact' || (action === 'send' && 'attachments' in params)
+        ? 125000
+        : 24000,
+  )
   const res = await fetch('/api/' + action, {
     method: 'POST',
     headers: headers(),
     credentials: 'omit',
     redirect: 'error',
     body: JSON.stringify(params),
-    signal: AbortSignal.timeout(
-      action === 'academy'
-        ? 55000
-        : action === 'compact' || (action === 'send' && 'attachments' in params)
-          ? 125000
-          : 24000,
-    ),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   })
   if (res.status === 401) {
     clearReads()
     throw new Error('入口已过期，请重新运行启动器')
   }
   if (res.status === 413) throw Error('附件超过发送上限，请减小文件或分开发送')
+  return res
+}
+export async function api<T = any>(action: string, params: object = {}): Promise<T> {
+  const start = performance.now()
+  const res = await post(action, params)
   const result = await res.json()
   if (result && typeof result === 'object')
     responseTiming.set(result, {
@@ -168,7 +173,9 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     })
   if (!res.ok) throw new Error(result.error || '请求被拒绝，请刷新页面')
   if (
-    ['send', 'relay', 'abort', 'compact', 'permission', 'group', 'rename', 'archive', 'delete'].includes(action) &&
+    ['send', 'relay', 'abort', 'compact', 'permission', 'group', 'rename', 'archive', 'delete'].includes(
+      action,
+    ) &&
     'id' in params &&
     typeof params.id === 'string'
   )
@@ -178,6 +185,37 @@ export async function api<T = any>(action: string, params: object = {}): Promise
   if (action === 'create') expireLists(result?.agent, result?.id)
   return result
 }
+export async function readContext<T>(
+  ref: { id: string; generation?: string },
+  parts: string[],
+  signal: AbortSignal,
+  receive: (part: string, data: T | undefined) => void,
+) {
+  const res = await post('sessioncontext', { ...ref, parts, stream: true }, signal)
+  if (!res.ok || !res.body) throw Error('会话详情不可用')
+  if (!res.headers.get('Content-Type')?.includes('application/x-ndjson')) {
+    // A Deck service started before the upgrade returns the complete card.
+    const all = await res.json()
+    for (const part of parts) receive(part, all.unavailable ? undefined : all)
+    return
+  }
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader()
+  let buffer = ''
+  const remaining = new Set(parts)
+  while (true) {
+    const chunk = await reader.read()
+    if (chunk.done) throw Error('会话详情读取中断')
+    const lines = (buffer + chunk.value).split('\n')
+    buffer = lines.pop() || ''
+    for (const line of lines) {
+      const packet = JSON.parse(line)
+      if (packet.done && !remaining.size) return
+      if (!remaining.delete(packet.part)) throw Error('会话已切换或不可用')
+      receive(packet.part, packet.data)
+    }
+  }
+}
+
 function pathChanged(id: string, agent?: string) {
   invalidateSession(id, agent)
   window.dispatchEvent(new CustomEvent('deck-transcript', { detail: id }))
@@ -225,7 +263,7 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
           if (piece.startsWith('event: change')) {
             const change = JSON.parse(piece.split('\ndata: ')[1])
             if (change.progress && change.id) {
-              lists.drop('sessioncontext:' + change.id + ':')
+              lists.drop('sessioncontext:' + change.id + ':plan:')
               window.dispatchEvent(new Event('deck-progress-' + change.id))
               continue
             }

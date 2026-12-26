@@ -96,9 +96,37 @@ export async function serve({ board, port, root, logReader = () => [], idle = 0 
       active = Date.now()
       if (path === '/api/audit') return end(200, { entries: logReader() })
       if (!/^\/api\/[a-z]+$/.test(path)) return end(404)
+      // One connection for all four independent sections. Older clients still
+      // receive one JSON object. No session details are broadcast on the event bus.
+      if (path === '/api/sessioncontext' && body?.stream === true) {
+        const send = (packet) => {
+          if (res.destroyed || res.writableEnded) return
+          if (!res.headersSent) res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' })
+          res.write(JSON.stringify(packet) + '\n')
+        }
+        try {
+          await board.handle('sessioncontext', body, send)
+          send({ done: true })
+        } catch (error) {
+          if (!res.headersSent) throw error
+          send({ invalid: true })
+        }
+        res.end()
+        return
+      }
       const started = performance.now()
       const data = await board.handle(path.slice(5), body)
-      if (['/api/project','/api/academy', '/api/agentpage', '/api/skills', '/api/arsenal', '/api/dossier', '/api/snapshot'].includes(path)) {
+      if (
+        [
+          '/api/project',
+          '/api/academy',
+          '/api/agentpage',
+          '/api/skills',
+          '/api/arsenal',
+          '/api/dossier',
+          '/api/snapshot',
+        ].includes(path)
+      ) {
         const json = JSON.stringify(data)
         let bytes = json
         if (json.length > 4096 && /\bgzip\b/.test(req.headers['accept-encoding'] || '')) {

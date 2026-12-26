@@ -1,49 +1,71 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from './api'
 import { lists, agentPrefix } from './cache'
 import { pageKey, type SessionPage } from './sessionSearch'
 
-type GroupPage = { groups: string[]; next: number | null }
+type GroupPage = { groups: string[]; next: number | null; incomplete?: boolean }
+type Catalog = { agent: string; names: string[]; loading: boolean; failed: boolean }
 
-// Share the normal first-page request with the session list. A filtered page
-// must never become the source of the entire group catalog.
-export function useAgentGroups(agent: string | undefined, revision = 0) {
-  const [catalog, set] = useState<{ agent: string; names: string[] }>()
+// Share the unfiltered first page with the list. Archive and normal catalogs
+// have independent caches, including when a group name occurs in both.
+export function useAgentGroups(agent: string | undefined, revision = 0, archived = false) {
+  const [catalog, set] = useState<Catalog>()
+  const last = useRef(revision)
   useEffect(() => {
+    const ttl = last.current === revision ? 10000 : 0
+    last.current = revision
     if (!agent) {
       set(undefined)
       return
     }
     const owner = agent
     let disposed = false
-    async function read() {
-      const params = { agent: owner, filter: '', search: '', offset: 0 }
-      const first = await lists.read(pageKey(params), () => api<SessionPage>('agentpage', params), 10000)
-      if (disposed) return
-      const names = new Set<string>()
-      for (const row of first.sessions) {
-        if (row.agent === owner && row.group && !row.archived) names.add(row.group)
+    const names = new Set<string>()
+    const filter = archived ? 'archived' : ''
+    async function fullPage(offset: number): Promise<GroupPage> {
+      const params = { agent: owner, filter, search: '', offset }
+      const page = await lists.read(pageKey(params), () => api<SessionPage>('agentpage', params), ttl)
+      const groups = page.sessions.flatMap((row) =>
+        row.agent === owner && !!row.archived === archived && row.group ? [row.group] : [],
+      )
+      return { groups, next: page.next, incomplete: page.incomplete }
+    }
+    async function tail(offset: number) {
+      const key = agentPrefix(owner) + 'groups:' + filter + ':' + offset
+      try {
+        return await lists.read(
+          key,
+          () => api<GroupPage>('agentgroups', { agent: owner, offset, archived }),
+          ttl,
+        )
+      } catch (error) {
+        if (!disposed && error instanceof Error && error.message.includes('不支持的操作'))
+          return fullPage(offset)
+        throw error
       }
-      set({ agent: owner, names: [...names] })
-      let offset = first.next
-      while (offset != null && offset > 0) {
-        const request = { agent: owner, offset }
-        const key = agentPrefix(owner) + 'groups:' + offset
-        const page: GroupPage = await lists.read(key, () => api<GroupPage>('agentgroups', request), 10000)
+    }
+    async function read() {
+      set({ agent: owner, names: [], loading: true, failed: false })
+      let offset = 0
+      for (;;) {
+        const page = await (offset === 0 ? fullPage(offset) : tail(offset))
         if (disposed) return
         for (const name of page.groups) names.add(name)
-        set({ agent: owner, names: [...names] })
-        if (page.next == null || page.next <= offset) break
+        const failed =
+          !!page.incomplete ||
+          (page.next != null &&
+            (!Number.isSafeInteger(page.next) || page.next <= offset || page.next >= 100000))
+        set({ agent: owner, names: [...names], loading: !failed && page.next != null, failed })
+        if (failed || page.next == null) return
         offset = page.next
       }
     }
     void read().catch(() => {
-      // Keep any agent-scoped pages already collected if a later page is unavailable.
-      if (!disposed) set((prior) => (prior?.agent === owner ? prior : undefined))
+      if (!disposed) set({ agent: owner, names: [...names], loading: false, failed: true })
     })
     return () => {
       disposed = true
     }
-  }, [agent, revision])
-  return catalog?.agent === agent ? catalog?.names || [] : []
+  }, [agent, revision, archived])
+  return catalog && catalog.agent === agent ? catalog : { names: [], loading: !!agent, failed: false }
 }

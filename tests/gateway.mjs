@@ -435,7 +435,12 @@ try {
       markdown: 'Mock progress',
       plan: [{ step: 'Verify', status: 'completed' }],
     })
-    const details = await b.handle('sessioncontext', ref)
+    const sectionMs = {}
+    const start = performance.now()
+    const details = await b.handle('sessioncontext', ref, ({ part }) => {
+      sectionMs[part] = Math.round(performance.now() - start)
+    })
+    console.log('Isolated context response times (ms)', sectionMs)
     assert.equal(details.plan?.steps[0]?.step, 'Verify')
     assert.ok(details.children.some((r) => r.id === nested.id))
     console.log('Isolated group catalog, progress card and direct child confirmed')
@@ -461,6 +466,9 @@ try {
     await manage('archive', { previous: false, archived: true })
     const archive = () => b.handle('agentpage', { agent, filter: 'archived', offset: 0 })
     assert.ok((await archive()).sessions.some((s) => s.id === item.id && s.archived))
+    const archivedDocs = await b.handle('agentpage', { agent, filter: 'archived:Docs', offset: 0 })
+    assert.ok(archivedDocs.sessions.some((s) => s.id === item.id && s.archived && s.group === 'Docs'))
+    assert.ok((await b.handle('agentgroups', { agent, archived: true })).groups.includes('Docs'))
     await manage('archive', { previous: true, archived: false })
     assert.ok((await b.overview()).sessions.some((s) => s.id === item.id && !s.archived))
     await manage('delete', { previous: false })

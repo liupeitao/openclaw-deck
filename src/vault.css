@@ -1250,6 +1250,11 @@ dialog.groupEditor .inner {
 }
 .deskGroups svg {color:#81d9ef;flex-shrink:0}
 .deskGroups button[aria-pressed=true] {color:#9fefff;background:#1f5378b3}
+.deskGroups button small {margin-left:auto;font-size:11px;color:#a6c2d6;white-space:nowrap}
+.deskGroups .archiveGroup svg,.deskGroups .archiveGroup small.onlyArchive,.groupsRetry {color:#ffd096}
+.deskGroups .archiveGroup small.onlyArchive {padding:2px 6px;background:#ffc78512;border:1px solid #ffc78530;border-radius:6px}
+.deskGroups .archiveGroup[aria-pressed=true] {background:#dca85624;color:#ffdfa8}
+.groupsRetry {font-size:13px;padding:8px 12px}
 .deskGroups button:nth-child(3){border-top:1px solid #aadfff29;margin-top:8px;padding-top:14px}
 .sessionsDesk .tapRig {position:static;height:50px;width:50px;justify-self:end;padding:0}
 .sessionsDesk .callsign {position:static;max-width:none;min-width:0;flex-direction:row;padding:0 11px;text-shadow:none}

@@ -1,6 +1,6 @@
 # OpenClaw Deck 里程碑
 
-当前应用版本为 **v6.6.0**。这里按用户能完成的任务归纳进展。逐版提交见[版本沿革](memory/2026-12-26.md)，测试条件与实测数据见[会话详情与搜索验证](evidence/deck-6.6.0.md)、[会话侧栏验证](evidence/deck-6.5.0.md)、[导航与执行摘要验证](evidence/deck-6.4.0.md)、[时间线验证](evidence/timeline-6.3.0.md)、[目镜与返回验证](evidence/visor-6.2.0.md)、[流式回复验证](evidence/streaming-6.1.3.md)、[同名文件验证](evidence/file-context-6.1.2.md)、[附件验证](evidence/attachments-6.1.1.md)、[回退与恢复验证](evidence/rewind-6.1.0.md)、[对话与任务验证](evidence/chat-6.0.2.md)、[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)与[前版验证记录](evidence/2026-12-22.md)。
+当前应用版本为 **v6.6.1**。这里按用户能完成的任务归纳进展。逐版提交见[版本沿革](memory/2026-12-26.md)，测试条件与实测数据见[归档与右栏验证](evidence/deck-6.6.1.md)、[会话详情与搜索验证](evidence/deck-6.6.0.md)、[会话侧栏验证](evidence/deck-6.5.0.md)、[导航与执行摘要验证](evidence/deck-6.4.0.md)、[时间线验证](evidence/timeline-6.3.0.md)、[目镜与返回验证](evidence/visor-6.2.0.md)、[流式回复验证](evidence/streaming-6.1.3.md)、[同名文件验证](evidence/file-context-6.1.2.md)、[附件验证](evidence/attachments-6.1.1.md)、[回退与恢复验证](evidence/rewind-6.1.0.md)、[对话与任务验证](evidence/chat-6.0.2.md)、[键位与天色验证](evidence/controls-6.0.1.md)、[星港昼夜验证](evidence/world-6.0.0.md)、[研习室验证](evidence/lab-5.8.0.md)、[记忆星图验证](evidence/memory-5.7.0.md)、[接力验证](evidence/chain-5.6.0.md)、[版本轨迹验证](evidence/git-5.5.0.md)、[驿站验证](evidence/station-5.4.0.md)、[会话验证](evidence/conversation-5.3.0.md)、[调用链验证](evidence/codegraph-5.2.0.md)、[书院验证](evidence/academy-5.1.0.md)、[全舆图验证](evidence/atlas-5.0.0.md)与[前版验证记录](evidence/2026-12-22.md)。
 
 ## 已交付
 
@@ -37,6 +37,7 @@
 | 2026-12-25 | v6.4.0 | 甲板与外出共用导航，按键选行时局部刷新，回复完成后展开摘要复查步骤 | [导航与执行摘要验证](evidence/deck-6.4.0.md) |
 | 2026-12-26 | v6.5.0 | 对话旁查会话树与任务，右键管理同组会话和子会话，按输入补全分组名或新建分组 | [会话管理](docs/agents.md) · [验证记录](evidence/deck-6.5.0.md) |
 | 2026-12-26 | v6.6.0 | 按头像搜索切换智能体，右栏查看会话详情和任务，在对话内逐处预览搜索结果并回到原文 | [操作指南](docs/usage.md) · [验证记录](evidence/deck-6.6.0.md) |
+| 2026-12-26 | v6.6.1 | 按智能体查看归档分组，文件变更仍在统计时先看任务进度和产物 | [分组指南](docs/agents.md) · [验证记录](evidence/deck-6.6.1.md) |
 
 ## v4.6.0 的验证范围
 

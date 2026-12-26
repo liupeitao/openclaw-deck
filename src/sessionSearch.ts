@@ -1,7 +1,7 @@
 import type { Session } from './api'
 import { agentPrefix, type ReadCache } from './cache.ts'
 
-export type SessionPage = { sessions: Session[]; total: number; next: number | null }
+export type SessionPage = { sessions: Session[]; total: number; next: number | null; incomplete?: boolean }
 type Scope = { agent: string; filter: string }
 export type PageRequest = Scope & { search: string; offset: number }
 

@@ -13,7 +13,7 @@ import {
   GitCompare,
   RefreshCw,
 } from 'lucide-react'
-import { api, type Asset, type Session, failed, status } from './api'
+import { readContext, type Asset, type Session, failed, status } from './api'
 import { SessionTasks, type RailProps } from './sessionRail'
 import { sessionStatus } from './progress'
 import { Modal } from './ui'
@@ -24,10 +24,9 @@ type Delta = { additions: number; deletions: number }
 type Context = {
   plan?: { note: string; steps: { step: string; status: 'pending' | 'in_progress' | 'completed' }[] }
   summary?: Delta & { total: number; files: (Delta & { path: string })[] }
-  outputs: Asset[]
-  children: Session[]
-  computing: boolean
-  unavailable: boolean
+  outputs?: Asset[]
+  children?: Session[]
+  computing?: boolean
 }
 
 type Props = {
@@ -79,6 +78,91 @@ function Elapsed({ row, running }: { row: Session; running: boolean }) {
   )
 }
 
+const labels = { plan: '任务计划', changes: '文件变更', children: '子智能体', outputs: '输出文件' }
+type Part = keyof typeof labels
+const sections = Object.keys(labels) as Part[]
+type Card = Partial<Record<Part, Context>>
+function useDetails({ id, generation }: Session, busy: boolean) {
+  const prefix = 'sessioncontext:' + id + ':'
+  const key = (part: Part) => prefix + part + ':' + generation
+  const [revision, read] = useState(0)
+  const [error, warn] = useState(false)
+  // The parent is keyed by both id and generation. Reopen fresh sections on
+  // the first paint, even if another section hasn't completed yet.
+  const [card, set] = useState<Card>(() =>
+    Object.fromEntries(sections.map((p) => [p, lists.get<Context>(key(p), 8000)])),
+  )
+  const [pending, wait] = useState<Part[]>(() => sections.filter((p) => !card[p]))
+  const last = useRef(busy)
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    const force = busy || last.current !== busy || revision > 0
+    last.current = busy
+    const active = new Set<Part>()
+    let dirty = false
+    let progressTimer: number, diffTimer: number
+    const event = 'deck-progress-' + id
+    const queue = () => {
+      dirty = true
+      if (active.has('plan') || signal.aborted) return
+      clearTimeout(progressTimer)
+      progressTimer = window.setTimeout(() => {
+        dirty = false
+        load(['plan'])
+      }, 150)
+    }
+    function load(parts: Part[], retry = false) {
+      if (signal.aborted || !parts.length) return
+      for (const p of parts) active.add(p)
+      wait([...active])
+      void readContext<Context>({ id, generation }, parts, signal, (part, result) => {
+        if (signal.aborted) return
+        const p = part as Part
+        active.delete(p)
+        wait([...active])
+        // Only accept the fields belonging to this section, including when
+        // connected to an older service that returns the entire card.
+        const patch =
+          result &&
+          (p === 'changes' ? { summary: result.summary, computing: result.computing } : { [p]: result[p] })
+        if (patch && !patch.computing && !(p === 'plan' && dirty)) lists.put(key(p), patch)
+        else lists.drop(key(p))
+        set((prev) => ({ ...prev, [p]: patch }))
+        if (p === 'plan' && dirty) queue()
+        if (patch?.computing && !retry) diffTimer = window.setTimeout(() => load(['changes'], true), 1800)
+      }).catch(() => {
+        if (signal.aborted) return
+        controller.abort()
+        lists.drop(prefix)
+        set({})
+        wait([])
+        warn(true)
+      })
+    }
+    warn(false)
+    window.addEventListener(event, queue)
+    const needed = sections.filter((p) => force || !lists.get(key(p), 8000))
+    // Skip transient mounts when navigating quickly. No fixed wait on cache hits.
+    const timer = window.setTimeout(() => load(needed), 32)
+    wait(needed)
+    return () => {
+      controller.abort()
+      clearTimeout(timer)
+      clearTimeout(progressTimer)
+      clearTimeout(diffTimer)
+      window.removeEventListener(event, queue)
+    }
+  }, [id, generation, busy, revision])
+  const data: Context = Object.assign({}, ...Object.values(card))
+  return {
+    data,
+    pending,
+    error: error || (!pending.length && !Object.values(card).some(Boolean)),
+    refresh: () => read((n) => n + 1),
+  }
+}
+
 function SessionDetails({
   session,
   rail,
@@ -86,66 +170,10 @@ function SessionDetails({
   preview,
   locked,
 }: Pick<Props, 'rail' | 'busy' | 'preview' | 'locked'> & { session: Session }) {
-  const { id, generation } = session
-  const [data, set] = useState<Context>()
-  const [revision, read] = useState(0)
-  const [loading, wait] = useState(true)
-  const [error, warn] = useState(false)
   const [more, expand] = useState(false)
-  const last = useRef(busy)
-  const dirty = useRef(false)
-  useEffect(() => {
-    const event = 'deck-progress-' + id
-    let timer: number
-    const queueRefresh = () => {
-      dirty.current = true
-      clearTimeout(timer)
-      if (!loading)
-        timer = window.setTimeout(() => {
-          dirty.current = false
-          read((n) => n + 1)
-        }, 400)
-    }
-    if (dirty.current) queueRefresh()
-    window.addEventListener(event, queueRefresh)
-    return () => {
-      clearTimeout(timer)
-      window.removeEventListener(event, queueRefresh)
-    }
-  }, [id, loading])
-  useEffect(() => {
-    let gone = false
-    let timer: number
-    const key = 'sessioncontext:' + id + ':' + generation
-    const changed = last.current !== busy
-    last.current = busy
-    async function load(retry = false) {
-      if (gone) return
-      wait(true)
-      try {
-        const result = await lists.read(
-          key,
-          () => api<Context>('sessioncontext', { id, generation }),
-          revision || changed || busy || retry ? 0 : 8000,
-        )
-        if (gone) return
-        set(result)
-        warn(result.unavailable)
-        if (result.computing && !retry) timer = window.setTimeout(() => load(true), 1800)
-      } catch {
-        if (!gone) warn(true)
-      } finally {
-        if (!gone) wait(false)
-      }
-    }
-    // Debounce quick session switches. The transcript never waits for optional widgets.
-    timer = window.setTimeout(() => load(), revision ? 0 : 240)
-    return () => {
-      gone = true
-      clearTimeout(timer)
-    }
-  }, [id, generation, busy, revision])
-  const { plan, summary, children = [], outputs = [] } = data || {}
+  const { data, pending, error, refresh } = useDetails(session, busy)
+  const loading = pending.length > 0
+  const { plan, summary, children = [], outputs = [] } = data
   const steps = plan?.steps || []
   const hasPlan = !!(steps.length || plan?.note)
   const empty = !hasPlan && !summary && !outputs.length && !children.length
@@ -154,20 +182,16 @@ function SessionDetails({
       <div className="contextHeader">
         <strong>当前会话</strong>
         {busy && <span className="working">执行中</span>}
-        <button
-          className="ico"
-          disabled={loading}
-          title="重新读取会话详情"
-          onClick={() => read((n) => n + 1)}
-        >
+        <button className="ico" disabled={loading} title="重新读取会话详情" onClick={refresh}>
           <RefreshCw className={loading ? 'spin' : ''} size={15} />
         </button>
       </div>
       {error && <small role="status">会话详情暂不可用</small>}
-      {empty && !error && (
-        <small role="status">
-          {loading ? '正在读取…' : data?.computing ? '正在统计变更…' : '暂无变更、产物或任务计划'}
-        </small>
+      {!error && loading && (empty || pending.length === 1) && (
+        <small role="status">正在读取{pending.length === 1 ? labels[pending[0]] : '会话详情'}…</small>
+      )}
+      {!error && !loading && (empty || data.computing) && (
+        <small role="status">{data.computing ? '正在统计变更…' : '暂无变更、产物或任务计划'}</small>
       )}
       {summary && (
         <details className="contextChanges">
@@ -198,7 +222,7 @@ function SessionDetails({
           </h3>
           {(more ? children : children.slice(0, 4)).map((r, i) => {
             const snap = rail.snapshot.find((s) => s.id === r.id && s.generation === r.generation)
-            const row = snap && snap.updated > r.updated ? snap : r
+            const row = snap && snap.updated >= r.updated ? snap : r
             const state = sessionStatus(row, rail.live[row.id])
             const running = state === 'running'
             const done = ['done', 'ok', 'completed'].includes(state)

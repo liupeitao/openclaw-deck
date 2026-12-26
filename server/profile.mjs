@@ -67,6 +67,18 @@ export async function arsenal(board, agent, id, live = false) {
     truncated: mcp.length > 1500,
   }
 }
+// Some gateway versions supply totalCount or nextOffset without hasMore.
+// Advance by the raw page size, before agent/parent filtering.
+export function sessionPaging(data, offset) {
+  const end = offset + data.sessions.length
+  const more = data.hasMore ?? (data.nextOffset > offset || data.totalCount > end)
+  if (!more) return { next: null }
+  const next = data.nextOffset ?? end
+  return Number.isSafeInteger(next) && next > offset && next < 100000
+    ? { next }
+    : { next: null, incomplete: true }
+}
+
 export async function profile(board, action, b) {
   const agent = b.agent
   requireAgent(board, agent)
@@ -75,40 +87,39 @@ export async function profile(board, action, b) {
   if (action === 'agentgroups') {
     const offset = b.offset ?? 0
     if (!Number.isSafeInteger(offset) || offset < 0 || offset >= 100000) throw Error('页码无效')
-    return board.once(JSON.stringify(['agentgroups', agent, offset]), async () => {
+    const archived = b.archived === true
+    return board.once(JSON.stringify(['agentgroups', agent, archived, offset]), async () => {
       const data = await board.client.request('sessions.list', {
         agentId: agent,
         offset,
         limit: 500,
+        ...(archived ? { archived } : {}),
         sortBy: 'updatedAt',
         includeDerivedTitles: false,
       })
       const names = new Set()
       for (const row of data.sessions) {
-        if (row.archived || (row.agentId || row.key?.split(':')[1]) !== agent) continue
+        if (!!row.archived !== archived || (row.agentId || row.key?.split(':')[1]) !== agent) continue
         const name = text(row.category, 256)
         if (name) names.add(name)
       }
-      const next = data.hasMore ? (data.nextOffset ?? offset + data.sessions.length) : null
-      return {
-        groups: [...names],
-        next: Number.isSafeInteger(next) && next > offset && next < 100000 ? next : null,
-      }
+      return { groups: [...names], ...sessionPaging(data, offset) }
     })
   }
   if (action === 'agentpage') {
     const offset = b.offset ?? 0
     if (!Number.isSafeInteger(offset) || offset < 0 || offset >= 100000) throw Error('页码无效')
     const search = text(b.search, 120)
+    const filter = typeof b.filter === 'string' ? b.filter : ''
+    const archived = filter === 'archived' || filter.startsWith('archived:')
+    const prefix = archived ? 'archived:' : 'group:'
     return board.once(JSON.stringify([agent, offset, search, b.filter]), () =>
       board.sessionPage(offset, {
         agentId: agent,
         ...(search ? { search } : {}),
-        ...(typeof b.filter === 'string' && b.filter.startsWith('group:')
-          ? { group: b.filter.slice(6, 262) }
-          : {}),
+        ...(filter.startsWith(prefix) ? { group: filter.slice(prefix.length, prefix.length + 256) } : {}),
         ...(b.filter === 'active' ? { activeOnly: true } : {}),
-        ...(b.filter === 'archived' ? { archived: true } : {}),
+        ...(archived ? { archived } : {}),
         ...(b.filter === 'direct' ? { excludeCron: true, excludeSubagents: true, excludeSystem: true } : {}),
       }),
     )

@@ -154,7 +154,7 @@ export function SessionActions({
   const groups = useAgentGroups(group && option?.[4] ? s.agent : undefined)
   const value = name.trim(),
     q = value.toLowerCase()
-  const matches = [...new Set([...(request.groups || []), ...groups, s.group || ''])]
+  const matches = [...new Set([...(request.groups || []), ...groups.names, s.group || ''])]
     .filter((n) => n && n.toLowerCase().includes(q))
     .sort((a, b) => Number(b.toLowerCase().startsWith(q)) - Number(a.toLowerCase().startsWith(q)))
   const suggestion = matches[index] || matches[0]
@@ -390,6 +390,7 @@ export function SessionActions({
         )}
         {group && option?.[4] && (
           <>
+            {groups.failed && <small role="status">部分分组未加载，可输入完整组名移入。</small>}
             <div className="groupTags scroll">
               {['', ...matches]
                 .filter((n) => n || !value)

@@ -106,3 +106,71 @@ test('late card replies cannot cross a generation change or return raw patches',
   await assert.rejects(late, /已切换/)
   await assert.rejects(b.handle('sessioncontext', ref), /已切换/)
 })
+
+test('archive pages isolate agents and names even when the gateway ignores a filter', async () => {
+  const { b, sessions } = fixture()
+  await b.overview()
+  let stuck = false
+  b.client.request = async (method, p) => {
+    assert.equal(method, 'sessions.list')
+    assert.equal(p.agentId, 'nova')
+    assert.equal(p.archived, true)
+    if (p.limit === 100) assert.equal(p.group, 'Archive:Docs')
+    return {
+      sessions: [
+        { ...sessions[0], category: 'Archive:Docs', archived: true },
+        { ...sessions[1], category: 'Archive:Docs', archived: true },
+        { ...sessions[2], agentId: 'nova', category: 'Archive:Docs', archived: false },
+        { ...sessions[3], agentId: 'nova', category: 'Reports', archived: true },
+      ],
+      totalCount: p.offset + 5,
+      ...(stuck ? { hasMore: true, nextOffset: p.offset } : {}),
+    }
+  }
+  const page = await b.handle('agentpage', { agent: 'nova', filter: 'archived:Archive:Docs' })
+  assert.deepEqual(
+    page.sessions.map((row) => row.group),
+    ['Archive:Docs'],
+  )
+  assert.equal(page.next, 4)
+  const ref = { agent: 'nova', archived: true, offset: 100 }
+  assert.deepEqual(await b.handle('agentgroups', ref), { groups: ['Archive:Docs', 'Reports'], next: 104 })
+  stuck = true
+  assert.ok((await b.handle('agentgroups', ref)).incomplete)
+})
+
+test('coalesced readers receive completed sections without waiting for another capability', async () => {
+  const { b } = fixture()
+  const [row] = (await b.overview()).sessions
+  const ref = { id: row.id, generation: row.generation }
+  const pending = Promise.withResolvers()
+  let calls = 0
+  b.client.request = async (method, p) => {
+    if (method === 'sessions.diff') return pending.promise
+    if (method === 'progressCard.get') {
+      calls++
+      return { card: { sessionKey: p.sessionKey, markdown: 'first' } }
+    }
+    throw Error('not supported')
+  }
+  const seen = []
+  const slow = b.handle('sessioncontext', ref, (p) => seen.push(p))
+  const quick = await b.handle('sessioncontext', { ...ref, parts: ['plan'] })
+  assert.equal(calls, 1)
+  assert.equal(quick.plan.note, 'first')
+  assert.deepEqual(
+    seen.filter((x) => x.data).map((x) => x.part),
+    ['plan'],
+  )
+  b.sessions.get(row.id).blocked = true
+  pending.resolve({ sessionKey: b.sessions.get(row.id).key, files: [{ path: 'ignored' }] })
+  await assert.rejects(slow, /已切换/)
+  assert.equal(
+    seen.some((x) => x.part === 'changes'),
+    false,
+  )
+  b.sessions.get(row.id).blocked = false
+  for (const parts of [[], ['outputs', 'outputs'], ['__proto__'], ['foo']]) {
+    await assert.rejects(b.handle('sessioncontext', { ...ref, parts }), /参数无效/)
+  }
+})

@@ -560,7 +560,11 @@ export function Vault(p: Props) {
     term ? 230 : 0,
     tab === 'relay',
   )
-  const catalog = useAgentGroups(lookup && !privateMode ? id : undefined, rev)
+  const archived = filter === 'archived' || filter.startsWith('archived:')
+  const groupOwner = lookup && !privateMode ? id : undefined
+  const currentGroups = useAgentGroups(groupOwner, rev)
+  const archiveGroups = useAgentGroups(archived ? groupOwner : undefined, rev, true)
+  const catalog = archived ? archiveGroups : currentGroups
   const scope = pageScope({ agent: id, filter })
   const visible = useRef<{ scope: string; rows: Session[] } | null>(null)
   useLayoutEffect(() => {
@@ -641,20 +645,26 @@ export function Vault(p: Props) {
   }, [local, list.data, term, stitched])
   const provisional = !list.data && local.length > 0
   const supplemental = list.data && term ? rows.length - new Set(list.data.sessions.map((s) => s.id)).size : 0
+  const prefix = archived ? 'archived:' : 'group:'
   const names = privateMode
     ? []
     : [
-        ...new Set(
-          [
-            ...catalog,
-            ...rows.map((s) => s.group || ''),
-            filter.startsWith('group:') ? filter.slice(6) : '',
-          ].filter(Boolean),
-        ),
+        ...new Set([
+          ...catalog.names,
+          ...rows.flatMap((s) => (s.agent === id && !!s.archived === archived && s.group ? [s.group] : [])),
+        ]),
       ]
+  const currentNames = new Set(currentGroups.names)
+  const groupMark = (name: string) =>
+    currentNames.has(name)
+      ? '另有未归档'
+      : currentGroups.loading || currentGroups.failed
+        ? '已归档'
+        : '仅归档'
+  const groupOptions = privateMode ? [] : [[prefix, '未分组'], ...names.map((n) => [prefix + n, n])]
   const showTree = !privateMode && (tree ?? true)
   const menu = useSessionMenu({
-    groups: names,
+    groups: archived ? currentGroups.names : names,
     changed(action, name) {
       visible.current = null
       if (action === 'group') {
@@ -662,6 +672,15 @@ export function Vault(p: Props) {
         go(0)
         search('')
         subset('group:' + name)
+      }
+      if (
+        (action === 'archive' || action === 'delete') &&
+        filter.startsWith(prefix) &&
+        !term &&
+        list.data?.total === 1
+      ) {
+        subset(archived ? 'archived' : '')
+        go(0)
       }
       refresh((n) => n + 1)
     },
@@ -1006,7 +1025,12 @@ export function Vault(p: Props) {
   }
   const listView = (data: Session[], brief = false) => {
     if (!list.data && !provisional) return <Wait error={list.error} />
-    if (!data.length) return <Empty>{tab === 'runs' ? '当前没有运行中的会话' : '暂无匹配会话'}</Empty>
+    if (!data.length)
+      return (
+        <Empty>
+          {tab === 'runs' ? '当前没有运行中的会话' : archived && !term ? '暂无归档会话' : '暂无匹配会话'}
+        </Empty>
+      )
     if (brief || tab === 'runs') return data.map(session)
     if (showTree && !term)
       return sessionForest(data).map(([name, items]) => (
@@ -1187,9 +1211,14 @@ export function Vault(p: Props) {
               ['direct', '日常对话'],
               ['active', '执行中'],
               ['archived', '已归档'],
-              ...(!privateMode
-                ? [['group:', '未分组'], ...names.map((n) => ['group:' + n, '分组 · ' + n])]
-                : []),
+              ...groupOptions.map(([v, n]) => [
+                v,
+                archived
+                  ? '已归档 · ' + n + (v !== prefix ? '（' + groupMark(n) + '）' : '')
+                  : v === prefix
+                    ? n
+                    : '分组 · ' + n,
+              ]),
             ]
           : [
               ['', '全部'],
@@ -1277,16 +1306,15 @@ export function Vault(p: Props) {
           {lookup && (
             <>
               <div role="navigation" className="deskGroups scroll" aria-label="会话分组">
-                {[
-                  ['', '全部会话'],
-                  ['archived', '已归档'],
-                  ...(privateMode ? [] : [['group:', '未分组'], ...names.map((n) => ['group:' + n, n])]),
-                ].map(([v, n]) => {
+                {[['', '全部会话'], ['archived', '已归档'], ...groupOptions].map(([v, n]) => {
                   const Icon = !v ? Inbox : v === 'archived' ? Archive : Folder
+                  const inArchive = archived && v.startsWith(prefix)
+                  const mark = inArchive && v !== prefix ? groupMark(n) : ''
                   return (
                     <button
                       key={v}
-                      title={n}
+                      title={mark ? n + ' · ' + mark : n}
+                      className={inArchive || (archived && v === 'archived') ? 'archiveGroup' : ''}
                       aria-pressed={filter === v}
                       onClick={() => {
                         subset(v)
@@ -1297,6 +1325,16 @@ export function Vault(p: Props) {
                     >
                       <Icon size={16} />
                       <span className="crop">{n}</span>
+                      {mark && <small className={mark === '仅归档' ? 'onlyArchive' : ''}>{mark}</small>}
+                      {v === 'archived' && !privateMode && (
+                        <small>
+                          {archived
+                            ? catalog.loading
+                              ? '读取中'
+                              : names.length + (catalog.failed ? '+ 组' : ' 组')
+                            : '查看分组 ›'}
+                        </small>
+                      )}
                     </button>
                   )
                 })}
@@ -1518,6 +1556,11 @@ export function Vault(p: Props) {
                 className="scroll vaultBody"
                 aria-busy={!!term && !list.error && (!list.data || !!list.syncing)}
               >
+                {(catalog.failed || (archived && currentGroups.failed)) && (
+                  <button className="groupsRetry" onClick={() => refresh((n) => n + 1)}>
+                    {catalog.failed ? '分组未加载完整' : '部分归档标记未确认'} · 重试
+                  </button>
+                )}
                 {listView(rows)}
               </div>
               {pager}

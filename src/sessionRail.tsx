@@ -115,7 +115,7 @@ export const SessionRail = memo(function SessionRail({
   const data = useMemo(
     () =>
       forest.map(([name, items]) => {
-        const key = 'group:' + name
+        const key = (archived ? 'archived:' : 'group:') + name
         let hidden = Infinity
         return {
           key,
@@ -131,7 +131,7 @@ export const SessionRail = memo(function SessionRail({
                 }),
         }
       }),
-    [forest, folded, term],
+    [forest, folded, term, archived],
   )
   const rows = data.flatMap((g) => g.rows)
   const active = rows.find((r) => r.s.id === cursor)?.s || rows[0]?.s
@@ -197,7 +197,7 @@ export const SessionRail = memo(function SessionRail({
       }}
     >
       <div className="railHeading">
-        <b>会话树</b>
+        <b>{archived ? '已归档' : '会话树'}</b>
         <span>{count}</span>
         <button
           title={archived ? '返回会话树' : '已归档'}
@@ -268,7 +268,7 @@ export const SessionRail = memo(function SessionRail({
               aria-expanded={!!g.rows.length}
             >
               {g.rows.length ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-              <Folder size={14} />
+              {archived ? <Archive size={14} color="#ffd096" /> : <Folder size={14} />}
               <span className="crop">{privateMode ? '会话' : g.name || '未分组'}</span>
               <small>{g.count}</small>
             </button>

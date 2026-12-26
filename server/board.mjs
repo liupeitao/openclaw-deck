@@ -7,7 +7,7 @@ import { GraphJobs } from './codegraph.mjs'
 import { inspectRepo } from './academy.mjs'
 import { isEngineer } from './codex.mjs'
 import { prepareUploads, artifacts, readMedia, mediaLink } from './media.mjs'
-import { profile, prepareRelay } from './profile.mjs'
+import { profile, prepareRelay, sessionPaging } from './profile.mjs'
 import { TranscriptPaths } from './rewind.mjs'
 import { Orders } from './orders.mjs'
 import { Library } from './library.mjs'
@@ -269,6 +269,8 @@ export class Board {
             !r.archived),
       )
       .filter((s) => !filters.agentId || (s.agentId || s.key.split(':')[1]) === filters.agentId)
+      .filter((s) => !filters.agentId || !!s.archived === !!filters.archived)
+      .filter((s) => filters.group == null || clean(s.category, 256) === filters.group)
       .map((s) => {
         const id = idOf(s.key)
         const main = !!s.isMain || /^agent:[^:]+:main$/i.test(s.key)
@@ -352,7 +354,7 @@ export class Board {
     return {
       sessions,
       total: data.totalCount ?? data.count,
-      next: data.hasMore ? (data.nextOffset ?? offset + sessions.length) : null,
+      ...sessionPaging(data, offset),
     }
   }
   async overview(part = 'all') {
@@ -422,7 +424,7 @@ export class Board {
       return data
     })
   }
-  async handle(action, b) {
+  async handle(action, b, onContext) {
     if (action === 'snapshot') return this.overview(['core', 'jobs'].includes(b?.part) ? b.part : 'all')
     if (action === 'sources') return this.bounties.catalog()
     if (action === 'discover') return this.bounties.discover(b)
@@ -500,54 +502,71 @@ export class Board {
         )
       }
       current()
-      return this.once('context:' + b.id + ':' + b.generation, async () => {
-        const target = { sessionKey: s.key, agentId: s.row.agent }
-        // All four capabilities are optional. Never ask the model to regenerate a plan,
-        // open files or fetch patch bodies just to display the side panel.
-        const [progress, changes, children, outputs] = await Promise.allSettled([
-          rpc('progressCard.get', target),
-          rpc('sessions.diff', { ...target, scope: 'all', summaryOnly: true }),
-          this.sessionPage(0, { spawnedBy: s.key, limit: 50 }),
-          artifacts(this.client, s, true),
-        ])
-        current()
-        const card = progress.value?.card
-        const plan =
-          card?.sessionKey === s.key
-            ? {
-                note: clean(card.markdown, 4000),
-                steps: (card.steps || [])
-                  .slice(0, 50)
-                  .map((r) => ({ step: clean(r.step, 500), status: r.status }))
-                  .filter((r) => r.step),
-              }
-            : undefined
-        const diff = changes.value
-        const count = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0)
-        const summary =
-          diff?.sessionKey === s.key && !diff.unavailableReason && !diff.computing && diff.files?.length
-            ? {
-                additions: count(diff.additions),
-                deletions: count(diff.deletions),
-                total: diff.files.length,
-                files: diff.files
-                  .slice(0, 200)
-                  .map((f) => ({
-                    path: clean(f.path, 512),
-                    additions: count(f.additions),
-                    deletions: count(f.deletions),
-                  })),
-              }
-            : undefined
-        return {
-          plan,
-          summary,
-          children: children.value?.sessions || [],
-          outputs: outputs.value || [],
-          unavailable: [progress, changes, children, outputs].every((part) => part.status === 'rejected'),
-          computing: !!diff?.computing,
-        }
-      })
+      const target = { sessionKey: s.key, agentId: s.row.agent }
+      // Share work per section, so a slow request can't hold up another reader
+      // or force a fresh plan to wait for an unrelated workspace diff.
+      const read = {
+        plan: async () => {
+          const { card } = await rpc('progressCard.get', target)
+          if (card?.sessionKey !== s.key) return {}
+          return {
+            plan: {
+              note: clean(card.markdown, 4000),
+              steps: (card.steps || [])
+                .slice(0, 50)
+                .map((r) => ({ step: clean(r.step, 500), status: r.status }))
+                .filter((r) => r.step),
+            },
+          }
+        },
+        changes: async () => {
+          const diff = await rpc('sessions.diff', { ...target, scope: 'all', summaryOnly: true })
+          if (diff?.sessionKey !== s.key || diff.unavailableReason) return {}
+          if (diff.computing || !diff.files?.length) return { computing: !!diff.computing }
+          const count = (n) => (Number.isSafeInteger(n) && n > 0 ? n : 0)
+          return {
+            summary: {
+              additions: count(diff.additions),
+              deletions: count(diff.deletions),
+              total: diff.files.length,
+              files: diff.files.slice(0, 200).map((f) => ({
+                path: clean(f.path, 512),
+                additions: count(f.additions),
+                deletions: count(f.deletions),
+              })),
+            },
+          }
+        },
+        children: async () => ({
+          children: (await this.sessionPage(0, { spawnedBy: s.key, limit: 50, includeDerivedTitles: false }))
+            .sessions,
+        }),
+        outputs: async () => ({ outputs: await artifacts(this.client, s, true) }),
+      }
+      const parts = b.parts ?? Object.keys(read)
+      check(
+        Array.isArray(parts) &&
+          parts.length > 0 &&
+          parts.length <= 4 &&
+          new Set(parts).size === parts.length &&
+          parts.every((part) => typeof part === 'string' && Object.hasOwn(read, part)),
+      )
+      const result = { children: [], outputs: [], computing: false, unavailable: true }
+      await Promise.all(
+        parts.map(async (part) => {
+          let data
+          try {
+            data = await this.once('context:' + b.id + ':' + b.generation + ':' + part, read[part])
+          } catch {
+            // Optional or unsupported capability. Never forward a gateway error body.
+          }
+          current()
+          if (data) Object.assign(result, data, { unavailable: false })
+          onContext?.({ part, data })
+        }),
+      )
+      current()
+      return result
     }
     if (action === 'sessionid') {
       check(s?.sid && idOf(s.sid) === b.generation && !s.blocked, '会话已切换或不可用')

@@ -147,5 +147,6 @@ export function expireLists(agent?: string, id?: string) {
 }
 export function invalidateSession(id: string, agent?: string) {
   historyReads.drop(id + ':')
+  lists.drop('sessioncontext:' + id + ':')
   expireLists(agent, id)
 }
