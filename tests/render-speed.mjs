@@ -51,6 +51,20 @@ try {
     if (key !== 'home') await page.keyboard.press(key)
     await page.waitForTimeout(key === 'home' ? 1300 : 3200)
     await page.evaluate(() => (window.framesLog = []))
+    if (key === 'f' && !process.env.DECK_BUILD) {
+      await page.waitForSelector('.chat[open] .railTree')
+      await page.keyboard.type('draft')
+      await page.waitForTimeout(1000)
+      assert.equal(await page.evaluate(() => window.framesLog.length), 0)
+      if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/monitor-f.png' })
+      console.log('Chat background held while typing, zero new WebGL draws')
+      await page.keyboard.press('Escape')
+      await page.waitForFunction(() => window.framesLog.length > 1)
+      await page.keyboard.press('i')
+      await page.waitForSelector('.vault[open]')
+      await page.waitForTimeout(1800)
+      await page.evaluate(() => (window.framesLog = []))
+    }
     await page.waitForFunction(() => window.framesLog.length >= 12)
     await page.waitForTimeout(1000)
     const result = await page.evaluate(() => {
@@ -63,12 +77,13 @@ try {
         monitor: document.querySelector('.perfBar span:nth-child(2) b')?.textContent,
       }
     })
-    console.log(key, result)
+    const mode = key === 'f' && !process.env.DECK_BUILD ? 'profile' : key
+    console.log(mode, result)
     if (!process.env.DECK_BUILD) {
       await page.waitForSelector('.perfBar')
       assert.ok(Math.abs(result.calls - Number(result.monitor)) < Math.max(14, result.calls * 0.2))
     }
-    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/monitor-' + key + '.png' })
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/monitor-' + mode + '.png' })
   }
   assert.deepEqual(errors, [])
 } finally {

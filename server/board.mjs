@@ -277,6 +277,7 @@ export class Board {
                     : '对话'
         const row = {
           category,
+          archived: !!s.archived,
           group: clean(s.category, 256),
           generation: s.sessionId ? idOf(s.sessionId) : undefined,
           main,
@@ -299,7 +300,7 @@ export class Board {
           id,
           agent: s.agentId || s.key.split(':')[1],
           title:
-            clean(s.title || s.label || s.derivedTitle || s.displayName, 140) ||
+            clean(s.label || s.title || s.derivedTitle || s.displayName, 140) ||
             (main ? '主会话' : category + ' · ' + id.slice(0, 6)),
           updated: s.updatedAt,
           status: s.hasActiveRun ? 'running' : s.status,
@@ -318,6 +319,7 @@ export class Board {
           reasoning: s.reasoningLevel ?? s.reasoningDefault,
           row,
           blocked: !!s.workspaceReadDisabledReason,
+          immutable: !!s.sendDisabledReason && !s.archived,
           background: s.isBackground,
           comm: s.effectiveCommunication?.send,
           run: s.activeRunIds?.[0],
@@ -472,6 +474,10 @@ export class Board {
     }
     const s = this.sessions.get(b.id),
       job = this.jobs.get(b.id)
+    if (action === 'sessionid') {
+      check(s?.sid && idOf(s.sid) === b.generation && !s.blocked, '会话已切换或不可用')
+      return { sessionId: s.sid }
+    }
     if (action === 'models') {
       if (b.id && !s) throw Error('请先刷新会话')
       return { models: await this.models(s?.row.agent || b.agent, s) }
@@ -531,7 +537,8 @@ export class Board {
     if (action === 'history') {
       check(s, '找不到会话，请刷新列表')
       if (b.generation) check(s.sid && b.generation === idOf(s.sid), '会话已切换，请重新打开')
-      if (!b.brief) void this.watch(s)
+      if (b.export) check(!s.blocked && s.sid && b.generation === idOf(s.sid), '会话已切换或不可用')
+      if (!b.brief && !b.export) void this.watch(s)
       if (b.cursor !== undefined)
         check(typeof b.cursor === 'string' && b.cursor.length > 0 && b.cursor.length <= 8192, '翻页位置无效')
       if (b.offset !== undefined)
@@ -564,7 +571,13 @@ export class Board {
       const level =
         h.sessionInfo?.reasoningLevel ?? h.reasoningLevel ?? s.reasoning ?? h.sessionInfo?.reasoningDefault
       const link =
-        this.changePath && s.sid && !b.brief && !this.readonly && !s.row.readOnly && !s.background
+        this.changePath &&
+        s.sid &&
+        !b.brief &&
+        !b.export &&
+        !this.readonly &&
+        !s.row.readOnly &&
+        !s.background
           ? this.paths.link(s, h, edge)
           : undefined
       const locate = (message, files) => {
@@ -585,6 +598,13 @@ export class Board {
         if (this.messageSources.size > 8192)
           this.messageSources.delete(this.messageSources.keys().next().value)
         return ref
+      }
+      if (b.export) {
+        check(!(h.hasMore || h.olderCursor) || older, '历史翻页位置无效，未导出')
+        const messages = messagesOf(h.messages || [], false, false)
+          .filter((m) => !m.tool && ['assistant', 'user'].includes(m.role))
+          .map(({ role, time, text, files }) => ({ role, time, text, names: files?.map((f) => f.name) }))
+        return { messages, older }
       }
       const messages = messagesOf(h.messages || [], b.brief, level !== 'off', link, locate)
       if (s.sid && !b.brief)
@@ -624,6 +644,9 @@ export class Board {
         'compact',
         'permission',
         'group',
+        'rename',
+        'archive',
+        'delete',
         'rewind',
         'restore',
       ].includes(action),
@@ -661,6 +684,79 @@ export class Board {
     }
     return result
   }
+  async manageSession(action, b, s, rpc) {
+    check(
+      s?.sid && idOf(s.sid) === b.generation && !s.blocked && !s.immutable && b.confirm === true,
+      '请确认当前可操作的会话',
+    )
+    const current = () => {
+      const latest = this.sessions.get(b.id)
+      check(latest?.sid === s.sid && !latest.blocked && !latest.immutable, '会话已切换，请重新打开')
+      check(
+        !latest.run &&
+          latest.row.status !== 'running' &&
+          !latest.row.permissionPending &&
+          !Array.from(this.sending.values()).includes(b.id),
+        '请等当前操作结束',
+      )
+    }
+    current()
+    check(!this.editingHistory.has(b.id), '正在调整会话记录，请稍后再试')
+    this.editingHistory.add(b.id)
+    try {
+      const target = { key: s.key, expectedSessionId: s.sid }
+      if (action === 'rename') {
+        check(
+          !s.row.readOnly &&
+            typeof b.name === 'string' &&
+            b.name &&
+            b.name === clean(b.name, 140) &&
+            !/[\r\n\t]/.test(b.name),
+          '无效会话名',
+        )
+        const changed = await rpc('sessions.patch', { ...target, label: b.name })
+        check(changed?.ok === true && (!changed?.entry || changed.entry.label === b.name), '网关未确认重命名')
+        current()
+        if (this.sessions.get(b.id) === s) s.row.title = b.name
+      } else {
+        check(!s.row.main && !s.background && (!s.row.readOnly || s.row.archived), '无法操作此会话')
+        const archived = action === 'delete' ? true : b.archived
+        check(typeof archived === 'boolean' && b.previous === !!s.row.archived, '归档状态已变更，请刷新')
+        // Deletion is restricted to the gateway’s archived-only write scope.
+        if (archived !== b.previous) {
+          const changed = await rpc('sessions.patch', { ...target, archived, expectedArchived: b.previous })
+          check(
+            changed?.ok === true &&
+              (!Object.hasOwn(changed?.entry || {}, 'archived') || !!changed.entry.archived === archived),
+            '网关未确认归档状态',
+          )
+          current()
+          if (this.sessions.get(b.id) === s) {
+            s.row.archived = archived
+            s.row.readOnly = archived
+          }
+        }
+        if (action === 'delete') {
+          try {
+            current()
+            const removed = await rpc('sessions.delete', {
+              ...target,
+              archivedOnly: true,
+              deleteTranscript: true,
+            })
+            check(removed?.deleted === true, '网关未确认删除')
+
+            if (this.sessions.get(b.id)?.sid === s.sid) this.sessions.delete(b.id)
+          } catch {
+            this.sessionChange(b.id, s.row.agent)
+            throw Error('删除未确认，请刷新并检查已归档会话')
+          }
+        }
+      }
+    } finally {
+      this.editingHistory.delete(b.id)
+    }
+  }
   async mutate(action, b, s, job, rpc) {
     let order
     const meta = {
@@ -674,9 +770,17 @@ export class Board {
       if (action === 'rewind' || action === 'restore') {
         check(s?.sid && idOf(s.sid) === b.generation, '会话已切换，请重新打开')
         result = { ...result, ...(await this.paths.apply(this, action, s, b, rpc)) }
+      } else if (['rename', 'archive', 'delete'].includes(action)) {
+        await this.manageSession(action, b, s, rpc)
+        result.agent = s.row.agent
       } else if (action === 'group') {
         check(
-          s?.sid && idOf(s.sid) === b.generation && !s.row.readOnly && b.confirm === true,
+          s?.sid &&
+            idOf(s.sid) === b.generation &&
+            !s.row.readOnly &&
+            !s.blocked &&
+            !this.editingHistory.has(b.id) &&
+            b.confirm === true,
           '请确认当前可写会话',
         )
         check(
@@ -728,11 +832,26 @@ export class Board {
       } else if (action === 'create') {
         check(this.agents.has(b.agent), '请选择已配置的智能体')
         const chosen = await this.preference(b)
+        const sibling = b.sibling && this.sessions.get(b.sibling)
+        if (b.sibling)
+          check(
+            !b.parent &&
+              b.confirm === true &&
+              sibling?.sid &&
+              idOf(sibling.sid) === b.siblingGeneration &&
+              !this.editingHistory.has(b.sibling) &&
+              sibling.row.agent === b.agent &&
+              !sibling.blocked &&
+              !sibling.row.readOnly &&
+              b.group === (sibling.row.group || ''),
+            '来源会话或分组已变更',
+          )
         const parent = b.parent && this.sessions.get(b.parent)
         if (b.parent)
           check(
             parent?.sid &&
               idOf(parent.sid) === b.parentGeneration &&
+              !this.editingHistory.has(b.parent) &&
               parent.row.agent === b.agent &&
               !parent.row.readOnly &&
               !parent.blocked,
@@ -750,6 +869,7 @@ export class Board {
           agentId: b.agent,
           idempotencyKey: b.requestId,
           ...chosen,
+          ...(sibling?.row.group ? { category: sibling.row.group } : {}),
           ...(parent
             ? { parentSessionKey: parent.key, ...(parent.row.group ? { category: parent.row.group } : {}) }
             : {}),
@@ -762,7 +882,9 @@ export class Board {
           key: r.key,
           sid: r.sessionId,
           row: {
+            id,
             agent: b.agent,
+            group: parent?.row.group || sibling?.row.group || '',
             permission: mode,
             ...(r.entry ? levelInfo(r.entry) : this.profiles.get(b.agent)),
           },
@@ -935,7 +1057,7 @@ export class Board {
       if (action === 'run' || action === 'toggle') this.emit('change', { jobs: true })
       else {
         const id = result.id || b.id
-        result.agent = this.sessions.get(id)?.row.agent || b.agent
+        result.agent = result.agent || this.sessions.get(id)?.row.agent || b.agent
         this.sessionChange(id, result.agent)
       }
       return result

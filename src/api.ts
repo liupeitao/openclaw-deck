@@ -38,6 +38,7 @@ export type Agent = ModelInfo & {
 export type Session = ModelInfo & {
   permission?: string | null
   permissionPending?: boolean
+  archived?: boolean
   group?: string
   parent?: string
   parentGeneration?: string
@@ -167,7 +168,7 @@ export async function api<T = any>(action: string, params: object = {}): Promise
     })
   if (!res.ok) throw new Error(result.error || '请求被拒绝，请刷新页面')
   if (
-    ['send', 'relay', 'abort', 'compact', 'permission', 'group'].includes(action) &&
+    ['send', 'relay', 'abort', 'compact', 'permission', 'group', 'rename', 'archive', 'delete'].includes(action) &&
     'id' in params &&
     typeof params.id === 'string'
   )

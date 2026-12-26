@@ -1,0 +1,94 @@
+dialog.sessionMenu {
+  margin: 0;
+  inset: auto;
+  width: min(270px, 94vw);
+  animation: none;
+}
+dialog.sessionMenu::backdrop {
+  background: #02122138;
+  backdrop-filter: none;
+}
+.sessionMenu > .inner {
+  height: auto;
+  border-radius: 14px;
+  background: #0c2136;
+  box-shadow: 0 12px 40px #01081799;
+}
+.sessionMenu .bar {
+  display: none;
+}
+.sessionMenu [role='menu'] {
+  padding: 7px;
+  overflow: auto;
+}
+.sessionMenu strong {
+  display: block;
+  font-size: 13px;
+  padding: 7px 9px 10px;
+  color: #8fb6d3;
+}
+.sessionMenu [role='menuitem'] {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 36px;
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-size: 14px;
+  text-align: left;
+}
+.sessionMenu button svg {
+  color: #81dceb;
+}
+.sessionMenu kbd {
+  margin-left: auto;
+  font-size: 11px;
+}
+.sessionMenu [data-action='group'],
+.sessionMenu [data-action='delete'] {
+  border-top: 1px solid #9edbff22;
+  margin-top: 4px;
+  padding-top: 9px;
+}
+.sessionMenu [data-action='delete']:enabled,
+.sessionMenu [data-action='delete'] svg,
+.groupForm [role='alert'],
+.sessionMenu [role='alert'] {
+  color: #ff998b;
+}
+.sessionMenu button:focus-visible {
+  background: #225074;
+  outline: 1px solid #6be4ff;
+}
+.sessionMenu small {
+  display: block;
+  padding: 7px;
+}
+dialog.groupEditor {
+  width: min(94vw, 480px);
+}
+.groupForm p {
+  line-height: 1.75;
+  color: #bad7ed;
+  margin: 0;
+}
+.groupForm small {
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.groupTags button[aria-pressed='true'] {
+  border-color: #69e8fe;
+  color: #79ebff;
+  background: #11405b;
+}
+.manageButtons {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 12px;
+}
+.manageButtons .danger {
+  background: #9e3e39;
+  color: white;
+}

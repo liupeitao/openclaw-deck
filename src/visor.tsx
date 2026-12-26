@@ -1,3 +1,4 @@
+import { useSessionMenu } from './sessionActions'
 import { useMemo, useRef, useEffect, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import {
   Activity,
@@ -187,7 +188,7 @@ function choices(p: Props, now: number, query: string, filter: number): Item[] {
 
 // The atlas is generated from the same models as fleet.ts. Reuse an existing
 // silhouette for very large rosters, without creating any WebGL contexts.
-function Portrait({ item, agents }: { item: Item; agents: Agent[] }) {
+export function Portrait({ item, agents }: { item: Pick<Item, 'agent'>; agents: Agent[] }) {
   const i = agents.findIndex((a) => a.id === item.agent)
   const cell = isEngineer(item.agent) ? 34 : item.agent === 'yanzhou' ? 35 : i < 34 ? i : 19 + ((i - 19) % 6)
   if (cell < 0) return <MessageSquare />
@@ -325,7 +326,10 @@ export function Visor(p: Props) {
     if (r.session) p.resume(r.session)
     if (r.job) p.inspect(r.job, r.id)
   }
+  const menu = useSessionMenu()
   function keys(e: KeyboardEvent) {
+    if (!p.privateMode && menu.key(row?.session, e.nativeEvent, document.getElementById('optic-' + index)))
+      return
     if (
       e.defaultPrevented ||
       e.nativeEvent.isComposing ||

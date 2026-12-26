@@ -1,3 +1,4 @@
+import { useSessionMenu } from './sessionActions'
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useEffect, useState } from 'react'
 import {
   Activity,
@@ -93,6 +94,7 @@ const TimeRow = memo(function TimeRow({
   onOpen,
   ...item
 }: RowProps) {
+  const menu = useSessionMenu()
   const { at, job, session, name, owner, detail, state, plan } = item
   const [tone, Mark] = indicator(state)
   const label = caption(item, now)
@@ -112,6 +114,7 @@ const TimeRow = memo(function TimeRow({
       aria-setsize={total}
       tabIndex={-1}
       title={tooltip}
+      onContextMenu={session && !privateMode ? (e) => menu.show(session, e) : undefined}
       onClick={() => onOpen.current(item)}
       data-tone={tone}
       className={'opticEntry timeRow' + (paired ? ' paired' : '')}

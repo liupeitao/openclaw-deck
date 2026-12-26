@@ -1,3 +1,4 @@
+import { SessionContext, SessionActions, type SessionRequest } from './sessionActions'
 import { lastUpdate, sweepDrafts, updateDraft, useStreamText } from './streamText'
 import { sessionStatus } from './progress'
 import { Visor, isScope, modes, scopes, type Scope } from './visor'
@@ -76,7 +77,7 @@ import { skyMode, skyLabel, nextSky, type SkyMode } from './skyTime'
 import { FlatCity, SkyClock, SkyControls } from './skyUi'
 import { AgentLine, CheckBox, Empty, EventLine, feed, Modal, SearchBox, type EventItem } from './ui'
 import { Multi } from './multi'
-import { Chat, bases, drafts, type Thread, type ChatPlace } from './chat'
+import { Chat, bases, drafts, sessionDraft, type Thread, type ChatPlace } from './chat'
 import { JobPanel } from './jobs'
 import type { WorldControls, Options } from './world'
 import '@fontsource/space-grotesk/latin-500.css'
@@ -183,6 +184,9 @@ function App() {
   const bubble = useRef<HTMLDivElement>(null)
   const [site, locate] = useState<WorkSite>()
   const [fromSite, restore] = useState(false)
+  const [menu, setMenu] = useState<SessionRequest>()
+  const [railRevision, bumpRail] = useState(0)
+  const railPlaces = useRef(new Map<string, ChatPlace>())
   const [chatKey, setChatKey] = useState(0)
   const snapshot = useRef<() => ChatPlace>(null)
   const [chatPlace, restoreChat] = useState<ChatPlace>()
@@ -361,7 +365,7 @@ function App() {
     light: prefs.light,
     reduced: prefs.reduced,
     panel: !!panel || !!readingReport || !!confirm,
-    visor: isScope(panel),
+    staticPanel: isScope(panel) || panel === 'chat' || (panel === 'vault' && book?.page === 'sessions'),
   })
   useEffect(() => {
     cacheEnabled(!prefs.privateMode)
@@ -948,6 +952,57 @@ function App() {
     setThread({ agent: recipient, submit: true, draft: key })
     open('chat')
   }
+  useEffect(() => {
+    if (panel !== 'chat' && !chatBehind) railPlaces.current.clear()
+  }, [panel, chatBehind])
+  function switchChat(agent: Agent, session?: Session) {
+    if (panel !== 'chat' || !thread) {
+      if (session) resume(session)
+      else start(agent)
+      return
+    }
+    const key = session ? sessionDraft(session) : agent.id
+    const before = thread.session ? sessionDraft(thread.session) : thread.draft || thread.agent.id
+    if (before === key) return
+    const places = railPlaces.current
+    const place = snapshot.current?.()
+    if (place) places.set(before, place)
+    restoreChat(places.get(key))
+    places.delete(key)
+    setThread({ agent, session })
+    setChatKey((k) => k + 1)
+  }
+  function switchRow(row: Session) {
+    const actor = agents.find((a) => a.id === row.agent)
+    if (actor) switchChat(actor, row)
+    else resume(row)
+  }
+  function sessionChanged(row: Session, deleted: boolean) {
+    const remove = deleted || !!row.archived
+    const hit = (s?: Session) => s?.id === row.id && s.generation === row.generation
+    const patch = (records: Session[]) => records.flatMap((s) => (!hit(s) ? [s] : remove ? [] : [row]))
+    setData((prev) => ({ ...prev, sessions: patch(prev.sessions) }))
+    setMore(patch)
+    setPins(patch)
+    if (remove) {
+      trailStack.current = trailStack.current.filter((p) => !hit(p.thread?.session))
+      if (hit(thread?.session)) {
+        if (panel === 'chat') close()
+        else setThread(undefined)
+      }
+      if (deleted) {
+        drafts.delete(sessionDraft(row))
+        railPlaces.current.delete(sessionDraft(row))
+        bases.delete(row.id)
+      }
+    } else {
+      if (hit(thread?.session)) setThread((prev) => prev && { ...prev, session: row })
+      for (const entry of trailStack.current)
+        if (entry.thread && hit(entry.thread.session)) entry.thread.session = row
+    }
+    bumpRail((n) => n + 1)
+    void refresh()
+  }
   function resume(s: Session, turn?: Turn) {
     const a = agents.find((a) => a.id === s.agent) || { name: s.agent, id: s.agent, model: s.model }
     setThread({ agent: a, session: s, turn })
@@ -1416,7 +1471,7 @@ function App() {
       </button>
     </div>
   )
-  return (
+  const content = (
     <main
       className={[
         panel === 'chat' || panel === 'vault' || visor ? 'conversing' : '',
@@ -1829,6 +1884,17 @@ function App() {
       )}
       {panel === 'vault' && book && subject && (
         <Vault
+          tracking={{
+            rail: {
+              tasks: missions,
+              agents,
+              live,
+              privateMode: prefs.privateMode,
+              inspect: showOrders,
+              resume,
+            },
+            track: () => open('missions'),
+          }}
           orders={orders}
           outbox={(ref) => showOrders(ref || '', subject.id)}
           key={subject.id}
@@ -2292,10 +2358,17 @@ function App() {
               : '返回现场'
           }
           queue={turnQueue}
-          child={(session) => {
-            restoreChat(undefined)
-            setThread({ agent: thread.agent, session })
-            setChatKey((n) => n + 1)
+          child={switchRow}
+          rail={{
+            snapshot: sessions,
+            revision: railRevision,
+            tasks: missions,
+            agents,
+            live,
+            privateMode: prefs.privateMode,
+            inspect: showOrders,
+            resume: switchRow,
+            start: () => switchChat(thread.agent),
           }}
           toMap={
             previous === 'academy'
@@ -2331,7 +2404,6 @@ function App() {
               : undefined
           }
           sender={selected?.name}
-          greet={() => world.current?.jump()}
           travel={flat || replaced || !agents.some((a) => a.id === thread.agent.id) ? undefined : travel}
           key={chatKey}
           agents={agents}
@@ -2391,7 +2463,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.4.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.5.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">
@@ -2513,6 +2585,23 @@ function App() {
           </div>
         </Modal>
       )}
+      {menu && !prefs.privateMode && (
+        <SessionActions
+          request={menu}
+          write={online && data.write}
+          close={() => setMenu(undefined)}
+          notify={notify}
+          start={() => {
+            const agent = agents.find((a) => a.id === menu.s.agent)
+            if (agent) switchChat(agent)
+          }}
+          created={(s) => {
+            switchRow(s)
+            void refresh()
+          }}
+          update={sessionChanged}
+        />
+      )}
       {toast && !panel && (
         <div className="toast" role="status">
           {toast}
@@ -2521,6 +2610,7 @@ function App() {
       {toast && panel && <DialogToast key={'notice:' + panel} message={toast} />}
     </main>
   )
+  return <SessionContext.Provider value={setMenu}>{content}</SessionContext.Provider>
 }
 function DialogToast({ message }: { message: string }) {
   useEffect(() => {

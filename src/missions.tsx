@@ -111,7 +111,7 @@ type Props = {
   inspect: (ref: string) => void
   resume: (s: Session) => void
 }
-function MissionRows({
+export function MissionRows({
   tasks,
   agents,
   live,

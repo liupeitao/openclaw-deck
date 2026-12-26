@@ -1,3 +1,6 @@
+import { SessionRail, type RailProps } from './sessionRail'
+import { Portrait } from './visor'
+import { download } from './sessionActions'
 import { isEngineer } from '../server/codex.mjs'
 import { usePacedText, useStreamText } from './streamText'
 import { groupWork, WorkSummary, type Step } from './workGroup'
@@ -26,7 +29,17 @@ import {
 import { Rich, ToolGroup, FilePreview } from './content'
 import { Chooser, depth, type Pick, type Choice } from './chooser'
 import { ChevronDown, Cpu, BrainCircuit, UserRound } from 'lucide-react'
-import { ChevronLeft, ChevronRight, Minus, Plus, X, Radio, History, ListEnd, FileText } from 'lucide-react'
+import {
+  ChevronLeft,
+  ChevronRight,
+  Minus,
+  Plus,
+  X,
+  PanelLeftOpen,
+  History,
+  ListEnd,
+  FileText,
+} from 'lucide-react'
 import type { ToolCall, Model } from './api'
 import { ArrowUp, Copy, Download, LoaderCircle, Pin, PinOff, RefreshCw, Square } from 'lucide-react'
 import { api, fmt, requestId, time, type Agent, type Session, type Live, type Msg } from './api'
@@ -70,14 +83,6 @@ const StreamingReply = memo(function StreamingReply({
   )
 })
 
-function download(text: string, name: string) {
-  const href = URL.createObjectURL(new Blob([text], { type: 'text/markdown;charset=utf-8' }))
-  const a = document.createElement('a')
-  a.href = href
-  a.download = name
-  a.click()
-  setTimeout(() => URL.revokeObjectURL(href), 3000)
-}
 export const bases = new Map<string, string>()
 // Short-lived navigation state only. Never persist local File objects to storage.
 export type ChatPlace = {
@@ -98,7 +103,7 @@ export type Thread = {
   turn?: import('./orders').Turn
 }
 export const drafts = new Map<string, string>()
-const sessionDraft = (session: { id: string; generation?: string }) =>
+export const sessionDraft = (session: { id: string; generation?: string }) =>
   'session:' + session.id + ':' + (session.generation || '')
 const permissions: Choice[] = [
   { id: '', label: '角色默认', detail: '沿用当前智能体的权限设置' },
@@ -120,6 +125,7 @@ function Note({ text }: { text: string }) {
   )
 }
 export function Chat({
+  rail,
   snapshot,
   restore,
   suspended,
@@ -131,7 +137,6 @@ export function Chat({
   relay,
   sender,
   thread,
-  greet,
   travel,
   agents,
   switchAgent,
@@ -151,6 +156,7 @@ export function Chat({
   fresh,
   tasks,
 }: {
+  rail: RailProps
   snapshot: React.Ref<() => ChatPlace>
   restore?: ChatPlace
   suspended: boolean
@@ -161,7 +167,6 @@ export function Chat({
   dossier: (page: 'bio' | 'sessions') => void
   relay?: () => void
   sender?: string
-  greet: () => void
   travel?: (s: Session, last: string) => void
   agents: Agent[]
   switchAgent: (agent: Agent) => void
@@ -183,6 +188,19 @@ export function Chat({
   outbox: () => void
 }) {
   const { agent, session: s } = thread
+  const [drawer, openDrawer] = useState(false)
+  const stage = useRef<HTMLDivElement>(null)
+  function treeFocus() {
+    if (matchMedia('(max-width: 960px)').matches) openDrawer(true)
+    stage.current?.querySelector<HTMLInputElement>('.railSearch input')?.focus()
+  }
+  useLayoutEffect(() => {
+    if (drawer) stage.current?.querySelector<HTMLInputElement>('.railSearch input')?.focus()
+  }, [drawer])
+  const collapse = useCallback(() => {
+    openDrawer(false)
+    input.current?.focus()
+  }, [])
   const lecturer = agent.id === 'yanzhou'
   const engineer = agent.id === 'ken'
   const draftKey = s ? sessionDraft(s) : thread.draft || agent.id
@@ -403,6 +421,7 @@ export function Chat({
       async () => {
         const res = await api('create', {
           agent: agent.id,
+          group: s.group,
           parent: s.id,
           parentGeneration: s.generation,
           parentPermission: permission || null,
@@ -496,7 +515,9 @@ export function Chat({
       if (
         pathTarget ||
         indexOpen ||
-        document.querySelector('dialog.stationEdit[open]') ||
+        document.querySelector(
+          'dialog.stationEdit[open],dialog.sessionMenu[open],dialog.groupEditor[open]',
+        ) ||
         picker ||
         file ||
         shelf ||
@@ -507,6 +528,15 @@ export function Chat({
         document.querySelector('dialog.confirm[open]')
       )
         return
+      if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && ['KeyQ', 'KeyS', 'KeyI'].includes(e.code)) {
+        e.preventDefault()
+        if (!e.repeat) {
+          if (e.code === 'KeyQ') tasks()
+          else if (e.code === 'KeyS') treeFocus()
+          else collapse()
+        }
+        return
+      }
       if (s && (e.ctrlKey || e.metaKey) && e.code === 'KeyF' && !e.altKey) {
         e.preventDefault()
         find(true)
@@ -571,10 +601,6 @@ export function Chat({
           e.preventDefault()
           if (!e.repeat) refreshHistory()
           return
-        }
-        if (e.code === 'KeyI') {
-          e.preventDefault()
-          input.current?.focus()
         }
         if (e.code === 'KeyL') {
           e.preventDefault()
@@ -883,6 +909,41 @@ export function Chat({
       return base + ':' + n
     }
     function renderStep({ msg: m, tools, idx: i }: Step) {
+      const toolbar = m && (
+        <div className="who">
+          <b>{m.role === 'user' ? '你' : agent.name}</b>
+          <time>{time(m.time, true)}</time>
+          {m.rewind && s?.generation && (
+            <button
+              className="rewindKey"
+              disabled={posting || !!pathBlock}
+              aria-label="回退到此处"
+              title={pathBlock || '回退到此消息之前，重新编辑 · 当前轮 Alt Z'}
+              onClick={() => rewind(m)}
+            >
+              <Rewind size={14} />
+              <span>回退</span>
+            </button>
+          )}
+          {s && (
+            <button
+              title={reading.marks.includes(markOf(m)) ? '移除书签' : '添加书签'}
+              aria-pressed={reading.marks.includes(markOf(m))}
+              onClick={() => reading.toggle(m)}
+            >
+              <Bookmark size={14} fill={reading.marks.includes(markOf(m)) ? 'currentColor' : 'none'} />
+            </button>
+          )}
+          {s?.generation && !restricted && (
+            <button disabled={posting} title="引用此消息新建子会话" onClick={() => branch(m)}>
+              <GitBranch size={14} />
+            </button>
+          )}
+          <button title="复制" onClick={() => copy(m)}>
+            <Copy size={13} />
+          </button>
+        </div>
+      )
       return tools ? (
         <ToolGroup
           key={'t' + (tools[0]?.id || i)}
@@ -914,39 +975,7 @@ export function Chat({
                 : undefined
             }
           >
-            <div className="who">
-              <b>{m.role === 'user' ? '你' : agent.name}</b>
-              <time>{time(m.time, true)}</time>
-              {m.rewind && s?.generation && (
-                <button
-                  className="rewindKey"
-                  disabled={posting || !!pathBlock}
-                  aria-label="回退到此处"
-                  title={pathBlock || '回退到此消息之前，重新编辑 · 当前轮 Alt Z'}
-                  onClick={() => rewind(m)}
-                >
-                  <Rewind size={14} />
-                  <span>回退</span>
-                </button>
-              )}
-              {s && (
-                <button
-                  title={reading.marks.includes(markOf(m)) ? '移除书签' : '添加书签'}
-                  aria-pressed={reading.marks.includes(markOf(m))}
-                  onClick={() => reading.toggle(m)}
-                >
-                  <Bookmark size={14} fill={reading.marks.includes(markOf(m)) ? 'currentColor' : 'none'} />
-                </button>
-              )}
-              {s?.generation && !restricted && (
-                <button disabled={posting} title="引用此消息新建子会话" onClick={() => branch(m)}>
-                  <GitBranch size={14} />
-                </button>
-              )}
-              <button title="复制" onClick={() => copy(m)}>
-                <Copy size={13} />
-              </button>
-            </div>
+            {m.role === 'user' && toolbar}
             <Rich text={m.text} source={m.source} preview={s ? preview : undefined} />
             {lecturer && toMap && m.role === 'assistant' && /#L\d+/.test(m.text) && (
               <button className="btn bringMap" onClick={() => toMap(m.text)}>
@@ -954,6 +983,7 @@ export function Chat({
               </button>
             )}
             <FileStrip files={m.files} session={s} preview={s ? preview : undefined} />
+            {m.role !== 'user' && toolbar}
           </div>
         )
       )
@@ -1045,6 +1075,7 @@ export function Chat({
       : '等待指令'
   const stateLabel = s?.title || '新建会话'
   function back() {
+    if (drawer) return collapse()
     if (!posting && s && scroller.current) reading.remember(scroller.current, turn === null && sticky.current)
     if (!posting) close()
   }
@@ -1068,17 +1099,31 @@ export function Chat({
           go={jumpTo}
         />
       )}
-      <div className="stage" data-busy={!!busy}>
+      {drawer && <button className="railShade" tabIndex={-1} aria-label="关闭会话树" onClick={collapse} />}
+      <div ref={stage} className={'stage sessionStage' + (drawer ? ' open' : '')} data-busy={!!busy}>
         <button className="backWorld" onClick={back} disabled={posting}>
           <ChevronLeft size={17} />
           {backLabel} <kbd>Esc</kbd>
         </button>
-        <button className="person" onClick={greet} title="与角色互动" aria-label="与角色互动" />
+        <SessionRail
+          rail={rail}
+          agent={agent.id}
+          current={s}
+          locked={posting || suspended}
+          write={write && !isEngineer(agent.id)}
+          collapse={collapse}
+          track={tasks}
+        />
         <div className="signature">
-          <span className="signalName">
-            <Radio size={16} /> OPENCLAW　/　
-            {String(agents.findIndex((a) => a.id === agent.id) + 1).padStart(2, '0')}
-          </span>
+          <button
+            className="person"
+            disabled={posting}
+            onClick={() => dossier('bio')}
+            title="查看角色档案"
+            aria-label="查看角色档案"
+          >
+            <Portrait item={{ agent: agent.id }} agents={agents} />
+          </button>
           <button
             className="nameBio"
             disabled={posting}
@@ -1118,6 +1163,9 @@ export function Chat({
       >
         <div className="speech">
           <div className="speechTitle">
+            <button className="ico openRail" disabled={posting} title="会话树 · Alt+S" onClick={treeFocus}>
+              <PanelLeftOpen size={17} />
+            </button>
             <h2 className="crop fill" title={stateLabel}>
               {agent.name} <span> / {stateLabel}</span>
             </h2>

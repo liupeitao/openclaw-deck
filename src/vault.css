@@ -1139,7 +1139,7 @@ main.hidden .radioNear {
   text-overflow: ellipsis;
 }
 .treeMode,
-.moveGroup,
+.moreSession,
 .groupTags button {
   border-radius: 8px;
   color: #a8c9dc;
@@ -1154,7 +1154,7 @@ main.hidden .radioNear {
 }
 .treeMode[aria-pressed='true'],
 .groupTags button[aria-pressed='true'],
-.moveGroup:hover {
+.moreSession:hover {
   background: #59ddff16;
   color: var(--cyan);
 }
@@ -1209,7 +1209,7 @@ dialog.groupEditor .inner {
     font-size: 0;
     gap: 0;
   }
-  .moveGroup {
+  .moreSession {
     padding: 5px;
   }
 }
@@ -1217,4 +1217,71 @@ dialog.groupEditor .inner {
 @media (max-width: 1080px) {
   .vaultActions button {padding-inline:7px;gap:4px}
   .vaultActions button svg {display:none}
+}
+
+.vaultDeck.sessionsDesk {
+  --desk-gap: clamp(12px,1.55vw,28px);
+  display:grid;
+  grid-template-columns:clamp(298px,25vw,382px) minmax(0,1080px);
+  grid-template-rows:minmax(0,1fr);
+  justify-content:center;
+  gap:var(--desk-gap);
+  padding:clamp(12px,2.4vh,36px) var(--desk-gap);
+  background:linear-gradient(110deg,#05172eea,#031328a6 60%,#06182ecc)
+}
+.sessionsDesk .vaultPane {height:100%}
+.sessionsDesk .portrait {
+  display:grid;
+  min-height:0;
+  grid-template-columns:62px minmax(0,1fr);
+  grid-template-rows:auto minmax(0,1fr) auto 74px;
+  background:linear-gradient(154deg,#102c45fc,#07182bf7);
+  border:1px solid #86d4ff4a;
+  border-radius:23px;
+  overflow:hidden
+}
+.sessionsDesk .rosterPick {
+  grid-column:1/-1;
+  max-width:none;
+  margin:14px;
+  justify-content:space-between;
+  border-radius:13px;
+}
+.sessionsDesk .rosterPick select {flex:1;min-width:0}
+.deskGroups {grid-column:1/-1;align-self:stretch;overflow:auto;padding:0 12px 12px}
+.deskGroups button {
+  width:100%;
+  display:flex;
+  align-items:center;
+  justify-content:flex-start;
+  gap:10px;
+  font-size:14px;
+  padding:10px 12px;
+  color:#bed7ea;
+  border-radius:9px;
+}
+.deskGroups svg {color:#81d9ef;flex-shrink:0}
+.deskGroups button[aria-pressed=true] {color:#9fefff;background:#1f5378b3}
+.deskGroups button:nth-child(3){border-top:1px solid #aadfff29;margin-top:8px;padding-top:14px}
+.sessionsDesk .railTracking {grid-column:1/-1;max-height:28dvh;border-bottom:1px solid #8cc9ef26}
+.sessionsDesk .railTracking>button {display:flex;align-items:center;width:100%}
+.sessionsDesk .tapRig {position:static;height:50px;width:50px;justify-self:end;padding:0}
+.sessionsDesk .callsign {position:static;max-width:none;min-width:0;flex-direction:row;padding:0 11px;text-shadow:none}
+.sessionsDesk .callsign strong {font-size:17px}
+.sessionsDesk .callsign>span,.sessionsDesk .callsign>small {display:none}
+.sessionsDesk .vaultActions {margin:0 0 0 auto;flex-shrink:0}
+.sessionsDesk .vaultActions button {padding:8px 10px;font-size:12px}
+.sessionsDesk .newInList {color:#0a2637;background:#80e7f2;font-weight:600;white-space:nowrap}
+.sessionsDesk .newInList svg {color:inherit}
+.sessionsDesk .newInList kbd {font-size:10px;color:inherit;background:transparent;border-color:currentColor}
+@media (max-width:1060px) {
+  .sessionsDesk .newInList kbd {display:none}
+}
+@media (max-width:960px) {
+  .vaultDeck.sessionsDesk {grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);padding:8px;gap:7px}
+  .sessionsDesk .portrait {height:50px;grid-template-columns:44px minmax(0,1fr) auto;grid-template-rows:48px;border-radius:16px}
+  .sessionsDesk .callsign strong,.sessionsDesk .railTracking,.sessionsDesk .deskGroups {display:none}
+  .sessionsDesk .tapRig {grid-area:1/1;width:40px;height:40px}
+  .sessionsDesk .rosterPick {position:static;grid-area:1/2;margin:0 2px;padding:2px;gap:0}
+  .sessionsDesk .rosterPick select {max-width:none;padding-inline:0}
 }

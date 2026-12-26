@@ -1,7 +1,11 @@
+import { SessionTasks } from './sessionRail'
+import { Portrait } from './visor'
+import { Folder, Archive, Inbox } from 'lucide-react'
 import { isEngineer as standby } from '../server/codex.mjs'
 import { MemoryMap } from './memoryMap'
 import { responseTiming } from './api'
-import { lists, agentPrefix } from './cache'
+import { useSessionMenu } from './sessionActions'
+import { lists } from './cache'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import {
   localTitles,
@@ -13,7 +17,7 @@ import {
 } from './sessionSearch'
 import {
   AudioLines,
-  FolderInput,
+  Ellipsis,
   Network as TreeIcon,
   Camera,
   Cloud,
@@ -111,6 +115,7 @@ const guideInfo: Record<string, [string, typeof Dna, string]> = {
 type SourceFile = { name: string; size?: number; missing?: boolean }
 
 type Props = {
+  tracking: React.ComponentProps<typeof SessionTasks>
   agent: Agent
   agents: Agent[]
   tab: Page
@@ -490,82 +495,6 @@ function Relay({
     </div>
   )
 }
-function GroupEditor({
-  session,
-  names,
-  close,
-  changed,
-}: {
-  session: Session
-  names: string[]
-  close: () => void
-  changed: (name: string) => void
-}) {
-  const [name, set] = useState(session.group || '')
-  const [error, warn] = useState('')
-  const [saving, save] = useState(false)
-  const target = name.trim()
-  const valid = !saving && target !== (session.group || '')
-  async function submit() {
-    if (!valid) return
-    save(true)
-    try {
-      await api('group', {
-        id: session.id,
-        generation: session.generation,
-        previous: session.group || '',
-        group: target,
-        confirm: true,
-        requestId: requestId(),
-      })
-      lists.drop('groups')
-      changed(target)
-      close()
-    } catch (e) {
-      warn((e as Error).message)
-      save(false)
-    }
-  }
-  return (
-    <Modal
-      title="会话分组"
-      onClose={() => {
-        if (!saving) close()
-      }}
-      variant="groupEditor"
-    >
-      <div className="groupForm">
-        <strong className="crop">{session.title}</strong>
-        <input
-          data-search=""
-          aria-label="分组名"
-          maxLength={64}
-          placeholder="输入新分组名，或选择已有分组"
-          value={name}
-          onChange={(e) => set(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.nativeEvent.isComposing && !e.repeat) {
-              e.preventDefault()
-              void submit()
-            }
-          }}
-        />
-        <div className="groupTags scroll">
-          {['', ...names].map((n) => (
-            <button key={n} aria-pressed={n === target} onClick={() => set(n)}>
-              {n || '未分组'}
-            </button>
-          ))}
-        </div>
-        {error && <p className="warn">{error}</p>}
-        <small>保存到 OpenClaw，保留会话记录和父子关系。</small>
-        <button className="hot" disabled={!valid} onClick={() => void submit()}>
-          {saving ? '正在保存' : target ? '确认分组' : '移出分组'}
-        </button>
-      </div>
-    </Modal>
-  )
-}
 type ListPosition = { query: string; filter: string; offset: number; top: number; id: string }
 const recent = new Map<string, ListPosition>()
 export function lastList(id: string) {
@@ -612,7 +541,6 @@ export function Vault(p: Props) {
   const [selectionVersion, selectVersion] = useState<string>()
   const lookup = tab === 'sessions'
   const term = lookup ? query.trim() : ''
-  const [editGroup, setGroup] = useState<Session>()
   const [tree, setTree] = useState<boolean>()
   const [catalog, setCatalog] = useState<string[]>([])
   useEffect(() => {
@@ -733,7 +661,20 @@ export function Vault(p: Props) {
           ].filter(Boolean),
         ),
       ]
-  const showTree = !privateMode && (tree ?? rows.some((s) => s.parent || s.group))
+  const showTree = !privateMode && (tree ?? true)
+  const menu = useSessionMenu({
+    groups: names,
+    changed(action, name) {
+      visible.current = null
+      if (action === 'group') {
+        setTree(true)
+        go(0)
+        search('')
+        subset('group:' + name)
+      }
+      refresh((n) => n + 1)
+    },
+  })
   const incomplete = !!(term && list.error && rows.length)
   const lostSelection = !!(
     lookup &&
@@ -934,7 +875,7 @@ export function Vault(p: Props) {
       if (
         stars ||
         file ||
-        editGroup ||
+        document.querySelector('dialog.sessionMenu[open],dialog.groupEditor[open]') ||
         manual ||
         e.isComposing ||
         e.keyCode === 229 ||
@@ -944,17 +885,22 @@ export function Vault(p: Props) {
       )
         return
       const target = e.target as HTMLElement
+      if ((lookup || tab === 'runs') && !privateMode && !lostSelection) {
+        const key = target.closest<HTMLElement>('[data-record]')?.id || cursor
+        const row = rows.find((s) => 'record-' + s.id === key) || (!key ? rows[0] : undefined)
+        if (menu.key(row, e, row && document.getElementById('record-' + row.id))) return
+      }
       if (e.shiftKey || e.getModifierState('AltGraph')) return
       if (!e.altKey && (input.current || target.closest('input,select,textarea,[contenteditable]'))) return
       const digit = /^(?:Digit|Numpad)([1-6])$/.exec(e.code)?.[1] || e.key
       if (/^[1-6]$/.test(digit)) switchTab(pages[Number(digit) - 1][0])
       else if (e.altKey && e.code === 'KeyM' && tab === 'bio' && !privateMode && guides.data) showStars(true)
-      else if (e.code === 'KeyL') openOrders()
+      else if (e.altKey && lookup && e.code === 'KeyQ') {
+        rememberList()
+        p.tracking.track()
+      } else if (e.code === 'KeyL') openOrders()
       else if (e.altKey && e.code === 'KeyR') refresh((n) => n + 1)
-      else if (e.altKey && e.code === 'KeyG' && lookup && !privateMode && p.write) {
-        const row = rows.find((s) => 'record-' + s.id === (cursor || target.id))
-        if (row && row.generation && !row.readOnly && !lostSelection) setGroup(row)
-      } else if (e.altKey && e.code === 'KeyS' && sourceBox.current) sourceBox.current.focus()
+      else if (e.altKey && e.code === 'KeyS' && sourceBox.current) sourceBox.current.focus()
       else if (e.key === '[' || e.key === ']') shift(e.key === '[' ? -1 : 1)
       else return
       e.preventDefault()
@@ -998,6 +944,7 @@ export function Vault(p: Props) {
     const index = term && !privateMode ? title.toLowerCase().indexOf(term.toLowerCase()) : -1
     return (
       <div
+        onContextMenu={privateMode ? undefined : (e) => menu.show(s, e)}
         className={'entryRow' + (depth ? ' nestedSession' : '')}
         key={s.id}
         style={
@@ -1043,14 +990,15 @@ export function Vault(p: Props) {
             <small>{time(s.updated, true)}</small>
           </span>
         </button>
-        {lookup && p.write && !privateMode && !s.readOnly && s.generation && (
+        {!privateMode && (
           <button
-            className="moveGroup"
-            title="会话分组 · Alt G"
-            aria-label="会话分组"
-            onClick={() => setGroup(s)}
+            className="moreSession"
+            title="会话操作 · Shift+F10"
+            aria-label="会话操作"
+            aria-haspopup="menu"
+            onClick={(e) => menu.show(s, e)}
           >
-            <FolderInput size={16} />
+            <Ellipsis size={17} />
           </button>
         )}
         <button title={pinned ? '取消固定' : '固定会话'} onClick={() => p.pin(s)}>
@@ -1264,6 +1212,17 @@ export function Vault(p: Props) {
           </option>
         ))}
       </select>
+      {lookup && p.write && (
+        <button
+          aria-label="新会话"
+          title="新会话 · Alt+N"
+          className="treeMode newInList"
+          aria-keyshortcuts="Alt+N"
+          onClick={newChat}
+        >
+          <Plus size={16} /> 新会话 <kbd>Alt N</kbd>
+        </button>
+      )}
       {lookup && !privateMode && (
         <button
           className="treeMode"
@@ -1291,7 +1250,10 @@ export function Vault(p: Props) {
       .join(' ')
   return (
     <Modal title={'智能体档案 / ' + agent.name} variant="vault" onClose={p.close}>
-      <div className="vaultDeck" style={{ '--suit': suit(id, i) } as CSSProperties}>
+      <div
+        className={'vaultDeck' + (lookup ? ' sessionsDesk' : '')}
+        style={{ '--suit': suit(id, i) } as CSSProperties}
+      >
         <section className="portrait">
           <div className="rosterPick">
             <button title="上一个角色 Alt+[" onClick={() => shift(-1)}>
@@ -1317,8 +1279,42 @@ export function Vault(p: Props) {
               <ChevronRight />
             </button>
           </div>
-          <button className="tapRig" title="与角色互动" onClick={p.greet}>
-            <Avatar agent={agent} index={i} />
+          {lookup && (
+            <>
+              <div role="navigation" className="deskGroups scroll" aria-label="会话分组">
+                {[
+                  ['', '全部会话'],
+                  ['archived', '已归档'],
+                  ...(privateMode ? [] : [['group:', '未分组'], ...names.map((n) => ['group:' + n, n])]),
+                ].map(([v, n]) => {
+                  const Icon = !v ? Inbox : v === 'archived' ? Archive : Folder
+                  return (
+                    <button
+                      key={v}
+                      title={n}
+                      aria-pressed={filter === v}
+                      onClick={() => {
+                        subset(v)
+                        go(0)
+                        search('')
+                        input.current?.focus()
+                      }}
+                    >
+                      <Icon size={16} />
+                      <span className="crop">{n}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <SessionTasks {...p.tracking} />
+            </>
+          )}
+          <button
+            className="tapRig"
+            title={lookup ? '查看角色档案' : '与角色互动'}
+            onClick={lookup ? () => p.open(agent, 'bio') : p.greet}
+          >
+            {lookup ? <Portrait item={{ agent: id }} agents={agents} /> : <Avatar agent={agent} index={i} />}
           </button>
           <div className="callsign">
             <small>
@@ -1332,16 +1328,18 @@ export function Vault(p: Props) {
                 <ScanFace />
                 {p.leader?.id === id ? '回到现场' : '设为当前'}
               </button>
-              <button
-                className="hot"
-                disabled={!p.write}
-                onClick={newChat}
-                title="新对话 · Alt+N"
-                aria-keyshortcuts="Alt+N"
-              >
-                <Plus />
-                新对话 <kbd>Alt N</kbd>
-              </button>
+              {!lookup && (
+                <button
+                  className="hot"
+                  disabled={!p.write}
+                  onClick={newChat}
+                  title="新对话 · Alt+N"
+                  aria-keyshortcuts="Alt+N"
+                >
+                  <Plus />
+                  新对话 <kbd>Alt N</kbd>
+                </button>
+              )}
             </div>
           </div>
         </section>
@@ -1696,25 +1694,6 @@ export function Vault(p: Props) {
           color={motif(entry).color}
           excerpt={excerpt}
           error={snippet.error}
-        />
-      )}
-      {editGroup && !privateMode && (
-        <GroupEditor
-          session={editGroup}
-          names={names}
-          close={() => {
-            setGroup(undefined)
-            requestAnimationFrame(() => input.current?.focus())
-          }}
-          changed={(name) => {
-            lists.drop(agentPrefix(id))
-            visible.current = null
-            setTree(true)
-            go(0)
-            search('')
-            subset('group:' + name)
-            refresh((n) => n + 1)
-          }}
         />
       )}
       {stars && !privateMode && guides.data && (

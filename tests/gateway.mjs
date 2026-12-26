@@ -423,7 +423,33 @@ try {
   const nested = (await b.overview()).sessions.find((s) => s.id === branch.id)
   assert.equal(nested.parent, check.id)
   assert.equal(nested.group, 'Docs')
-  console.log('Native group, filter and child confirmed')
+  {
+    const sibling = await b.handle('create', {
+      agent,
+      sibling: check.id,
+      siblingGeneration: check.generation,
+      group: 'Docs',
+      confirm: true,
+      requestId: randomUUID(),
+    })
+    const ref = { id: sibling.id, generation: sibling.generation }
+    const manage = (action, extra) =>
+      b.handle(action, { ...ref, confirm: true, requestId: randomUUID(), ...extra })
+    const item = (await b.overview()).sessions.find((s) => s.id === sibling.id)
+    assert.equal(item.group, 'Docs')
+    assert.ok(!item.parent)
+    assert.ok((await b.handle('sessionid', ref)).sessionId)
+    await manage('rename', { name: 'Deck lifecycle' })
+    assert.equal((await b.overview()).sessions.find((s) => s.id === item.id).title, 'Deck lifecycle')
+    await manage('archive', { previous: false, archived: true })
+    const archive = () => b.handle('agentpage', { agent, filter: 'archived', offset: 0 })
+    assert.ok((await archive()).sessions.some((s) => s.id === item.id && s.archived))
+    await manage('archive', { previous: true, archived: false })
+    assert.ok((await b.overview()).sessions.some((s) => s.id === item.id && !s.archived))
+    await manage('delete', { previous: false })
+    assert.ok(!(await archive()).sessions.some((s) => s.id === item.id))
+  }
+  console.log('Native group, child, same-group, rename, archive, restore and delete confirmed')
   const active = Promise.withResolvers()
   onActive = active.resolve
   const send = (text, queueMode) =>
