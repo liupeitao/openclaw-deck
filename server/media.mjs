@@ -14,8 +14,9 @@ const safeName = (v) =>
         .slice(0, 240)
     : ''
 const token = (key) => createHash('sha256').update(key).digest('hex').slice(0, 32)
+const namedVideo = /^[\p{L}\p{N}_-][\p{L}\p{M}\p{N}_. -]{0,222}\.(?:mp4|webm|mov)$/iu
 const mediaRoot = () => join(process.env.OPENCLAW_STATE_DIR || join(homedir(), '.openclaw'), 'media')
-function managedFile(input) {
+function managedFile(input, projected = false) {
   if (typeof input !== 'string' || input.length > 2048) return
   const path = input.replace(/^file:\/\/(?:localhost)?(?=\/)/i, '').replace(/^~(?=\/)/, homedir())
   const root = mediaRoot() + '/'
@@ -28,7 +29,10 @@ function managedFile(input) {
       return
     }
   }
-  const match = managed.exec(canonical)
+  // A named delivery is accepted only from the gateway's attachment projection.
+  const outbound = 'media://outbound/'
+  const name = projected && canonical.startsWith(outbound) && canonical.slice(outbound.length)
+  const match = managed.exec(canonical) || (name && namedVideo.test(name) && [canonical, 'outbound', name])
   if (!match) return
   return {
     base: join(mediaRoot(), match[1].toLowerCase()),
@@ -103,7 +107,7 @@ function mediaEntries(m) {
   const parts = Array.isArray(m?.content) ? m.content : []
   function add(item, projection) {
     if (!item || entries.size >= 24) return
-    const id = typeof item.artifactId === 'string' && item.artifactId.length <= 512 && item.artifactId
+    let id = typeof item.artifactId === 'string' && item.artifactId.length <= 512 && item.artifactId
     const mime = String(item.mimeType || item.contentType || item.source?.media_type || '')
       .split(';')[0]
       .toLowerCase()
@@ -112,7 +116,15 @@ function mediaEntries(m) {
       item.source?.url ||
       item.image_url?.url ||
       (typeof item.image_url === 'string' ? item.image_url : undefined)
-    const managed = managedFile(url) || managedFile(item.path)
+    const managed = managedFile(url, projection) || managedFile(item.path, projection)
+    if (!id && projection && typeof url === 'string') {
+      const match =
+        /^\/api\/chat\/media\/outgoing\/[^/]+\/([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\/full(?:\?|$)/i.exec(
+          url,
+        )
+      if (match && (item.kind === 'video' || mime.startsWith('video/')))
+        id = 'artifact_managed_media_' + match[1]
+    }
     let data = item.data || item.source?.data
     let type = mime
     if (!data && typeof url === 'string' && url.startsWith('data:image/')) {
@@ -135,7 +147,7 @@ function mediaEntries(m) {
           item.label ||
           managed?.name ||
           item.path ||
-          (!inline && typeof url === 'string' && url.length <= 2048 ? url : ''),
+          (!id && !inline && typeof url === 'string' && url.length <= 2048 ? url : ''),
       ) || '附件.' + ext
     let path
     if (id) path = 'deck-artifact:' + token(id)
@@ -173,8 +185,43 @@ function mediaEntries(m) {
   return [...entries.values()]
 }
 
+export function outboundVideo(path) {
+  const root = join(mediaRoot(), 'outbound') + '/'
+  return path.startsWith(root) && namedVideo.test(path.slice(root.length))
+}
 export function messageFiles(m) {
-  return mediaEntries(m).map(({ file }) => file)
+  const files = mediaEntries(m).map(({ file }) => file)
+  if (m.role !== 'assistant') return files
+  // Older history can contain only a MEDIA line. It is a reference, never a file grant.
+  const body =
+    typeof m.content === 'string'
+      ? m.content
+      : Array.isArray(m.content)
+        ? m.content.map((p) => p?.text || '').join('\n')
+        : m.text
+  if (typeof body !== 'string' || !/\.(mp4|webm|mov)/i.test(body)) return files
+  for (const raw of body.split('\n')) {
+    if (files.length >= 24) break
+    const path = raw
+      .trim()
+      .replace(/^MEDIA:\s*/i, '')
+      .replace(/^`([^`]+)`$/, '$1')
+      .replace(/^\[[^\]]+\]\(([^)]+)\)$/, '$1')
+      .replace(/^file:\/\//i, '')
+      .replace(/^~(?=\/)/, homedir())
+    if (!outboundVideo(path)) continue
+    const name = basename(path)
+    const existing =
+      files.find((f) => f.name === name || f.path === path) ||
+      (files.length === 1 && files[0].name === '附件.mp4' && !files[0].line && files[0].mime === 'video/mp4'
+        ? files[0]
+        : undefined)
+    if (existing) {
+      existing.name = name
+      existing.line = raw.trim()
+    } else files.push({ name, path, mime: mimeFor(name), line: raw.trim() })
+  }
+  return files
 }
 
 async function inventory(client, s, outputsOnly = false) {
@@ -256,6 +303,25 @@ export async function readMedia(
   }
   entry = artifact ? (await indexed()) || (await lookup()) : (await lookup()) || (await indexed())
   if (!entry) throw Error('附件已过期或已不在该会话的记录中')
+  return downloadEntry(client, s, entry, thumbnail)
+}
+
+// The caller has verified the message reference. A matching inventory entry
+// already binds the download to this session, so do not list all artifacts twice.
+export async function videoArtifact(client, s, seq, name) {
+  if (s.blocked || !Number.isSafeInteger(seq)) return
+  let files
+  try {
+    files = await inventory(client, s, true)
+  } catch (e) {
+    if (/unsupported|unknown method|not implemented|method not found/i.test(e.message)) return
+    throw e
+  }
+  const exact = [...files.values()].filter(({ file }) => file.seq === seq && file.name === name)
+  if (exact.length > 1) throw Error('此消息包含多个同名视频，请从会话附件选择')
+  if (exact.length === 1) return downloadEntry(client, s, exact[0], false)
+}
+async function downloadEntry(client, s, entry, thumbnail) {
   const { file, inline, managed, id } = entry
   if (file.size > cap) throw Error('附件超过 24 MiB 预览限制')
   const thumb = thumbnail && file.mime?.startsWith('image/')

@@ -32,7 +32,7 @@ export const scopes = {
   agents: {
     title: '智能体',
     command: '切换智能体',
-    key: 2,
+    key: 1,
     icon: Focus,
     color: '#ffce7e',
     hint: '搜索名称或模型',
@@ -41,7 +41,7 @@ export const scopes = {
   feed: {
     title: '实时动态',
     command: '实时动态',
-    key: 5,
+    key: 4,
     icon: Activity,
     color: '#5ff3ce',
     hint: '搜索动态或智能体',
@@ -50,7 +50,7 @@ export const scopes = {
   jobs: {
     title: '调度台',
     command: '调度台 · 定时任务',
-    key: 4,
+    key: 3,
     icon: CalendarClock,
     color: '#cba6ff',
     hint: '搜索任务、智能体或计划',
@@ -59,7 +59,7 @@ export const scopes = {
   sessions: {
     title: '会话台',
     command: '会话台 · 打开会话',
-    key: 3,
+    key: 2,
     icon: MessageSquare,
     color: '#6ddcff',
     hint: '搜索会话或智能体',

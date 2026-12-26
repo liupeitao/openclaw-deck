@@ -1,3 +1,7 @@
+import { SessionInfo } from './sessionInfo'
+import { Gauge } from 'lucide-react'
+import { Questions, Asked } from './questions'
+import { Fragment } from 'react'
 import { TaskDock } from './taskDock'
 import { PanelRightOpen } from 'lucide-react'
 import { AgentPicker } from './agentPicker'
@@ -128,38 +132,8 @@ function Note({ text }: { text: string }) {
     </details>
   )
 }
-export function Chat({
-  rail,
-  snapshot,
-  restore,
-  suspended,
-  backLabel,
-  queue,
-  child,
-  toMap,
-  dossier,
-  relay,
-  sender,
-  thread,
-  travel,
-  agents,
-  switchAgent,
-  close,
-  newSession,
-  live,
-  notify,
-  refresh,
-  write,
-  pinned,
-  pin,
-  watch,
-  confirmAction,
-  sent,
-  outbox,
-  compact,
-  fresh,
-  tasks,
-}: {
+type ChatProps = {
+  viewKey: number
   rail: RailProps
   snapshot: React.Ref<() => ChatPlace>
   restore?: ChatPlace
@@ -190,9 +164,20 @@ export function Chat({
   fresh: (draft: string) => void
   tasks: () => void
   outbox: () => void
-}) {
+}
+type ThreadControls = { back: () => void; focus: () => void }
+type ShellState = { posting: boolean; busy: boolean; speaking: string }
+
+// Retain the native dialog and tree while replacing the thread's history, draft and file state.
+export function Chat(props: ChatProps) {
+  const { rail, agents, thread, write, suspended, dossier, relay, sender, backLabel, viewKey } = props
   const { agent, session: s } = thread
-  const [details, showDetails] = useState(false)
+  const controls = useRef<ThreadControls>(null)
+  const [{ posting, busy, speaking }, setShell] = useState<ShellState>({
+    posting: false,
+    busy: false,
+    speaking: '',
+  })
   const [drawer, openDrawer] = useState(false)
   const stage = useRef<HTMLDivElement>(null)
   function treeFocus() {
@@ -204,8 +189,120 @@ export function Chat({
   }, [drawer])
   const collapse = useCallback(() => {
     openDrawer(false)
-    input.current?.focus()
+    controls.current?.focus()
   }, [])
+
+  useLayoutEffect(() => {
+    openDrawer(false)
+  }, [viewKey])
+  function back() {
+    if (drawer) collapse()
+    else controls.current?.back()
+  }
+  return (
+    <Modal
+      title={agent.name + '  /  ' + (s?.title || '新建会话')}
+      variant="chat"
+      suspended={suspended}
+      onClose={back}
+    >
+      {drawer && <button className="railShade" tabIndex={-1} aria-label="关闭会话树" onClick={collapse} />}
+      <div ref={stage} className={'stage sessionStage' + (drawer ? ' open' : '')} data-busy={!!busy}>
+        <button className="backWorld" onClick={back} disabled={posting}>
+          <ChevronLeft size={17} />
+          {backLabel} <kbd>Esc</kbd>
+        </button>
+        <SessionRail
+          key={agent.id}
+          rail={rail}
+          agent={agent.id}
+          current={s}
+          locked={posting || suspended}
+          write={write && !isEngineer(agent.id)}
+          collapse={collapse}
+        />
+        <div className="signature">
+          <button
+            className="person"
+            disabled={posting}
+            onClick={() => dossier('bio')}
+            title="查看角色档案"
+            aria-label="查看角色档案"
+          >
+            <Portrait item={{ agent: agent.id }} agents={agents} />
+          </button>
+          <button
+            className="nameBio"
+            disabled={posting}
+            title="查看该角色档案"
+            onClick={() => dossier('bio')}
+          >
+            <strong>{agent.name}</strong>
+            <ChevronRight size={16} />
+          </button>
+          {relay && (
+            <button className="travel askRelay" disabled={posting} onClick={relay}>
+              请 {sender} 转达
+            </button>
+          )}
+          <span className="signalState">
+            <i />
+            {speaking}
+          </span>
+        </div>
+      </div>
+      <ThreadBody
+        key={viewKey}
+        {...props}
+        controls={controls}
+        setShell={setShell}
+        collapse={collapse}
+        treeFocus={treeFocus}
+      />
+    </Modal>
+  )
+}
+function ThreadBody({
+  rail,
+  snapshot,
+  restore,
+  suspended,
+  queue,
+  child,
+  toMap,
+  dossier,
+  thread,
+  travel,
+  agents,
+  switchAgent,
+  close,
+  newSession,
+  live,
+  notify,
+  refresh,
+  write,
+  pinned,
+  pin,
+  watch,
+  confirmAction,
+  sent,
+  outbox,
+  compact,
+  fresh,
+  tasks,
+  controls,
+  setShell,
+  collapse,
+  treeFocus,
+}: ChatProps & {
+  controls: React.Ref<ThreadControls>
+  setShell: React.Dispatch<React.SetStateAction<ShellState>>
+  collapse: () => void
+  treeFocus: () => void
+}) {
+  const { agent, session: s } = thread
+  const [info, inspect] = useState(false)
+  const [details, showDetails] = useState(false)
   const lecturer = agent.id === 'yanzhou'
   const engineer = agent.id === 'ken'
   const draftKey = s ? sessionDraft(s) : thread.draft || agent.id
@@ -282,9 +379,18 @@ export function Chat({
   useEffect(() => {
     const log = scroller.current
     if (suspended || !log || loading) return
-    if (sticky.current) log.scrollTop = log.scrollHeight
-    else if (resumeTop.current != null) log.scrollTop = resumeTop.current
-    resumeTop.current = undefined
+    // The parent dialog's showModal effect runs after the thread's effects.
+    // Wait for that layout before consuming a saved position on a cache hit.
+    let active = true
+    queueMicrotask(() => {
+      if (!active || !log.isConnected) return
+      if (sticky.current) log.scrollTop = log.scrollHeight
+      else if (resumeTop.current != null) log.scrollTop = resumeTop.current
+      resumeTop.current = undefined
+    })
+    return () => {
+      active = false
+    }
   }, [suspended, loading])
   const lastReq = useRef({ key: '', text: '', id: '' }),
     creating = useRef('')
@@ -500,6 +606,21 @@ export function Chat({
   useEffect(() => {
     if (suspended) return
     function key(e: KeyboardEvent) {
+      if (info) {
+        if (
+          e.altKey &&
+          !e.shiftKey &&
+          !e.ctrlKey &&
+          !e.metaKey &&
+          !e.isComposing &&
+          e.keyCode !== 229 &&
+          e.code === 'KeyY'
+        ) {
+          e.preventDefault()
+          if (!e.repeat) inspect(false)
+        }
+        return
+      }
       if (
         pathTarget ||
         details ||
@@ -545,6 +666,11 @@ export function Chat({
         if (e.code === 'PageUp' && older && !paging) {
           e.preventDefault()
           if (!e.repeat) earlier()
+          return
+        }
+        if (e.code === 'KeyY' && s && !thread.replaced && !e.shiftKey) {
+          e.preventDefault()
+          if (!e.repeat) inspect(true)
           return
         }
         if (e.code === 'KeyU' && !restricted) {
@@ -601,6 +727,7 @@ export function Chat({
     return () => window.removeEventListener('keydown', key)
   }, [
     suspended,
+    info,
     details,
     indexOpen,
     pathTarget,
@@ -675,7 +802,7 @@ export function Chat({
       } else dossier('sessions')
     } else fresh(draft)
   }
-  const slash = useSlash(text, chatCommand, () => edit(''), true)
+  const slash = useSlash(text, chatCommand, edit, suspended || restricted ? undefined : agent.id, s, true)
   async function send(via?: 'queue' | 'steer', override?: string) {
     const message = override || text.trim() || (uploads.length ? '请查看所附文件。' : '')
     const cmd = !override && sessionCommand(message, true)
@@ -935,12 +1062,10 @@ export function Chat({
         </div>
       )
       return tools ? (
-        <ToolGroup
-          key={'t' + (tools[0]?.id || i)}
-          calls={tools}
-          session={s}
-          preview={s ? preview : undefined}
-        />
+        <Fragment key={'t' + (tools[0]?.id || i)}>
+          {tools.some((t) => t.name === 'ask_user') && <Asked calls={tools} />}
+          <ToolGroup calls={tools} session={s} preview={s ? preview : undefined} />
+        </Fragment>
       ) : m?.role === 'reasoning' ? (
         <Note key={rowKey(m)} text={m.text} />
       ) : (
@@ -966,7 +1091,18 @@ export function Chat({
             }
           >
             {m.role === 'user' && toolbar}
-            <Rich text={m.text} source={m.source} preview={s ? preview : undefined} />
+            <Rich
+              text={
+                s && m.files?.some((f) => f.line)
+                  ? m.text
+                      .split('\n')
+                      .filter((line) => !m.files?.some((f) => f.line === line.trim()))
+                      .join('\n')
+                  : m.text
+              }
+              source={m.source}
+              preview={s ? preview : undefined}
+            />
             {lecturer && toMap && m.role === 'assistant' && /#L\d+/.test(m.text) && (
               <button className="btn bringMap" onClick={() => toMap(m.text)}>
                 带回图谱 ↗
@@ -1103,62 +1239,23 @@ export function Chat({
       : '等待指令'
   const stateLabel = s?.title || '新建会话'
   function back() {
-    if (drawer) return collapse()
     if (indexOpen) return cancelIndex()
     if (!posting && s && scroller.current) reading.remember(scroller.current, turn === null && sticky.current)
     if (!posting) close()
   }
+  useImperativeHandle(controls, () => ({ back, focus: () => input.current?.focus({ preventScroll: true }) }))
+  useLayoutEffect(() => {
+    setShell((prev) =>
+      prev.posting === posting && prev.busy === !!busy && prev.speaking === speaking
+        ? prev
+        : { posting, busy: !!busy, speaking },
+    )
+  }, [posting, busy, speaking, setShell])
+  useLayoutEffect(() => {
+    if (!suspended && !restore) input.current?.focus({ preventScroll: true })
+  }, [])
   return (
-    <Modal
-      title={agent.name + '  /  ' + (s?.title || '新建会话')}
-      variant="chat"
-      suspended={suspended}
-      onClose={back}
-    >
-      {drawer && <button className="railShade" tabIndex={-1} aria-label="关闭会话树" onClick={collapse} />}
-      <div ref={stage} className={'stage sessionStage' + (drawer ? ' open' : '')} data-busy={!!busy}>
-        <button className="backWorld" onClick={back} disabled={posting}>
-          <ChevronLeft size={17} />
-          {backLabel} <kbd>Esc</kbd>
-        </button>
-        <SessionRail
-          rail={rail}
-          agent={agent.id}
-          current={s}
-          locked={posting || suspended}
-          write={write && !isEngineer(agent.id)}
-          collapse={collapse}
-        />
-        <div className="signature">
-          <button
-            className="person"
-            disabled={posting}
-            onClick={() => dossier('bio')}
-            title="查看角色档案"
-            aria-label="查看角色档案"
-          >
-            <Portrait item={{ agent: agent.id }} agents={agents} />
-          </button>
-          <button
-            className="nameBio"
-            disabled={posting}
-            title="查看该角色档案"
-            onClick={() => dossier('bio')}
-          >
-            <strong>{agent.name}</strong>
-            <ChevronRight size={16} />
-          </button>
-          {relay && (
-            <button className="travel askRelay" disabled={posting} onClick={relay}>
-              请 {sender} 转达
-            </button>
-          )}
-          <span className="signalState">
-            <i />
-            {speaking}
-          </span>
-        </div>
-      </div>
+    <>
       <section
         className={'speechZone' + (dropping ? ' dropping' : '')}
         onDragOver={(e) => {
@@ -1532,6 +1629,14 @@ export function Chat({
         ) : (
           (error || live?.error) && <p className="warn">{error || live?.error}</p>
         )}
+        {s?.generation && !thread.replaced && !s.archived && (
+          <Questions
+            key={s.generation}
+            session={s}
+            locked={restricted || posting}
+            signal={live?.tools?.find((t) => t.name === 'ask_user' && t.phase === 'running')?.id}
+          />
+        )}
         <div className="writeBox">
           {baseDir && (
             <span className="basePath crop" title={baseDir}>
@@ -1656,6 +1761,21 @@ export function Chat({
                 <GitBranch />
               </button>
             )}
+            {s && !thread.replaced && (
+              <button
+                className="usageKey"
+                title="会话信息 · Alt Y"
+                aria-label="会话信息"
+                aria-keyshortcuts="Alt+Y"
+                aria-haspopup="dialog"
+                disabled={posting}
+                onClick={() => inspect(true)}
+              >
+                <Gauge size={16} />
+                <span>会话信息</span>
+                <kbd>Alt Y</kbd>
+              </button>
+            )}
             <button
               className="uploadBtn"
               aria-label="添加附件"
@@ -1766,6 +1886,16 @@ export function Chat({
         opened={details}
         close={() => showDetails(false)}
       />
+      {info && s && !thread.replaced && (
+        <SessionInfo
+          key={s.generation}
+          session={s}
+          messages={messages}
+          older={older}
+          live={live?.tools}
+          close={() => inspect(false)}
+        />
+      )}
       {shelf && s && (
         <AttachmentShelf session={s} rows={messages} preview={preview} close={() => listFiles(false)} />
       )}
@@ -1848,6 +1978,6 @@ export function Chat({
           }}
         />
       )}
-    </Modal>
+    </>
   )
 }

@@ -277,7 +277,7 @@ try {
   await page.waitForSelector('.machineTitle')
   await key('Escape')
   await page.waitForSelector('.atGate')
-  await key('3')
+  await key('2')
   await page.waitForSelector('.optic.sessions input:focus')
   await page.locator('.opticEntry[aria-selected=true]').click()
   await page.waitForSelector('.chat textarea')

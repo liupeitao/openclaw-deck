@@ -45,7 +45,7 @@ export function groupWork(raw: Step[], starts: number[], messages: Msg[], keepLa
       !answer?.text.trim() ||
       boundary === end ||
       !calls.length ||
-      calls.some((t) => t.files?.length || t.phase === 'running') ||
+      calls.some((t) => t.files?.length || t.phase === 'running' || t.name === 'ask_user') ||
       steps.some((step) => step.msg?.files?.length) ||
       records.some((m) => m.interrupted) ||
       new Set(records.map((m) => m.run).filter(Boolean)).size > 1

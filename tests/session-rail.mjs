@@ -176,7 +176,7 @@ const submit = async () => {
 try {
   await page.goto(app.url)
   await page.waitForSelector('.port .agent')
-  await key('3')
+  await key('2')
   const timeline = page.locator('.optic.sessions .timeRow').filter({ hasText: titles[0] }).first()
   await timeline.click({ button: 'right' })
   await page.waitForSelector('.sessionMenu')

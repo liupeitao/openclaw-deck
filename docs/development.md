@@ -39,6 +39,7 @@ CHROME=/opt/google/chrome/chrome npm run rewind
 CHROME=/opt/google/chrome/chrome npm run attachments
 CHROME=/opt/google/chrome/chrome npm run visor
 CHROME=/opt/google/chrome/chrome npm run back
+CHROME=/opt/google/chrome/chrome FFMPEG=/usr/bin/ffmpeg npm run composer
 CHROME=/opt/google/chrome/chrome npm run streaming
 CHROME=/opt/google/chrome/chrome DECK_TEST_WEBGL=1 npm run streaming
 CHROME=/opt/google/chrome/chrome npm run smoke
@@ -54,6 +55,8 @@ FFMPEG=/usr/bin/ffmpeg npm run integration
 ```
 
 ## 验证范围
+
+[会话验证](../evidence/deck-6.7.0.md)用[模拟浏览器数据](../tests/composer.mjs)验证命令目录、Tab、会话统计、视频播放、提问回传和侧栏稳定性。视频测试需要带 libx264 的 FFmpeg 和能解码 H.264 的浏览器。[边界测试](../tests/composer.test.mjs)核对问题权限、历史统计和视频归属。[隔离网关](../tests/gateway.mjs)检查实际的命令目录及问题事件与回答。
 
 [历史翻页验证](../evidence/deck-6.6.2.md)使用[浏览器用例](../tests/history-scroll.mjs)检查顶部自动加载、等待期间继续滚动、网络中断重试、重叠消息、末页和触屏上翻。
 

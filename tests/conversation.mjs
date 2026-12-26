@@ -132,7 +132,7 @@ const submit = async (msg, k = 'Enter') => {
 try {
   await page.goto(app.url)
   await page.waitForSelector('.port .agent')
-  await key('6')
+  await key('5')
   await page.getByText('接收审批', { exact: true }).click()
   await page.getByText('npm run test', { exact: true }).waitFor()
   await shot('station')
@@ -297,7 +297,7 @@ try {
   await page.getByText('保存修改').click()
   await page.reload()
   await page.waitForSelector('.port .agent')
-  await key('6')
+  await key('5')
   await page.getByText('刷新后再决定', { exact: true }).waitFor()
   await page.getByText('前往会话').click()
   await page.locator('.pendingTurns .coral').waitFor()

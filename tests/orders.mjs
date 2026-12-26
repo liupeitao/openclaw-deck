@@ -187,7 +187,7 @@ try {
   await shot('mobile-orders')
   assert(await isTop('.jumpOrder'))
   await key('Escape')
-  await key('3')
+  await key('2')
   await page.waitForSelector('.optic.sessions input:focus')
   await page.fill('.optic.sessions input', '你好')
   await waitText('.opticEntry[aria-selected=true]', '移动端确认')

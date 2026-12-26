@@ -81,7 +81,7 @@ const shot = async (n) => {
 }
 const station = async (i) => {
   assert.equal(await page.locator('.stations button').count(), 1)
-  await page.locator('header nav button[aria-keyshortcuts="' + [2, 5, 4, 3][i] + '"]').click()
+  await page.locator('header nav button[aria-keyshortcuts="' + [1, 4, 3, 2][i] + '"]').click()
   await wait('dialog.visor[open] input:focus')
 }
 const box = page.locator('.opticSearch input')
@@ -106,16 +106,16 @@ try {
   await wait('.port .agent')
   await page.waitForTimeout(800)
   await shot('nav-deck')
-  assert.deepEqual(await page.locator('header nav kbd').allTextContents(), ['1', '2', '3', '4', '5', 'L'])
+  assert.deepEqual(await page.locator('header nav kbd').allTextContents(), ['1', '2', '3', '4', 'L'])
   assert.match(await page.locator('.controls.right').textContent(), /系统快捷键\?/)
   await key('?')
   await wait('.keyGuide[open]')
   await key('Escape')
   for (const [k, scope] of [
-    [2, 'agents'],
-    [3, 'sessions'],
-    [4, 'jobs'],
-    [5, 'feed'],
+    [1, 'agents'],
+    [2, 'sessions'],
+    [3, 'jobs'],
+    [4, 'feed'],
   ]) {
     await page.locator('header nav button[aria-keyshortcuts="' + k + '"]').click()
     await wait('.optic.' + scope + ' input:focus')
@@ -129,7 +129,7 @@ try {
       await page.waitForTimeout(440)
       assert.equal(await page.evaluate(() => window.draws), held)
     }
-    await key('Alt+2')
+    await key('Alt+1')
     await key('Escape')
     await page.waitForSelector('dialog.visor', { state: 'detached' })
   }
@@ -181,7 +181,7 @@ try {
   await page.locator('.opticFilters').getByText('定时任务').click()
   assert.equal(await page.locator('.timeRow .timeKind:not(.cron)').count(), 0)
   assert.equal(await picked.textContent(), '构建报告')
-  await key('Alt+4')
+  await key('Alt+3')
   await wait('.optic.jobs')
   assert.equal(await page.locator('dialog[open]').count(), 1)
   await box.fill(jobs[2].schedule.expr)
@@ -271,7 +271,7 @@ try {
   assert.match(await page.locator('.chat h2').textContent(), /新建会话/)
   await key('Escape')
   await wait('.optic.sessions input:focus')
-  await key('Alt+2')
+  await key('Alt+1')
   await wait('.optic.agents')
   assert.equal(await picked.textContent(), 'Orbit')
   await page.setViewportSize({ width: 390, height: 844 })
@@ -289,13 +289,13 @@ try {
       selector,
     )
   }
-  await key('Alt+4')
+  await key('Alt+3')
   await wait('.optic.jobs .laneSwitch')
   await page.locator('.laneSwitch button').last().click()
   await wait('.planned [aria-selected=true]')
   await shot('visor-jobs-mobile')
   assert.ok(await page.locator('.timeScroll:visible').evaluate((e) => e.scrollWidth <= e.clientWidth))
-  await key('Alt+3')
+  await key('Alt+2')
   await wait('.optic.sessions')
   await shot('visor-sessions-mobile')
   assert.ok(await page.locator('.timeScroll').evaluate((e) => e.scrollWidth <= e.clientWidth))
@@ -304,17 +304,17 @@ try {
   const more = await page.locator('.timeActions > button').boundingBox()
   const viewport = await page.locator('.timeScroll').boundingBox()
   assert.ok(more.y >= viewport.y + viewport.height || more.y + more.height <= viewport.y)
-  await key('Alt+4')
+  await key('Alt+3')
   await wait('.optic.jobs .laneSwitch')
   await shot('visor-jobs-landscape')
-  await key('Alt+2')
+  await key('Alt+1')
   await wait('.optic.agents')
   await page.waitForTimeout(300)
   await shot('visor-landscape')
   await page.getByRole('button', { name: '收起目镜' }).click()
   assert.match(await compass(), /巡航/)
   await page.setViewportSize({ width: 1366, height: 850 })
-  await key('3')
+  await key('2')
   await wait('.optic.sessions input:focus')
   const other = page.locator('.opticEntry[aria-selected=false]').first()
   const name = await other.locator('strong').textContent()
@@ -335,7 +335,7 @@ try {
   await wait('.bubbleCopy')
   await key('Escape')
   await page.waitForFunction(() => !document.querySelector('.telemetry')?.textContent.includes('巡航'))
-  await key('2')
+  await key('1')
   await wait('.optic.agents')
   await key('Escape')
   assert.doesNotMatch(await compass(), /巡航/)

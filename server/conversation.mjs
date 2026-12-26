@@ -1,3 +1,4 @@
+import { usageOf, evidence } from './metrics.mjs'
 import { messageFiles, asFile } from './media.mjs'
 import { basename } from 'node:path'
 import { relative, isAbsolute, normalize } from 'node:path'
@@ -57,6 +58,7 @@ export function messagesOf(messages, brief, showNotes = true, link, locate) {
       ...(!brief && ['error', 'aborted', 'cancelled'].includes(m.stopReason) ? { interrupted: true } : {}),
     }
     if (['assistant', 'user'].includes(m.role)) {
+      const first = rows.length
       let buffer = [],
         attached = false
       function flush(end = false) {
@@ -114,12 +116,20 @@ export function messagesOf(messages, brief, showNotes = true, link, locate) {
         rows.push({ role: 'tool', time, text: '', tool, ...seq })
       }
       flush(true)
+      if (!brief && m.role === 'assistant' && rows[first]) {
+        // One gateway message may split into reasoning, tool and text rows. Count it once.
+        rows[first].usage = usageOf(m.usage) ?? null
+      }
     } else if (!brief && ['toolResult', 'tool_result', 'tool'].includes(m.role)) {
       const id = m.toolCallId || m.callId
       const tool = tools.get(id) || { id: clip(id, 256), name: clip(m.toolName || m.name, 120), args: '' }
       if (!tools.has(id)) rows.push({ role: 'tool', time, text: '', tool, ...seq })
       if (source) tool.source = source
       tool.phase = m.isError ? 'error' : 'done'
+      const result = m.details?.tool || m.details
+      const provider = clip(result?.mcpServer, 100)
+      const called = clip(result?.name || m.toolName || tool.name, 120)
+      if (provider && called) tool.mcp = provider + ' / ' + called
       tool.output = visible(
         (typeof m.content === 'string'
           ? m.content
@@ -133,6 +143,7 @@ export function messagesOf(messages, brief, showNotes = true, link, locate) {
       if (files.length) tool.files = files
     }
   }
+  if (!brief) for (const row of rows) if (row.tool) Object.assign(row.tool, evidence(row.tool))
   return rows
 }
 

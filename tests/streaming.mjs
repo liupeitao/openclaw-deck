@@ -53,7 +53,7 @@ try {
     assert.equal(await page.locator('.flat').count(), 0)
     await page.waitForFunction(() => window.glDraws > 0)
   }
-  await page.keyboard.press('3')
+  await page.keyboard.press('2')
   await page.locator('.optic.sessions .timeRow').first().click()
   await box.waitFor()
   await page.locator('.log .user').first().waitFor()

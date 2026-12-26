@@ -64,7 +64,11 @@ try {
   assert.equal(await page.locator('.chainDetail button').filter({ hasText: '派发给' }).count(), 0)
   await send(0)
   await key('Escape')
-  await key('7')
+  // Opening from G returns to the crew first. Global shortcuts are scoped to the deck.
+  await page.waitForSelector('dialog.crew[open]')
+  await key('Escape')
+  await page.waitForSelector('dialog[open]', { state: 'detached' })
+  await key('6')
   await accept(0)
   await send(1)
   await send(1, true)

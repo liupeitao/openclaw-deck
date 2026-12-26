@@ -259,20 +259,6 @@ nav svg {
   width: 18px;
   height: 18px;
 }
-nav button.current {
-  background: linear-gradient(0deg, #ff4e3924, transparent 91%);
-  color: #ff735d;
-}
-nav .current:after {
-  content: '';
-  position: absolute;
-  left: 6%;
-  right: 6%;
-  bottom: -1px;
-  height: 2px;
-  background: #ff6049;
-  box-shadow: 0 0 12px #fb5037;
-}
 .utilities {
   display: flex;
   align-items: center;

@@ -326,7 +326,7 @@ export function Crew({
     <Modal title="协作小队  /  最多 4 位智能体" onClose={close} variant="crew">
       <div className="tools">
         <button className="btn" onClick={plan}>
-          开发接力 <kbd>7</kbd>
+          开发接力 <kbd>6</kbd>
         </button>
         <SearchBox value={q} change={query} hint="搜索成员 · ↑ ↓ 定位 · Enter 加入或离队" />
       </div>

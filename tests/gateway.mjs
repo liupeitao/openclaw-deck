@@ -132,6 +132,12 @@ const config = {
   tools: { profile: 'minimal', deny: ['group:runtime', 'group:fs', 'group:web'] },
   browser: { enabled: false },
 }
+const demoSkill = join(root, 'workspace', 'skills', 'deck-tide-chart')
+mkdirSync(demoSkill, { recursive: true })
+writeFileSync(
+  join(demoSkill, 'SKILL.md'),
+  '---\nname: deck-tide-chart\ndescription: Show the test tide chart.\nuser-invocable: true\n---\nReturn a test chart.\n',
+)
 writeFileSync(join(state, 'openclaw.json'), JSON.stringify(config))
 const env = {
   PATH: process.env.PATH,
@@ -235,6 +241,44 @@ try {
   const scoped = await b.handle('agentpage', { agent })
   assert.ok(scoped.sessions.some((s) => s.id === id))
   console.log('profile, guide and filtered sessions ok')
+  const targetSession = scoped.sessions.find((row) => row.id === id)
+  const { commands } = await b.handle('commands', { agent, id, generation: targetSession.generation })
+  assert.ok(commands.some((c) => c.id === 'status'))
+  const known = commands.find((c) => c.id.replaceAll('_', '-') === 'deck-tide-chart')
+  console.log('Isolated command catalog', known, commands.filter((c) => c.skill).length)
+  assert.ok(known?.skill)
+  const before = b.questionRevision
+  const ask = await b.client.request('question.request', {
+    id: 'ask_' + randomUUID().replaceAll('-', ''),
+    agentId: agent,
+    sessionKey: b.sessions.get(id).key,
+    questions: [
+      {
+        questionId: 'color',
+        header: 'Color',
+        question: 'Pick a color',
+        options: [{ label: 'Blue' }, { label: 'Green' }],
+        isOther: true,
+      },
+    ],
+    timeoutMs: 20000,
+  })
+  const request = { id, generation: targetSession.generation }
+  const { prompts } = await b.handle('questions', request)
+  assert.ok(b.questionRevision > before, 'missing question.requested event')
+  assert.equal(prompts[0].items[0].header, 'Color')
+  assert.deepEqual(
+    await b.handle('answer', {
+      ...request,
+      ref: prompts[0].ref,
+      responses: [{ choices: [0] }],
+      confirm: true,
+    }),
+    { answered: true },
+  )
+  const answered = await b.client.request('question.waitAnswer', { id: ask.id })
+  assert.deepEqual(answered.answers.answers.color, ['Blue'])
+  console.log('Commands and question round trip passed', commands.length)
   const file = await b.handle('preview', { id, path: 'example.md' })
   assert.equal(file.content, 'Deck file example')
   console.log('preview ok')

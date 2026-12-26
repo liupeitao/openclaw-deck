@@ -1,5 +1,5 @@
 import { join, dirname, isAbsolute, normalize, basename } from 'node:path'
-import { artifacts, readMedia, messageFiles } from './media.mjs'
+import { artifacts, readMedia, messageFiles, outboundVideo, videoArtifact } from './media.mjs'
 import { canList, expand } from './library.mjs'
 import { preview, previewPath } from './conversation.mjs'
 
@@ -69,7 +69,7 @@ async function mentionedFile(lib, client, s, source, path) {
   if (
     !source ||
     !(path.startsWith(lib.home + '/') || path.startsWith('/tmp/')) ||
-    !path.split('/').slice(1).every(canList) ||
+    (!outboundVideo(path) && !path.split('/').slice(1).every(canList)) ||
     !/\.[a-z0-9]{1,14}$/i.test(path)
   )
     return false
@@ -86,6 +86,12 @@ async function mentionedFile(lib, client, s, source, path) {
     throw Error('会话历史已变化，请重新打开')
   const row = page.messages?.find((m) => m.__openclaw?.id === source.entryId)
   if (!row) return false
+  if (outboundVideo(path))
+    return (
+      row.role === 'assistant' &&
+      row.__openclaw?.seq === source.seq &&
+      messageFiles(row).some((f) => f.line && f.path === path)
+    )
   const text =
     typeof row.content === 'string'
       ? row.content
@@ -119,6 +125,12 @@ export async function resolvePreview(lib, client, s, workspace, b, source) {
   const raw = expand(b.path, lib.home)
   if (!raw || /^[a-z][a-z\d+.-]*:/i.test(raw)) throw Error('不支持该路径')
   const path = normalize(raw)
+  if (outboundVideo(path)) {
+    if (s.blocked || !(await mentionedFile(lib, client, s, source, path))) throw Error('视频不属于这条消息')
+    // Some releases expose a named video only through the session artifact index.
+    const file = await videoArtifact(client, s, source.seq, basename(path))
+    return file || preview(client, s, path, workspace, source, true)
+  }
   if (
     isAbsolute(path) &&
     (lib.accepts(path) || lib.isInstallPath(path)) &&

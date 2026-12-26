@@ -1,7 +1,7 @@
 {
   "name": "openclaw-deck",
   "private": true,
-  "version": "6.6.2",
+  "version": "6.7.0",
   "type": "module",
   "scripts": {
     "start": "node server/main.mjs",
@@ -15,6 +15,7 @@
     "back": "node tests/back.mjs",
     "work": "node tests/work.mjs",
     "side-panels": "node tests/side-panels.mjs",
+    "composer": "node tests/composer.mjs",
     "session-rail": "node tests/session-rail.mjs",
     "history-scroll": "node tests/history-scroll.mjs",
     "conversation": "node tests/conversation.mjs",

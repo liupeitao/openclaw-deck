@@ -35,7 +35,7 @@ try {
               key,
               bubbles: true,
               cancelable: true,
-              code: key === '3' ? 'Digit3' : key,
+              code: key === '2' ? 'Digit2' : key,
             }),
           )
         }
@@ -45,7 +45,7 @@ try {
         let formats, nodes
         for (let i = 0; i < 8; i++) {
           const start = performance.now()
-          press('3')
+          press('2')
           await new Promise((r) => setTimeout(r, 0))
           const log = document.querySelector('dialog[open]')
           if (!log) throw Error('missing dialog')

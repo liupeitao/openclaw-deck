@@ -96,7 +96,7 @@ try {
   await page.waitForSelector('.vaultSearch')
   await exit()
   console.log('Sessions, restored focus, first character, IME, shortcut priority and orders passed')
-  await key('3')
+  await key('2')
   await page.waitForSelector('.opticSearch input:focus')
   await page.locator('.opticFilters button').first().click()
   await type('nova')

@@ -74,7 +74,7 @@ const shot = async (n) => {
 try {
   await page.goto(app.url)
   await page.waitForSelector('.port .agent')
-  await key('3')
+  await key('2')
   await page.locator('.optic.sessions .timeRow').first().click()
   await log.getByText(messages[3].content).waitFor()
   assert.equal(await log.locator('.rewindKey').count(), 2)

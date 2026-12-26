@@ -52,6 +52,10 @@ export const SessionRail = memo(function SessionRail({
     tree = useRef<HTMLDivElement>(null)
   const term = query.trim(),
     remote = privateMode ? '' : term.slice(0, 120)
+  useLayoutEffect(() => {
+    point(current?.id)
+    if (current) archive(!!current.archived)
+  }, [current?.id, current?.generation, current?.archived])
   const scope = archived ? 'archived' : ''
   const groups = useMemo(
     () => [...new Set((result?.sessions || []).map((r) => r.group || '').filter(Boolean))],
@@ -62,7 +66,6 @@ export const SessionRail = memo(function SessionRail({
     let gone = false
     wait(true)
     warn('')
-    show(undefined)
     async function read() {
       let offset = 0
       const sessions: Session[] = []
@@ -88,11 +91,19 @@ export const SessionRail = memo(function SessionRail({
       clearTimeout(timer)
     }
   }, [agent, scope, remote, revision, limit])
+  // A local selection changes just two highlights. Rebuild the tree only if
+  // the current row supplies information missing from the index.
+  const extra =
+    current &&
+    !snapshot.some((s) => s.id === current.id && s.updated >= current.updated) &&
+    !result?.sessions.some((s) => s.id === current.id && s.updated >= current.updated)
+      ? current
+      : undefined
   const forest = useMemo(() => {
     const byId = new Map<string, Session>()
     const remoteRows = remote ? new Set(result?.sessions) : undefined
     const cached = remote ? localTitles(lists, { agent, filter: scope }, term) : []
-    for (const s of [...(current ? [current] : []), ...cached, ...(result?.sessions || []), ...snapshot]) {
+    for (const s of [...cached, ...(result?.sessions || []), ...snapshot, ...(extra ? [extra] : [])]) {
       if ((byId.get(s.id)?.updated ?? -1) > s.updated) continue
       if (s.agent !== agent || !!s.archived !== archived) continue
       if (
@@ -111,7 +122,7 @@ export const SessionRail = memo(function SessionRail({
     }
     const rows = [...byId.values()].sort((a, b) => b.updated - a.updated)
     return privateMode ? [['', rows.map((s) => ({ s, depth: 0 }))] as const] : sessionForest(rows)
-  }, [snapshot, current, agent, result, privateMode, archived, term, remote, scope])
+  }, [snapshot, extra, agent, result, privateMode, archived, term, remote, scope])
   const data = useMemo(
     () =>
       forest.map(([name, items]) => {
@@ -133,10 +144,10 @@ export const SessionRail = memo(function SessionRail({
       }),
     [forest, folded, term, archived],
   )
-  const rows = data.flatMap((g) => g.rows)
+  const rows = useMemo(() => data.flatMap((g) => g.rows), [data])
   const active = rows.find((r) => r.s.id === cursor)?.s || rows[0]?.s
   const count = forest.reduce((n, [, items]) => n + items.length, 0)
-  useEffect(() => {
+  useLayoutEffect(() => {
     tree.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [active?.id, result?.next])
   function toggle(key: string) {
@@ -156,7 +167,11 @@ export const SessionRail = memo(function SessionRail({
   function choose(row: Session) {
     if (locked) return
     if (row.id === current?.id && row.generation === current.generation) collapse()
-    else resume(row)
+    else {
+      if (term) change('')
+      point(row.id)
+      resume(row)
+    }
   }
   // Keep the latest navigation closures without re-rendering every row on a streaming delta.
   const handlers = useRef<Handlers>({ menu, choose, toggle })

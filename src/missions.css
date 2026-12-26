@@ -316,7 +316,9 @@ main:has(.returnSignal) .port:hover {
 }
 .slashList b {
   color: #8fe8ff;
-  min-width: 79px;
+  min-width: min(79px, 30%);
+  max-width: 58%;
+  flex-shrink: 0;
   text-align: left;
   font: 500 13px var(--mono);
 }
@@ -331,7 +333,8 @@ main:has(.returnSignal) .port:hover {
 .slashList .chosen b {
   color: #98ffde;
 }
-.slashList svg:last-child {
+.slashList kbd {
+  flex: none;
   margin-left: auto;
   color: #84ffdf;
 }

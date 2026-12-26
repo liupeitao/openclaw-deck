@@ -44,7 +44,7 @@ const position = async (n) =>
   msg(n).evaluate((el) => el.getBoundingClientRect().top - el.closest('.log').getBoundingClientRect().top)
 async function open() {
   await page.waitForSelector('.port .agent')
-  await page.keyboard.press('3')
+  await page.keyboard.press('2')
   await page.locator('.optic.sessions .timeRow').first().click()
   await page.waitForSelector('.chat textarea:focus')
 }

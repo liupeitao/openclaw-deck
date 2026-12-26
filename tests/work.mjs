@@ -55,7 +55,7 @@ async function visit(running) {
   if (page.url() === 'about:blank') await page.goto(app.url)
   else await page.reload()
   await page.waitForSelector('.port .agent')
-  await key('3')
+  await key('2')
   await page.locator('.optic.sessions .timeRow').first().click()
   await page.locator('.chat textarea').waitFor()
   await page.locator('.log .user').first().waitFor()

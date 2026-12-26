@@ -516,7 +516,7 @@ export function ChainRoom({
                     </>
                   )}
                   {phase === 'sending' && <LoaderCircle className="spin" />}
-                  {phase === 'active' && <small>可离开窗口，完成后按 7 回来验收。</small>}
+                  {phase === 'active' && <small>可离开窗口，完成后按 6 回来验收。</small>}
                 </>
               )}
             </>

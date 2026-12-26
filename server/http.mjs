@@ -118,6 +118,7 @@ export async function serve({ board, port, root, logReader = () => [], idle = 0 
       const data = await board.handle(path.slice(5), body)
       if (
         [
+          '/api/commands',
           '/api/project',
           '/api/academy',
           '/api/agentpage',

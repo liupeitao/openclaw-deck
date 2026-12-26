@@ -26,7 +26,6 @@ import {
   Activity,
   ArrowRight,
   ArrowUpRight,
-  Box,
   CalendarClock,
   ChevronRight,
   Crosshair,
@@ -132,8 +131,8 @@ type ReturnPoint = {
 }
 type Confirm = { title: string; detail: string; fn: () => Promise<void> }
 const commands = [
-  { id: 'chain', name: '开发接力 · 拆解、实现、并行审查与验收', icon: Waypoints, key: '7' },
-  { id: 'station', name: '星港驿站 · 执行审批、待发队列与工作回顾', icon: ShieldCheck, key: '6' },
+  { id: 'chain', name: '开发接力 · 拆解、实现、并行审查与验收', icon: Waypoints, key: '6' },
+  { id: 'station', name: '星港驿站 · 执行审批、待发队列与工作回顾', icon: ShieldCheck, key: '5' },
   { id: 'missions', name: '任务追踪 · 查看进度与汇报', icon: Radio, key: 'u' },
   { id: 'orders', name: '已发指令 · 查看原文和回复', icon: SendHorizontal, key: 'l' },
   { id: 'atlas', name: '星港地图 · 全舆图与自动导航', icon: MapIcon, key: 'm' },
@@ -921,7 +920,7 @@ function App() {
     }
     sayTo(recipient, id !== 'continue')
   }
-  const slash = useSlash(text, barCommand, () => setText(''))
+  const slash = useSlash(text, barCommand, setText, typing && !panel ? recipient?.id : undefined, field.session)
   function send(full = false) {
     if (field.posting) return
     if (idleRecipient) return start(recipient)
@@ -1374,7 +1373,7 @@ function App() {
         launch(-1)
       }
       if (e.code === 'KeyH') hide(!hidden)
-      if (e.key === '1' || e.code === 'KeyR' || e.key === 'Home') home()
+      if (e.code === 'KeyR' || e.key === 'Home') home()
       const cmd = commands.find((c) => c.key === e.key.toLowerCase() && c.key)
       if (cmd) {
         e.preventDefault()
@@ -1522,11 +1521,6 @@ function App() {
           OpenClaw
         </button>
         <nav aria-label="甲板导航">
-          <button className="current" onClick={home} title="指挥甲板 · 1" aria-keyshortcuts="1">
-            <Box />
-            <span>指挥甲板</span>
-            <kbd>1</kbd>
-          </button>
           {modes.map((id) => {
             const { key, title, icon: Icon } = scopes[id]
             return (
@@ -1559,7 +1553,8 @@ function App() {
           </button>
           <button
             className="ico stationKey"
-            title="星港驿站 · 审批、队列、回顾 · 6"
+            title="星港驿站 · 审批、队列、回顾 · 5"
+            aria-keyshortcuts="5"
             onClick={() => open('station')}
           >
             <ShieldCheck />
@@ -1568,7 +1563,7 @@ function App() {
             )}
           </button>
           {chain.planStarted && (
-            <button className="ico stationKey" title="开发接力 · 7" onClick={() => open('chain')}>
+            <button className="ico stationKey" title="开发接力 · 6" aria-keyshortcuts="6" onClick={() => open('chain')}>
               <Waypoints />
               {!!(chain.active + chain.waiting) && <b>{chain.active + chain.waiting}</b>}
             </button>
@@ -1945,7 +1940,7 @@ function App() {
           plan={
             online && data.write && !prefs.privateMode
               ? (root, scope) => {
-                  if (chain.planStarted || chain.goal.trim()) return notify('已有接力计划，按 7 继续或重置')
+                  if (chain.planStarted || chain.goal.trim()) return notify('已有接力计划，按 6 继续或重置')
                   chain.edit('项目目录 ' + JSON.stringify(root) + '\n参考范围 ' + scope + '\n目标与验收标准 ')
                   open('chain')
                 }
@@ -2113,7 +2108,7 @@ function App() {
             readOnly={idleRecipient || field.posting || (online && !data.write)}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return
+              if (e.nativeEvent.isComposing || e.keyCode === 229) return
               if (slash.key(e)) return
               if (e.key === 'Enter') {
                 e.preventDefault()
@@ -2405,7 +2400,7 @@ function App() {
           }
           sender={selected?.name}
           travel={flat || replaced || !agents.some((a) => a.id === thread.agent.id) ? undefined : travel}
-          key={chatKey}
+          viewKey={chatKey}
           agents={agents}
           switchAgent={(a) => {
             pick(a.id)
@@ -2464,7 +2459,7 @@ function App() {
               <span className="fill">
                 {info}
                 <small>
-                  Deck 6.6.2 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
+                  Deck 6.7.0 · OpenClaw {data.version} {online ? ' · 同步耗时 ' + data.ms + ' ms' : ''}
                 </small>
               </span>
               <button className="ico" onClick={refresh} title="刷新连接">

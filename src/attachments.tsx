@@ -94,6 +94,91 @@ export function DraftFiles({
 }
 type Open = (path: string, hints?: string[], source?: string, picked?: File) => void
 type CardProps = { item: Asset; preview: Open; session?: Session }
+function VideoCard({ item, preview, session }: CardProps) {
+  const node = useRef<HTMLDivElement>(null)
+  const [url, setUrl] = useState('')
+  const [error, warn] = useState('')
+  const [size, measure] = useState(item.size)
+  const { id, generation } = session || {}
+  const { path, source, picked } = item
+  useEffect(() => {
+    const el = node.current
+    if (!el) return
+    const request = new AbortController()
+    let disposed = false,
+      blob = ''
+    warn('')
+    setUrl('')
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return
+      observer.disconnect()
+      async function load() {
+        if (item.size != null && item.size > 24 * 1024 * 1024) throw Error('超过 24 MiB 预览上限')
+        let file: Blob
+        if (picked) file = picked
+        else {
+          if (!id || (!source && !path.startsWith('deck-'))) throw Error('请打开文件查看')
+          const f = await api('preview', { id, generation, path, source }, request.signal)
+          if (disposed) return
+          if (!f.base64 || !/^video\/(mp4|webm|quicktime)$/.test(f.mime)) throw Error('暂无可播放的视频')
+          // Modern browsers decode directly into bytes without an intermediate binary string.
+          const native = (
+            Uint8Array as typeof Uint8Array & { fromBase64?: (s: string) => Uint8Array<ArrayBuffer> }
+          ).fromBase64
+          if (native) file = new Blob([native(f.content)], { type: f.mime })
+          else {
+            const binary = atob(f.content),
+              bytes = new Uint8Array(binary.length)
+            for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+            file = new Blob([bytes], { type: f.mime })
+          }
+        }
+        if (disposed) return
+        blob = URL.createObjectURL(file)
+        measure(file.size)
+        setUrl(blob)
+      }
+      load().catch((e) => {
+        if (!disposed) warn(e.message)
+      })
+    })
+    observer.observe(el)
+    return () => {
+      disposed = true
+      request.abort()
+      observer.disconnect()
+      if (blob) URL.revokeObjectURL(blob)
+    }
+  }, [id, generation, path, source, item.size, picked])
+  return (
+    <div ref={node} className="videoCard">
+      <button
+        type="button"
+        onClick={() => preview(path, [], source, picked)}
+        title={'打开视频 · ' + item.name}
+      >
+        <Film size={16} />
+        <b className="crop">{item.name}</b>
+        <small>{byteLabel(size)}</small>
+        <ChevronRight size={15} />
+      </button>
+      {error ? (
+        <small>{error} · 可点击文件名查看</small>
+      ) : url ? (
+        <video
+          controls
+          playsInline
+          preload="metadata"
+          src={url}
+          aria-label={item.name}
+          onError={() => warn('浏览器无法播放此格式')}
+        />
+      ) : (
+        <small className="videoLoading">载入视频…</small>
+      )}
+    </div>
+  )
+}
 function MediaCard({ item, preview, session }: CardProps) {
   const [src, set] = useState('')
   const image = (item.mime || mimeFor(item.name)).startsWith('image/')
@@ -166,14 +251,17 @@ export function FileStrip({
   if (!files?.length || !preview) return null
   return (
     <div className="assetStrip">
-      {files.map((item, i) => (
-        <MediaCard
-          key={session?.id + ':' + session?.generation + ':' + item.path + ':' + i}
-          item={item}
-          session={session}
-          preview={preview}
-        />
-      ))}
+      {files.map((item, i) => {
+        const Card = (item.mime || mimeFor(item.name)).startsWith('video/') ? VideoCard : MediaCard
+        return (
+          <Card
+            key={session?.id + ':' + session?.generation + ':' + item.path + ':' + i}
+            item={item}
+            session={session}
+            preview={preview}
+          />
+        )
+      })}
     </div>
   )
 }

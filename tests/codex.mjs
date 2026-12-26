@@ -184,7 +184,7 @@ try {
   assert.equal(sent().length, 1)
   await key('Escape')
   await page.waitForSelector('dialog.chat', { state: 'detached' })
-  await key('2')
+  await key('1')
   await page.locator('.opticSearch input').fill('clawdex')
   await page.locator('.opticEntry').filter({ hasText: 'Clawdex' }).click()
   await page.waitForSelector('dialog[open]', { state: 'detached' })

@@ -8,6 +8,7 @@ export type Model = ModelInfo & {
   window?: number
 }
 export type Asset = {
+  line?: string
   picked?: File
   source?: string
   name: string
@@ -16,7 +17,17 @@ export type Asset = {
   mime?: string
   seq?: number
 }
+export type Usage = {
+  input?: number
+  output?: number
+  read?: number
+  write?: number
+  total?: number
+  missing?: boolean
+}
 export type ToolCall = {
+  skill?: string
+  mcp?: string
   source?: string
   files?: Asset[]
   id: string
@@ -54,6 +65,7 @@ export type Session = ModelInfo & {
   updated: number
   status: string
   model: string
+  billing?: Usage
   tokens?: number
   budget?: number
   readOnly?: boolean
@@ -93,6 +105,7 @@ export type Summary = {
 export type Run = { time: number; duration: number; text: string; status: string }
 export type Entry = { time: number; action: string; result: string; target: string; requestId: string }
 export type Msg = {
+  usage?: Usage | null
   run?: string
   recorded?: number
   interrupted?: boolean
@@ -162,9 +175,9 @@ async function post(action: string, params: object, signal?: AbortSignal) {
   if (res.status === 413) throw Error('附件超过发送上限，请减小文件或分开发送')
   return res
 }
-export async function api<T = any>(action: string, params: object = {}): Promise<T> {
+export async function api<T = any>(action: string, params: object = {}, signal?: AbortSignal): Promise<T> {
   const start = performance.now()
-  const res = await post(action, params)
+  const res = await post(action, params, signal)
   const result = await res.json()
   if (result && typeof result === 'object')
     responseTiming.set(result, {
@@ -249,7 +262,10 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         return
       }
       if (!response.ok || !response.body) throw Error('事件流不可用')
-      if (!first) refresh()
+      if (!first) {
+        window.dispatchEvent(new Event('deck-questions'))
+        refresh()
+      }
       first = false
       let buf = ''
       const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -262,6 +278,10 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
         for (const piece of parts) {
           if (piece.startsWith('event: change')) {
             const change = JSON.parse(piece.split('\ndata: ')[1])
+            if (change.questions || change.reconnected) {
+              window.dispatchEvent(new CustomEvent('deck-questions', { detail: change.id }))
+              if (change.questions) continue
+            }
             if (change.progress && change.id) {
               lists.drop('sessioncontext:' + change.id + ':plan:')
               window.dispatchEvent(new Event('deck-progress-' + change.id))
@@ -275,6 +295,7 @@ export async function events(signal: AbortSignal, refresh: () => void, chat: (ev
             else if (change.pathChanged && change.id) pathChanged(change.id, change.agent)
             else if (!change.jobs && !change.skills) expireLists(change.agent, change.id)
             if (change.skills) {
+              lists.drop('commands:')
               lists.drop('skills:')
               lists.drop('skillfile:')
               lists.drop('arsenal:')

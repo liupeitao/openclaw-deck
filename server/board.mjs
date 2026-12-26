@@ -1,3 +1,5 @@
+import { usageOf } from './metrics.mjs'
+import { questions } from './questions.mjs'
 import { ChatStreams } from './chat-stream.mjs'
 import { inspectProject } from './project.mjs'
 import { Approvals } from './approvals.mjs'
@@ -86,6 +88,7 @@ export class Board {
     const chain = this.steered.get(id)
     return chain && chain.sid === this.sessions.get(id)?.sid && chain.ids.has(run) ? chain : undefined
   }
+  questionRevision = 0
   handlers = {
     onHelloOk: (h) => {
       this.streams.clear()
@@ -112,6 +115,14 @@ export class Board {
       this.emit('change', {})
     },
     onEvent: ({ event, payload: p }) => {
+      if (event === 'question.requested' || event === 'question.resolved') {
+        this.questionRevision++
+        this.emit('change', {
+          questions: true,
+          ...(typeof p?.sessionKey === 'string' ? { id: idOf(p.sessionKey) } : {}),
+        })
+        return
+      }
       if (event === 'progressCard.changed' && typeof p?.sessionKey === 'string') {
         const id = idOf(p.sessionKey)
         if (this.sessions.has(id)) this.emit('change', { id, progress: true })
@@ -324,7 +335,8 @@ export class Board {
           modelId: s.modelProvider && s.model ? s.modelProvider + '/' + s.model : '',
           locked: !!s.runtimeSelectionLocked,
           ...levelInfo(s),
-          tokens: s.totalTokens,
+          tokens: s.totalTokensFresh === false ? undefined : s.totalTokens,
+          billing: usageOf(s, true),
           budget: s.contextTokens,
           readOnly: isEngineer(s.agentId || s.key.split(':')[1]) || !!s.sendDisabledReason || !!s.archived,
         }
@@ -489,6 +501,49 @@ export class Board {
     }
     const s = this.sessions.get(b.id),
       job = this.jobs.get(b.id)
+    if (action === 'questions' || action === 'answer') return questions(this, b, s, action === 'answer')
+    if (action === 'mcpnames') {
+      check(s?.sid && !s.blocked && s.row.generation === b.generation, '会话已切换或不可用')
+      const data = await profile(this, 'arsenal', { id: b.id, agent: s.row.agent, generation: b.generation })
+      return {
+        names: data.tools.filter((t) => t.source === 'mcp').map((t) => [t.id, t.provider]),
+        partial: data.truncated || data.signals.length > 0,
+      }
+    }
+    if (action === 'commands') {
+      const agent = b.agent
+      check(this.agents.has(agent), '请选择智能体')
+      if (b.id)
+        check(
+          s && s.row.agent === agent && (!b.generation || (s.sid && b.generation === idOf(s.sid))),
+          '会话已切换',
+        )
+      const result = await this.once('commands:' + JSON.stringify([agent, s?.key, s?.sid]), () =>
+        rpc('commands.list', {
+          agentId: agent,
+          ...(s ? { sessionKey: s.key } : {}),
+          scope: 'text',
+        }),
+      )
+      if (s) check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换')
+      const commands = []
+      const seen = new Set()
+      for (const c of (result.commands || []).slice(0, 500)) {
+        const aliases = Array.isArray(c.textAliases) ? c.textAliases.slice(0, 20) : []
+        for (const alias of aliases.length ? aliases : [c.name]) {
+          const id = clean(alias, 201).replace(/^\//, '').toLowerCase()
+          if (!/^[\p{L}\p{N}_][\p{L}\p{N}_.:-]{0,199}$/u.test(id) || seen.has(id)) continue
+          seen.add(id)
+          commands.push({
+            id,
+            skill: c.source === 'skill',
+            label: clean(c.skillDisplayName, 150),
+            description: clean(c.description, 180),
+          })
+        }
+      }
+      return { commands }
+    }
     if (action === 'sessioncontext') {
       const current = () => {
         const now = this.sessions.get(b.id)
@@ -631,8 +686,9 @@ export class Board {
     if (action === 'history') {
       check(s, '找不到会话，请刷新列表')
       if (b.generation) check(s.sid && b.generation === idOf(s.sid), '会话已切换，请重新打开')
-      if (b.export) check(!s.blocked && s.sid && b.generation === idOf(s.sid), '会话已切换或不可用')
-      if (!b.brief && !b.export) void this.watch(s)
+      if (b.export || b.metrics)
+        check(!s.blocked && s.sid && b.generation === idOf(s.sid), '会话已切换或不可用')
+      if (!b.brief && !b.export && !b.metrics) void this.watch(s)
       if (b.cursor !== undefined)
         check(typeof b.cursor === 'string' && b.cursor.length > 0 && b.cursor.length <= 8192, '翻页位置无效')
       if (b.offset !== undefined)
@@ -643,7 +699,7 @@ export class Board {
         ...(s.row.agent ? { agentId: s.row.agent } : {}),
         ...edge,
         limit: b.brief ? 14 : 100,
-        toolResultMaxChars: b.brief ? 1 : 24000,
+        toolResultMaxChars: b.brief || b.metrics ? 1 : 24000,
         maxBytes: b.brief ? 42000 : 500000,
       })
       check(this.sessions.get(b.id)?.sid === s.sid, '会话已切换，请重新打开')
@@ -662,6 +718,20 @@ export class Board {
                   ? { offset: (b.offset || 0) + h.messages.length }
                   : undefined
       check(h.kind !== 'reset' && !(edge && h.windowReset), '会话历史已变化，请重新打开')
+      if (b.metrics) {
+        const messages = messagesOf(h.messages || [], false, false)
+          .filter((m) => m.usage !== undefined || m.tool)
+          .map(({ usage, tool, seq }) => ({
+            usage,
+            seq,
+            ...(tool
+              ? {
+                  tool: { name: tool.name, id: tool.id, phase: tool.phase, skill: tool.skill, mcp: tool.mcp },
+                }
+              : {}),
+          }))
+        return { messages, older }
+      }
       const level =
         h.sessionInfo?.reasoningLevel ?? h.reasoningLevel ?? s.reasoning ?? h.sessionInfo?.reasoningDefault
       const link =

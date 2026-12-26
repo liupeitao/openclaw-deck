@@ -370,6 +370,15 @@
   background: #061729;
   border-radius: 8px;
 }
+.videoCard {
+  width:min(440px,100%);border:1px solid #83d6ff40;border-radius:16px;overflow:hidden;background:#081e30;
+}
+.videoCard button {display:flex;width:100%;align-items:center;gap:10px;padding:12px 14px;font-size:14px;color:#dcf4ff;background:#23425e}
+.videoCard button:hover {background:#275974}
+.videoCard b {min-width:0;text-align:left;flex:1}
+.videoCard button small {color:#b4d2e8;font:12px var(--mono)}
+.videoCard > small {display:block;text-align:center;padding:30px 12px;color:#a6cde2;font-size:13px}
+.videoCard video, .videoCard .videoLoading {display: grid; place-items:center; width:100%; aspect-ratio:16/9; max-height:min(52vh,500px);background:#05121c; object-fit:contain}
 dialog.assetShelf {
   width: min(645px, 94vw);
 }

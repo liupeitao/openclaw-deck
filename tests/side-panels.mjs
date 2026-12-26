@@ -94,7 +94,7 @@ const shot = async (name) =>
 try {
   await page.goto(app.url)
   await page.waitForSelector('.port .agent')
-  await page.keyboard.press('3')
+  await page.keyboard.press('2')
   await page.locator('.optic.sessions .timeRow').first().click()
   await page.waitForSelector('.contextHeader')
   await page.waitForSelector('.contextPlan')

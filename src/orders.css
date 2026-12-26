@@ -36,10 +36,6 @@ header nav button kbd,
   font: 500 0.8em/1.53 var(--mono);
   opacity: 0.92;
 }
-header nav .current kbd {
-  border-color: #ff8a664d;
-  background: #fe643215;
-}
 @media (min-width: 761px) {
   header nav {
     position: static;
